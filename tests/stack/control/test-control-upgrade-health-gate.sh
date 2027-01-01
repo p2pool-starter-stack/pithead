@@ -34,6 +34,7 @@ upg_stub_common() {
     provision_control_runner() { echo provision; }
     mutation_lock_acquire() { :; }
     mutation_lock_release() { :; }
+    docker() { echo "Error: No such object: tari" >&2 && return 1; }
 }
 
 echo "== black-box: a crash-looping service aborts the upgrade before moving \`current ->\` (#4393) =="
@@ -208,7 +209,7 @@ upg_caddy_restart_fails() {
         onion_missing() { return 0; }
         provision_dashboard_onion() { :; }
         wait_services_healthy() { echo gate-ran; }
-        docker() { [ "$1 $2" = "compose restart" ] && return 1; }
+        docker() { [ "$1 $2" = "compose restart" ] || { [ "$1" = inspect ] && echo "Error: No such object: tari" >&2; } && return 1; }
         error() {
             echo "ERROR: $*"
             exit 1
@@ -234,8 +235,7 @@ upg_restore_case() {
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
-        log() { :; }
-        warn() { echo "WARN: $*"; }
+        upg_stub_common
         restore_previous_stack
         echo "rc=$?"
     ) | sed "s|$SANDBOX|SB|g" | tr '\n' ','

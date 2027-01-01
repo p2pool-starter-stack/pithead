@@ -298,7 +298,7 @@ questions.
 single wrong character pays a stranger. The page checks the address as you paste it and tells
 you immediately if it is the wrong kind: p2pool cannot pay a subaddress (starting `8`) or an
 integrated address, only your **primary** address, which starts with `4`.
-Use a dedicated mining wallet: P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)).
+Use a dedicated mining wallet: P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.19)).
 
 Then a handful of choices, all with sensible defaults:
 
@@ -553,6 +553,12 @@ operation has finished. See
 [Dashboard › Updating the appliance OS](dashboard.md#updating-the-appliance-os) for the
 step-by-step. The one-click tarball upgrade other installs offer refuses on the
 appliance on purpose — it would apply the wrong kind of update.
+
+The control channel can also reboot or shut the machine down, with a typed `REBOOT` or
+`SHUTDOWN` checked on the host. It refuses either while an update is downloading, installing,
+verifying or waiting for its reboot, and within 5 minutes of another power action. A shutdown stays
+off until the power button is pressed. See
+[Dashboard › Rebooting and shutting down the appliance](dashboard.md#rebooting-and-shutting-down-the-appliance).
 
 For a chain data migration, installation first persists the previous data floor,
 the candidate version and A/B slot, and the new floor. The candidate holds chain

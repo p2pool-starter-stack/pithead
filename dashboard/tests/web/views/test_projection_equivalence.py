@@ -88,6 +88,27 @@ def test_build_chart_matches_old(pinned_clock, avg_window):
         assert outcome(charts.build_chart, *marked, range_arg, window, avg_window) == expected
 
 
+def test_downsample_covers_every_row_at_target_700():
+    chunks = []
+
+    class Rows(list):
+        def __getitem__(self, key):
+            item = super().__getitem__(key)
+            if isinstance(key, slice):
+                chunks.append(item)
+            return item
+
+    for count in range(701, 2101):
+        history = Rows(
+            {"t": "t", "timestamp": float(i), **dict.fromkeys(HISTORY_COLUMNS, 1.0)}
+            for i in range(count)
+        )
+        chunks.clear()
+        assert len(charts._downsample_history(history, 1_000_000)) == 700, count
+        covered = [row["timestamp"] for chunk in chunks for row in chunk]
+        assert covered == [float(i) for i in range(count)], count
+
+
 def test_downsample_history_default_columns_match_old():
     rng = make_rng(3003)
     for _ in range(CASES // 5):
