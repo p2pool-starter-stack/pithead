@@ -79,7 +79,9 @@ daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only rep
 upstream release, downloads the asset and refuses to go on unless its sha256 equals the digest GitHub
 publishes for it (Monero: the entry in `hashes.txt`, whose signature is not verified), then opens one
 `dependencies`-labelled PR per upstream version that moves the version and hash together, so a stale
-hash never lands. The appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF` pair has no asset to download: the
+hash never lands. The same commit moves the component's version and source link in
+[`THIRD_PARTY_LICENSES.md`](../THIRD_PARTY_LICENSES.md), and the script's self-test in CI fails when that
+table and a Dockerfile pin disagree. The appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF` pair has no asset to download: the
 script resolves the latest release tag to the commit it names, and the pin is that commit, which the
 rootfs build fetches as a commit-pinned archive. Monero only moves within its pinned minor: a release in
 a new minor is reported and never proposed, because that move stays a human decision (#1129). The developer

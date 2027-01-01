@@ -28,6 +28,12 @@ self_test() {
     printf 'FROM x\nARG P2POOL_VERSION=v4.18.1\nARG P2POOL_HASH=%s\nRUN y\n' "$h_old" >"$t/build/p2pool/Dockerfile"
     printf 'FROM x\nARG XMRIG_PROXY_VERSION=6.26.0\nARG XMRIG_PROXY_HASH=%s\nRUN y\n' "$h_old" >"$t/build/xmrig-proxy/Dockerfile"
     printf '# pins the commit of RigForge\nARG RIGFORGE_VERSION=v1.18.1\nARG RIGFORGE_REF=%s\nRUN y\n' "$sha_old" >"$t/os/rootfs/Dockerfile"
+    mkdir -p "$t/docs"
+    cp "$ROOT/docs/THIRD_PARTY_LICENSES.md" "$t/docs/"
+    for c in monero p2pool xmrig-proxy; do
+        check "the license document matches the shipped $c pin (#5023)" \
+            "$(PIN_BUMP_ROOT="$ROOT" license_matches "$c" && echo match || echo differs)" match
+    done
     printf 'asset-bytes' >"$t/asset"
     export PIN_BUMP_ASSET_FILE="$t/asset"
     h_new="$(sha256sum <"$t/asset" | cut -d' ' -f1)"
@@ -119,6 +125,13 @@ self_test() {
     apply_pin rigforge v1.18.2 "$sha_new"
     check "apply rewrites the rigforge version and commit together" "$(cat "$t/os/rootfs/Dockerfile")" \
         "$(printf '# pins the commit of RigForge\nARG RIGFORGE_VERSION=v1.18.2\nARG RIGFORGE_REF=%s\nRUN y' "$sha_new")"
+    for c in monero p2pool xmrig-proxy; do
+        check "apply moves the $c license row with the pin" "$(license_matches "$c" && echo match || echo differs)" match
+    done
+    check "apply keeps the license row's own spelling" \
+        "$(grep -c -e '^| xmrig-proxy | 6.27.0 |' -e '^| p2pool | v4.19.0 |' -e '^| monerod | v0.18.5.2 |' "$t/docs/THIRD_PARTY_LICENSES.md")" 3
+    check "a license row left behind does not match" \
+        "$(sed -i.bak 's/v4\.19\.0/v4.18.1/g' "$t/docs/THIRD_PARTY_LICENSES.md" && license_matches p2pool && echo match || echo differs)" differs
     check "apply refuses a malformed hash" "$(apply_pin p2pool v4.20.0 abc 2>/dev/null && echo applied || echo refused)" refused
     check "apply refuses a malformed version" "$(apply_pin p2pool '1; rm' "$h_new" 2>/dev/null && echo applied || echo refused)" refused
     check "refusal leaves the pin untouched" "$(current_version p2pool)" v4.19.0
