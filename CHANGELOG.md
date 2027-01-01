@@ -25,6 +25,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Changed
 
+- A change to a rig's recorded `workers.list[].rig_id` is now accepted only as a replaced boot
+  stick: one entry, the same name and position, and only `rig_id`, `host`, `port`, `control_port`,
+  `token` and `api_token` differ, with the new stick's own credentials (#5043).
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
   to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
   from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,

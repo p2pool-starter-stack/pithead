@@ -269,9 +269,6 @@ assert_eq "a confirmed LAN hostname append is adopted" "$(jq -r '.status' "$RESU
 assert_eq "config.json gains the LAN hostname as the third rig" "$(jq -r '.workers.list[2].host // "unset"' "$C/config.json")" "real-lan-rig-by-name"
 jq '.workers.list |= .[0:1]' "$C/config.json" >"$C/cand.json" && mv "$C/cand.json" "$C/config.json" # later sections' rig1 baseline
 
-# Tidy up the test-only stub so later sections in this same $C sandbox see the real system
-# resolver again — nothing else in this suite calls getent today, but there's no reason to leave a
-# DNS-intercepting stub lying around past the battery that needed it.
 rm -f "$C/bin/getent" "$GETENT_MAP"
 
 # dashboard.energy (#504) is the ONE config.json-only block a commit MAY change: it never renders
@@ -428,3 +425,5 @@ rm -f "$C/bin/getent"
 cp "$C/nep-keep.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 unset nep_pid nep_live nep_host
+# shellcheck source=tests/stack/control/test-control-rig-replacement.sh
+source "$HERE/control/test-control-rig-replacement.sh"

@@ -169,6 +169,72 @@ def validate_new_worker_entries(live_cfg, staged_cfg):
     return ""
 
 
+_REPLACEABLE = frozenset({"rig_id", "host", "port", "control_port", "token", "api_token"})
+
+
+def _worker_list(cfg):
+    entries = ((cfg or {}).get("workers") or {}).get("list")
+    return entries if isinstance(entries, list) else []
+
+
+def _first_by_name(entries):
+    return {
+        e["name"]: e
+        for e in reversed(entries)
+        if isinstance(e, dict) and isinstance(e.get("name"), str)
+    }
+
+
+def validate_worker_replacement(live_cfg, staged_cfg):
+    live, staged = _worker_list(live_cfg), _worker_list(staged_cfg)
+    after = _first_by_name(staged)
+    if not any(
+        "rig_id" in old and name in after and after[name].get("rig_id") != old["rig_id"]
+        for name, old in _first_by_name(live).items()
+    ):
+        return ""
+    refused = "a rig's rig_id changes only to replace that one rig's boot stick, but "
+    if len(live) != len(staged):
+        return refused + "the rig list changes length."
+    changed = [(old, new) for old, new in zip(live, staged, strict=True) if old != new]
+    if len(changed) != 1:
+        return refused + "more than one entry changes."
+    old, new = changed[0]
+    if not isinstance(new, dict) or not isinstance(old, dict) or old.get("name") != new.get("name"):
+        return refused + "the name changes."
+    fields = {
+        k for k in old.keys() | new.keys() if k not in old or k not in new or old[k] != new[k]
+    }
+    if fields - _REPLACEABLE:
+        return refused + f"other settings change too: {', '.join(sorted(fields - _REPLACEABLE))}."
+    err = validate_worker_descriptor(new)
+    if err:
+        return err
+    if "rig_id" not in new:
+        return refused + "the new entry has no rig_id."
+    if sum(isinstance(e, dict) and e.get("rig_id") == new["rig_id"] for e in staged) > 1:
+        return refused + "another entry already has that rig_id."
+    if new["token"] in (old.get("token"), old.get("api_token")):
+        return refused + "the token is not the new stick's own."
+    api_token = new.get("api_token")
+    if api_token and (
+        not isinstance(api_token, str) or api_token in (old.get("token"), old.get("api_token"))
+    ):
+        return refused + "api_token still carries the old stick's credential."
+    if host_is_internal(new["host"], live_cfg):
+        return (
+            f"worker '{new['name']}': host '{new['host']}' resolves inside this host's "
+            "own network — a rig's control address must be a distinct machine on your LAN."
+        )
+    return ""
+
+
+def validate_worker_entries(live_cfg, staged_cfg):
+    return validate_new_worker_entries(live_cfg, staged_cfg) or validate_worker_replacement(
+        live_cfg, staged_cfg
+    )
+
+
 # The host's exact wording (``validate_worker_endpoints``), so both layers read the same.
 FLEET_API_PORT_ERROR = (
     "workers.api_port must be an integer between 1 and 65535 (the fleet default worker API port)."
