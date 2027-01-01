@@ -217,6 +217,8 @@ class TestRecordEvent:
             (123456789012 / 1e12, "XMR", "0.123456789012"),
             (1 / 1e12, "XMR", "0.000000000001"),
             (2, "XMR", "2"),
+            (0.1 + 0.2, "XMR", "0.3"),
+            (-0.0, "XMR", "0"),
         ],
     )
     def test_amount_keeps_the_payout_precision(

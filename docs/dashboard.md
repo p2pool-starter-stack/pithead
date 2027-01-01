@@ -564,7 +564,8 @@ kind, a subject, a label, a severity (`info`, `warning` or `error`) and a text m
 sentence template, whose only values are an amount and a chain ticker (`XMR` or `XTM`). A repeat
 of the same kind and subject within 60 seconds adds to the row's `count` instead of adding a row.
 The store keeps 30 days and at most 5,000 rows. Over the cap it drops the oldest rows first, and
-keeps the errors of the last hour unless they alone exceed the cap.
+keeps the errors of the last hour unless they alone exceed the cap. A check that flaps quickly adds
+many rows and can push older entries of other kinds out before 30 days.
 
 Failures are kept as episodes, one per kind and subject
 ([#4509](https://github.com/p2pool-starter-stack/pithead/issues/4509)). The first `error` opens a

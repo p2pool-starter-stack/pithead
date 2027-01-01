@@ -34,6 +34,7 @@ def _slot_amount(value: object) -> str:
         raise ValueError("event log amount slot takes a finite non-negative number") from None
     if not math.isfinite(amount) or amount < 0:
         raise ValueError("event log amount slot takes a finite non-negative number")
+    amount = round(amount, 12) + 0.0
     return f"{Decimal(repr(amount)):f}".removesuffix(".0")
 
 

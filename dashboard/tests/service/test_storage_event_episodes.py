@@ -81,6 +81,13 @@ def test_a_late_repeat_or_success_does_not_stretch_a_silent_episode(state_manage
     ]
 
 
+def test_a_success_after_silence_ends_the_episode_at_the_timeout(state_manager, fake_clock):
+    record(state_manager)
+    fake_clock["t"] = BASE_TS + 4 * SILENCE
+    state_manager.record_success("sync", "node")
+    assert stored_rows(state_manager)[0]["end_ts"] == BASE_TS + SILENCE
+
+
 def test_a_success_after_the_clock_was_set_back_does_not_end_before_it_started(
     state_manager, fake_clock
 ):
