@@ -9,6 +9,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from mining_dashboard.config import config
 from mining_dashboard.service import auth_sessions
 
 logger = logging.getLogger("WebAuth")
@@ -210,7 +211,7 @@ async def check(request):
         request.headers.get(EPOCH_HEADER, ""),
     )
     if session is None:
-        if _wants_page(request):
+        if config.DASHBOARD_MODE != "api" and _wants_page(request):
             raise web.HTTPSeeOther("/login", headers={"Cache-Control": "no-store"})
         raise web.HTTPUnauthorized(text="Authentication required.")
     username, _, refresh = session
@@ -239,9 +240,10 @@ def setup(app):
     }
     app.add_routes(
         [
-            web.get("/login", login_page),
             web.post("/api/auth/login", login),
             web.post("/api/auth/logout", logout),
             web.get("/api/auth/check", check),
         ]
     )
+    if config.DASHBOARD_MODE != "api":
+        app.router.add_get("/login", login_page)

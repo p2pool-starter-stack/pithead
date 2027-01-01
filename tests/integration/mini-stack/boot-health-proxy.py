@@ -264,5 +264,34 @@ elif mode == "unlocked":
     status, body = request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})
     require(status == 200 and b"<html" in body.lower(), (status, body[:200]))
     require(call("/login")[0] == 404 and call("/api/auth/login", "POST", body={})[0] == 404)
+elif mode == "api-unlocked":
+    for _ in range(60):
+        try:
+            if request("/api/state")[0] == 200:
+                break
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        time.sleep(1)
+    else:
+        raise AssertionError("api-mode dashboard did not serve through Caddy")
+    status, body = request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})
+    require(status == 200 and body.lstrip().startswith(b"{"), (status, body[:200]))
+    for path in ["/", "/login", "/ui-preview", "/static/dashboard.css"]:
+        require(request(path)[0] == 404, path)
+elif mode == "api-locked":
+    page = {"Accept": "text/html"}
+    for _ in range(60):
+        try:
+            if request("/api/state", GOOD_AUTH)[0] == 200:
+                break
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        time.sleep(1)
+    else:
+        raise AssertionError("locked api-mode dashboard did not serve through Caddy")
+    require(request("/metrics", GOOD_AUTH, headers=page)[0] == 200)
+    require(request("/metrics", headers=page)[0] == 401)
+    require(request("/", GOOD_AUTH, headers=page)[0] == 404)
+    require(request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})[0] == 401)
 else:
     raise AssertionError(mode)

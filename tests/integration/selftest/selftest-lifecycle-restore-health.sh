@@ -335,7 +335,6 @@ if [[ "$FP_OK" =~ ^zero\|[0-9a-f]{64}$ ]]; then
 else
     it_fail "an .env with secrets gives a 64-hex fingerprint" "got '$FP_OK'"
 fi
-
 MAIN_SRC="$(sed -n '/^    local lifecycle_ok=1 _gated$/,/^    fi # fault-injection gate$/p' "$HERE/../run.sh")"
 assert_contains "the extracted gate includes lifecycle and fault injection" "$MAIN_SRC" "run_fault_injection"
 
@@ -351,7 +350,8 @@ drive_gate() {
             LIFECYCLE_STACK_INTACT="${intact:-0}"
             return "$lifecycle_rc"
         }
-        run_fault_injection() { fault_ran=yes; }
+        run_api_mode() { api=api-mode+; }
+        run_fault_injection() { fault_ran="${api:-}yes"; }
         run_fault_injection_maybe() { run_fault_injection; }
         if [ "${5:-}" != summary ]; then
             it_skip_phase() { fault_ran="${fault_ran#no}skipped:$1 "; }
@@ -366,10 +366,10 @@ drive_gate() {
     )
 }
 
-assert_eq "fault injection runs after a healthy lifecycle" "$(drive_gate 0)" "yes"
-assert_eq "fault injection is reported skipped after a failed P2Pool preview (#3382)" "$(drive_gate 0 1 1)" "skipped:fault-injection "
-assert_eq "fault injection is reported skipped after a failed lifecycle (#2755)" "$(drive_gate 1)" "skipped:fault-injection "
-assert_eq "fault injection runs after a lifecycle row failed with the stack intact (#3342)" "$(intact=1 drive_gate 1)" "yes"
+assert_eq "fault injection runs after a healthy lifecycle" "$(drive_gate 0)" "api-mode+yes"
+assert_eq "fault injection is reported skipped after a failed P2Pool preview (#3382)" "$(drive_gate 0 1 1)" "skipped:api-mode skipped:fault-injection "
+assert_eq "fault injection is reported skipped after a failed lifecycle (#2755)" "$(drive_gate 1)" "skipped:api-mode skipped:fault-injection "
+assert_eq "fault injection runs after a lifecycle row failed with the stack intact (#3342)" "$(intact=1 drive_gate 1)" "api-mode+yes"
 assert_eq "a failed rigforge-control names the requested phases it gates off (#2755)" "$(drive_gate 0 0)" "skipped:lifecycle skipped:rotate-secrets skipped:fault-injection "
 
 assert_eq "a failed rigforge-control names onion rotation and stranded-node phases (#2771)" "$(drive_gate 0 0 0 1)" \
