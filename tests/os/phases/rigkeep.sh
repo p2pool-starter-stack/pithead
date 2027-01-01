@@ -8,13 +8,13 @@ _rigkeep_verdict() {
         ($b.role == "rig") and
         ($a.containers == "0") and
         ($a.containers == $b.containers) and
-        (($a.worker | type) == "string") and
+        (($a.worker | type) == "string") and (($a.worker | length) > 0) and
         ($a.worker == $b.worker) and
-        (($a.pool | type) == "string") and
+        (($a.pool | type) == "string") and (($a.pool | length) > 0) and
         ($a.pool == $b.pool) and
         ($a.access_token | test("^[0-9a-f]{32}$")) and
-        ($a.miner_token == $a.access_token) and
-        (if ($b.access_token | test("^[0-9a-f]{32}$")) then $a.access_token == $b.access_token else true end) and
+        ($a.miner_token == $a.access_token) and ((($b.miner_token // "") == "") or $a.miner_token == $b.miner_token) and
+        (if (($b.access_token // "") == "") then true else $a.access_token == $b.access_token end) and
         ((($a.rig_id // "") | type) == "string") and ((($a.rig_id // "") | length) > 0) and
         ((($b.rig_id // "") == "") or $a.rig_id == $b.rig_id) and
         ((($a.rig_json_id // "") | type) == "string") and ((($a.rig_json_id // "") | length) > 0) and
@@ -38,7 +38,10 @@ _rigkeep_commit_wait() {
     local n=0 genv=""
     while [ "$n" -lt "$1" ]; do
         genv=$(_ssh "grub-editenv /boot/efi/grub/grubenv list" 2>/dev/null | tr '\n' ' ')
-        case "$genv" in *A_OK=1*A_TRY=0* | *A_TRY=0*A_OK=1*) return 0 ;; esac
+        case "$genv" in *A_OK=1*A_TRY=0* | *A_TRY=0*A_OK=1*)
+            _ssh "journalctl -b -u pithead-boot --no-pager | grep -q 'booted slot committed'" 2>/dev/null && return 0
+            ;;
+        esac
         sleep 10
         n=$((n + 1))
     done
@@ -255,8 +258,8 @@ _rigkeep_run() {
         bad "M13: identity drifted across Keep everything (was $(printf '%s' "$before" | jq -c 'del(.access_token, .miner_token)' 2>/dev/null), now $(printf '%s' "$after" | jq -c 'del(.access_token, .miner_token)' 2>/dev/null)) (#3995)"
     fi
     genv=$(_ssh "grub-editenv /boot/efi/grub/grubenv list" 2>/dev/null | tr '\n' ' ')
-    case "$genv" in *A_OK=1*) ok "M13: the reinstall seeded its slot good before the gate ran (#3995)" ;;
-    *) bad "M13: the reinstalled disk did not seed A_OK — grubenv: ${genv:-unreadable} (#3995)" ;; esac
+    case "$genv" in *A_OK=1*) ok "M13: the reinstalled disk's grubenv reads A_OK=1 on its first boot (#3995)" ;;
+    *) bad "M13: the reinstalled disk's grubenv reads no A_OK=1 on its first boot — grubenv: ${genv:-unreadable} (#3995)" ;; esac
     _reboot_wait reboot 300 || {
         bad "M13: the reinstalled rig never returned from the commit reboot (#3995)"
         return 1
@@ -265,8 +268,8 @@ _rigkeep_run() {
         ok "M13: the reinstalled rig returns mining unaided after the commit reboot (#3995)" ||
         bad "M13: the reinstalled rig stopped mining across the commit reboot (#3995)"
     genv=$(_rigkeep_commit_wait 18) &&
-        ok "M13: the new image self-committed on the mining rig (A_OK=1 A_TRY=0) (#3995)" ||
-        bad "M13: the new image never self-committed — grubenv: ${genv:-unreadable} (#3995)"
+        ok "M13: the reinstalled rig committed its own slot on the commit reboot (journal: booted slot committed; A_OK=1 A_TRY=0) (#3995)" ||
+        bad "M13: the reinstalled rig did not commit its slot on the commit reboot — grubenv: ${genv:-unreadable} (#3995)"
     if [ "$adopted" = 1 ]; then
         if _rig_adopt_state true; then
             ok "M13: the coordinator still reads the rig as the same adopted worker after Keep everything — nothing to redo (#3995)"

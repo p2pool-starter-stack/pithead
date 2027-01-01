@@ -67,5 +67,33 @@ reject_case "$before" "$(jq -c 'del(.rig_json_id)' <<<"$after")" rig-json-id-del
 reject_case "$(jq -c '.rig_json_id = "other-rig-02"' <<<"$before")" "$after" rig-json-id-before-mismatch
 reject_case "$(jq -c 'del(.rig_id) | del(.rig_json_id)' <<<"$before")" "$(jq -c '.rig_id = "rig-id-after-01" | .rig_json_id = "rig-id-after-02"' <<<"$after")" rig-id-reads-disagree-after
 reject_case "$(jq -c '.rig_id = ""' <<<"$before")" "$after" rig-json-id-before-without-rig-id
+reject_case "$(jq -c '.worker = ""' <<<"$before")" "$(jq -c '.worker = ""' <<<"$after")" worker-empty-both
+reject_case "$(jq -c '.pool = ""' <<<"$before")" "$(jq -c '.pool = ""' <<<"$after")" pool-empty-both
+reject_case "$(jq -c '.access_token = "0123"' <<<"$before")" "$after" token-malformed-before
+reject_case "$(jq -c '.miner_token = "ffffffffffffffffffffffffffffffff"' <<<"$before")" "$after" miner-token-before-differs
+stub_genv=""
+stub_journal=1
+_ssh() {
+    case "$1" in
+    *grub-editenv*) printf '%s\n' "$stub_genv" ;;
+    "journalctl -b -u pithead-boot --no-pager | grep -q 'booted slot committed'") return "$stub_journal" ;;
+    *) return 1 ;;
+    esac
+}
+sleep() { :; }
+commit_case() {
+    stub_genv="$1"
+    stub_journal="$2"
+    if [ "$3" = pass ]; then
+        _rigkeep_commit_wait 1 >/dev/null || fail "rejected a boot that committed: $4"
+    else
+        ! _rigkeep_commit_wait 1 >/dev/null || fail "accepted a boot that did not commit: $4"
+    fi
+    cases=$((cases + 1))
+}
+commit_case "rauc_slot=A A_OK=1 A_TRY=0" 0 pass committed-this-boot
+commit_case "rauc_slot=A A_OK=1 A_TRY=0" 1 reject committed-state-survived-the-preceding-boot
+commit_case "rauc_slot=A A_OK=1 A_TRY=1" 0 reject still-trying
+commit_case "rauc_slot=A A_OK=0 A_TRY=0" 0 reject not-good
 [ "$cases" -ge 30 ] || fail "expected at least 30 cases, ran $cases"
 printf 'rigkeep identity verdict self-test: PASS (%d cases)\n' "$cases"
