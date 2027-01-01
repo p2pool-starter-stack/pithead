@@ -16,7 +16,11 @@ _rigkeep_verdict() {
         ($a.miner_token == $a.access_token) and
         (if ($b.access_token | test("^[0-9a-f]{32}$")) then $a.access_token == $b.access_token else true end) and
         ((($a.rig_id // "") | type) == "string") and ((($a.rig_id // "") | length) > 0) and
-        ((($b.rig_id // "") == "") or $a.rig_id == $b.rig_id)
+        ((($b.rig_id // "") == "") or $a.rig_id == $b.rig_id) and
+        ((($a.rig_json_id // "") | type) == "string") and ((($a.rig_json_id // "") | length) > 0) and
+        ($a.rig_json_id == $a.rig_id) and
+        (((($b.rig_json_id // "") == "") or $a.rig_json_id == $b.rig_json_id)) and
+        (((($b.rig_json_id // "") == "") or $b.rig_json_id == $b.rig_id))
     ' >/dev/null 2>&1
 }
 _rigkeep_snapshot() {
@@ -28,7 +32,7 @@ _rigkeep_snapshot() {
             --arg rig_id "$(jq -r ".rig_id // \"\"" /data/rigforge/config.json 2>/dev/null)" \
             --arg containers "$(podman ps -aq | wc -l | tr -d " ")" \
             --argjson rig "$rig" \
-            "{role:\$role,worker:\$rig.worker,pool:\$rig.pool,access_token:(\$rig.access_token // \"\"),miner_token:\$tok,rig_id:\$rig_id,marker:\$marker,containers:\$containers}"' 2>/dev/null
+            "{role:\$role,worker:\$rig.worker,pool:\$rig.pool,access_token:(\$rig.access_token // \"\"),miner_token:\$tok,rig_id:\$rig_id,rig_json_id:(\$rig.rig_id // \"\"),marker:\$marker,containers:\$containers}"' 2>/dev/null
 }
 _rigkeep_commit_wait() {
     local n=0 genv=""
