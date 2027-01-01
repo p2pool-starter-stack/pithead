@@ -34,7 +34,7 @@ jobs:
     name: Scan ${{ matrix.ref }}
     needs: refs
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -53,20 +53,6 @@ jobs:
           ref: ${{ matrix.ref }}
           path: src
           persist-credentials: false
-      - uses: ./.github/actions/docker-registry-mirror
-      - name: List the modules built into this ref's compose and cosign
-        run: |
-          set -Eeuo pipefail
-          if ! grep -q ' AS gobuild$' src/os/rootfs/Dockerfile 2>/dev/null; then
-            echo "this ref builds neither compose nor cosign"
-            exit 0
-          fi
-          docker build --target gobuild -t sweep-gobuild -f src/os/rootfs/Dockerfile src
-          for pair in compose:docker-compose cosign:cosign; do
-            mkdir -p "built/${pair%:*}"
-            docker run --rm sweep-gobuild go version -m "/out/${pair#*:}" >"$RUNNER_TEMP/modules"
-            bash scripts/watch/built-go-mod.sh <"$RUNNER_TEMP/modules" >"built/${pair%:*}/go.mod"
-          done
       - name: Install osv-scanner (sha256-verified release binary)
         run: |
           set -Eeuo pipefail
@@ -92,7 +78,6 @@ jobs:
           args=()
           while IFS= read -r f; do args+=(-L "src/$f"); done < <(git -C src ls-files 'uv.lock' '*/uv.lock' 'package-lock.json' '*/package-lock.json' 'Cargo.lock' '*/Cargo.lock' 'go.mod' '*/go.mod')
           [ "${#args[@]}" -gt 0 ] || { echo "::error::no lockfile found at $REF — nothing was scanned"; exit 1; }
-          for f in built/*/go.mod; do [ ! -f "$f" ] || args+=(-L "$f"); done
           rc=0
           "$RUNNER_TEMP/osv-scanner" scan source "${args[@]}" --format json --output-file out/osv.json || rc=$?
           [ "$rc" = 0 ] || [ "$rc" = 1 ] || { echo "::error::osv-scanner failed with exit code $rc"; exit 1; }

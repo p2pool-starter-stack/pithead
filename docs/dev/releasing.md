@@ -214,9 +214,7 @@ never fails a pull request. For `develop`, `main` and every `develop-v*` branch 
 and runs osv-scanner over its tracked `uv.lock`, `package-lock.json`, `Cargo.lock` and `go.mod` files
 (fixable HIGH and CRITICAL advisories only; an advisory with no severity label is ranked by the
 scanner's CVSS group score, 7.0 and above being HIGH) and online zizmor
-over its workflows. It also builds the appliance's compose and cosign stage at that ref and scans the
-module list inside each binary, which differs from the committed `os/rootfs/tools/*/go.mod` because the
-image builds from the upstream `go.mod` plus the `*_GO_RAISES` overrides. It then keeps one `security`-labelled issue per ref up to date: edited in place, one
+over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
 comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
 advisories, which are public upstream data, and gives the workflow findings only as a count by
 severity. The scan job uploads only those severities and a SHA-256 fingerprint of the findings' audit

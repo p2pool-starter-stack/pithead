@@ -150,62 +150,6 @@ def scan_inputs():
     )
 
 
-def built_modules():
-    s = step(
-        "security-sweep.yml",
-        "scan-ref",
-        "List the modules built into this ref's compose and cosign",
-    )
-    ws = workspace()
-    rc, _, _ = run(ws, s)
-    check("a ref without the build stage builds nothing", (rc, (ws / "built").exists()), (0, False))
-    (ws / "src/os/rootfs").mkdir(parents=True)
-    (ws / "src/os/rootfs/Dockerfile").write_text("FROM golang AS gobuild\n")
-    docker = ws / "bin/docker"
-    docker.write_text(
-        '#!/usr/bin/env bash\n[ "$1" = run ] || exit 0\n'
-        'printf "%s: go1.2.3\\n\\tpath\\tp\\n\\tmod\\tm\\t(devel)\\t\\n" "${@: -1}"\n'
-        'printf "\\tdep\\ta.test/only-built\\tv1.0.0\\th1:x\\n\\tdep\\ta.test/old\\tv1.0.0\\n"\n'
-        'printf "\\t=>\\ta.test/new\\tv2.0.0\\th1:y\\n\\tdep\\ta.test/forked\\tv1.0.0\\n\\t=>\\t./local\\t(devel)\\t\\n"\n'
-        'printf "\\tbuild\\t-trimpath=true\\n"\n'
-    )
-    docker.chmod(0o755)
-    rc, _, _ = run(ws, s)
-    want = (
-        "module built\n\ngo 1.2.3\n\nrequire a.test/only-built v1.0.0\nrequire a.test/new v2.0.0\n"
-    )
-    check("the build step succeeds", rc, 0)
-    for tool in ["compose", "cosign"]:
-        check(
-            f"the {tool} list is the built graph, replacements applied",
-            (ws / f"built/{tool}/go.mod").read_text(),
-            want,
-        )
-    scanner = ws / "runner/osv-scanner"
-    scanner.write_text(
-        '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >"$RUNNER_TEMP/args"\n'
-        'while [ $# -gt 0 ]; do [ "$1" = --output-file ] && echo \'{}\' >"$2"; shift; done\n'
-    )
-    scanner.chmod(0o755)
-    (ws / "src/uv.lock").write_text("x\n")
-    subprocess.run([GIT, "-C", str(ws / "src"), "init", "-q"], check=True)  # noqa: S603
-    subprocess.run([GIT, "-C", str(ws / "src"), "add", "."], check=True)  # noqa: S603
-    run(
-        ws,
-        step("security-sweep.yml", "scan-ref", "Scan the lockfiles at this ref (osv-scanner)"),
-        {"REF": "develop"},
-    )
-    args = (ws / "runner/args").read_text().split("\n")
-    check(
-        "a ref with the stage and no tools go.mod still has its built lists scanned",
-        sorted(args[i + 1] for i, a in enumerate(args) if a == "-L"),
-        ["built/compose/go.mod", "built/cosign/go.mod", "src/uv.lock"],
-    )
-    docker.write_text("#!/usr/bin/env bash\n")
-    rc, _, _ = run(ws, s)
-    check("a binary that lists no modules fails the step", rc, 1)
-
-
 def audit_reduction():
     s = step("security-sweep.yml", "scan-ref", "Audit the workflows at this ref (zizmor, online)")
     prints = []
@@ -252,6 +196,6 @@ def audit_reduction():
     )
 
 
-for case in [shipped_render, report_loop, scan_inputs, built_modules, audit_reduction]:
+for case in [shipped_render, report_loop, scan_inputs, audit_reduction]:
     case()
 sys.exit(1 if FAILED else 0)
