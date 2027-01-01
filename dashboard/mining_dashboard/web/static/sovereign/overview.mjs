@@ -1,5 +1,6 @@
 import { Component, html } from "../app/preact.mjs";
 import { verdictText } from "../system/osverdict.mjs";
+import { Topology } from "./inspect.mjs";
 import { rigRate } from "./machines-model.mjs";
 import { OverviewChart } from "./overview-chart.mjs";
 import {
@@ -121,11 +122,17 @@ export function OverviewAdvanced({ section, state, range, window, onRange, onWin
   if (section === "activity")
     return html`<${Activity} state=${state} full=${true} fetchFn=${fetchFn} />`;
   if (section !== "inspect") return null;
+  const seen = (ready, field) => value(ready ? field : null);
+  const p2p = state?.pool?.uptime !== "0m 0s";
+  const miners = state?.pool?.miners > 0;
+  const net = !state?.network?.reward?.startsWith("0.0000 ");
+  const monero = state?.sync?.monero;
   return html`<div><${OverviewChart} state=${state} range=${range} window=${window} onRange=${onRange} onWindow=${onWindow} advanced=${true} />
-    <section class="panel"><h2>My node detail</h2><p>Monero · ${value(state?.monero?.mode)} · ${value(state?.monero?.health?.status)}</p><p>P2Pool effort · ${number(state?.overview?.effort) ? `${state.overview.effort.toFixed(1)}%` : UNAVAILABLE}</p></section>
-    <section class="panel"><h2>Pool-wide statistics</h2><p>${value(state?.pool?.type)} · ${value(state?.pool?.hr)} · ${value(state?.pool?.miners)} miners</p></section>
-    <section class="panel"><h2>Network</h2><p>Monero height ${value(state?.network?.height)} · ${value(state?.network?.diff)}</p></section>
+    <p>Snapshot time: ${value(state?.last_update)}</p>
+    <section class="panel"><h2>My node detail</h2><p>Monero · ${value(state?.monero?.mode)} · ${value(state?.monero?.health?.status)}</p><p>Monero sync · ${monero?.state === "done" ? "Synced" : monero?.state === "syncing" && monero.target > 1 ? `${monero.percent}%` : UNAVAILABLE}</p><p>P2Pool effort · ${number(state?.overview?.effort) ? `${state.overview.effort.toFixed(1)}%` : UNAVAILABLE}</p>${state?.overview?.tari_enabled ? html`<p>Tari · ${value(state.tari?.status)} · height ${seen(state.tari?.height !== "0", state.tari?.height)}</p>` : null}</section>
+    <section class="panel"><h2>Pool-wide statistics</h2><p>${value(state?.pool?.type)} · ${seen(miners, state?.pool?.hr)} · ${seen(miners, state?.pool?.miners)} miners</p><p>Peers ${seen(p2p, state?.pool?.peers)} · PPLNS window ${value(state?.pool?.pplns_win)} · uptime ${seen(p2p, state?.pool?.uptime)}</p></section>
+    <section class="panel"><h2>Network</h2><p>Monero height ${seen(net, state?.network?.height)} · difficulty ${seen(net, state?.network?.diff)} · reward ${seen(net, state?.network?.reward)}</p></section>
     ${state?.overview?.xvb_enabled ? html`<section class="panel"><h2>XvB tier</h2><p>Current ${value(state?.hashrate?.tier)} · target ${value(state?.hashrate?.target_tier)}</p></section>` : null}
-    <section class="panel"><h2>Configured topology</h2><p>Configured paths are not proof of reachability.</p><ul>${(state?.topology?.edges || []).map((edge) => html`<li>${edge.from} → ${edge.to} · ${edge.route}</li>`)}</ul></section>
+    <${Topology} state=${state} />
   </div>`;
 }

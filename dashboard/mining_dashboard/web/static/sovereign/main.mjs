@@ -1,6 +1,7 @@
 import { html, render } from "../app/preact.mjs";
 import { EarningsPage } from "./earnings.mjs";
 import { MachinesPage } from "./machines.mjs";
+import { Maintenance } from "./maintenance.mjs";
 import { createNavigation, PAGES, readRoute, routeUrl } from "./navigation.mjs";
 import { Overview, OverviewAdvanced } from "./overview.mjs";
 import { RANGES } from "./overview-model.mjs";
@@ -97,6 +98,13 @@ export function initSovereign({
             ? html`<${SettingsPage} state=${state} connected=${data.connected}
         sessionExpired=${data.sessionExpired} onDirtyChange=${(dirty) => onDirtyChange("lan", dirty)} />`
             : null);
+  const sectionContent = (section) =>
+    renderSection?.(section, data.snapshot) ||
+    (section === "maintenance"
+      ? html`<${Maintenance} state=${data.snapshot} />`
+      : ["activity", "inspect"].includes(section)
+        ? html`<${OverviewAdvanced} section=${section} ...${chartProps()} />`
+        : null);
   const paint = () => {
     doc.title = `Pithead — ${PAGES[route.page][0]}`;
     render(
@@ -112,11 +120,8 @@ export function initSovereign({
         section,
       ) =>
         section === "maintenance" && data.snapshot?.os_update && data.snapshot?.control_enabled
-          ? html`${renderSection?.(section, data.snapshot)}<${PowerControl} snapshot=${data.snapshot} />`
-          : renderSection?.(section, data.snapshot) ||
-            (["activity", "inspect"].includes(section)
-              ? html`<${OverviewAdvanced} section=${section} ...${chartProps()} />`
-              : null)} />`,
+          ? html`${sectionContent(section)}<${PowerControl} snapshot=${data.snapshot} />`
+          : sectionContent(section)} />`,
       root,
     );
   };
