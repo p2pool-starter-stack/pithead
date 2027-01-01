@@ -11,7 +11,7 @@
 # a trap asserted by calling its handler by hand proves only that the handler is a function.
 #
 # The composition assertion (`rig_lock` + our trap) drives lib.sh's ACTUAL rig_lock against
-# sandboxed RIG_LOCK_FILE/RIG_LOCK_HOLDER paths (rigforge#183 note 6), not a copy of it. That is
+# sandboxed PITHEAD_E2E_LOCK_FILE path (rigforge#183 note 6), not a copy of it. That is
 # deliberate: `rig_key_atexit` carries the only other copy of the holder-breadcrumb removal, and a
 # test against a re-implementation would keep passing while the two copies drifted apart.
 #
@@ -169,18 +169,18 @@ echo "== COMPOSITION: our trap replaces rig_lock's, so it must do rig_lock's job
 # Drives lib.sh's REAL rig_lock against sandboxed paths. This is the assertion that catches the
 # hazard the whole design is shaped around: `trap … EXIT` replaces rather than stacks, so arming
 # ours after rig_lock's would strand the shared-bench holder breadcrumb on every run.
-scenario 'export RIG_LOCK_FILE="$WORK/rig.lock" RIG_LOCK_HOLDER="$WORK/rig.holder"' \
+scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1379"' \
-    '[ -s "$RIG_LOCK_HOLDER" ] && echo HOLDER-WRITTEN' \
+    '[ -s "$PITHEAD_E2E_LOCK_FILE.holder" ] && echo HOLDER-WRITTEN' \
     'rig_key_mark dash rig1 DONATION 5' \
     'exit 0' >/dev/null
 assert_eq "rig_lock really wrote its holder breadcrumb (the control for the next assertion)" \
     "$(grep -c HOLDER-WRITTEN "$SCEN_OUT")" "1"
 assert_eq "arming the ledger trap AFTER rig_lock still removes the holder breadcrumb (#1379)" \
-    "$([ -e "$WORK/rig.holder" ] && echo STRANDED || echo gone)" "gone"
+    "$([ -e "$WORK/rig.lock.holder" ] && echo STRANDED || echo gone)" "gone"
 assert_eq "and the writable key is restored in the same firing" \
     "$(restores)" 'dash|{"DONATION":5}'
-rm -f "$WORK/rig.lock" "$WORK/rig.holder"
+rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
 echo "== a trap installed AFTER a mark is COMPOSED, not silently displaced (#1404) =="
 # The case #1404 was filed on. `trap … EXIT` REPLACES, so before this the foreign handler took over
@@ -251,57 +251,57 @@ echo "== NESTED: a foreign trap displacing rig_lock's BEFORE our first mark =="
 # a guard that stops discriminating without ever failing. Here the captured handler is the FOREIGN
 # one, which does not touch the breadcrumb, so the fold is the only thing that can remove it.
 # Measured both ways: with the fold mutated out, this assertion reds and the one above does not.
-scenario 'export RIG_LOCK_FILE="$WORK/rig.lock" RIG_LOCK_HOLDER="$WORK/rig.holder"' \
+scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1404"' \
-    '[ -s "$RIG_LOCK_HOLDER" ] && echo HOLDER-WRITTEN' \
+    '[ -s "$PITHEAD_E2E_LOCK_FILE.holder" ] && echo HOLDER-WRITTEN' \
     "trap 'echo FOREIGN-FIRED' EXIT" \
     'rig_key_mark dash rig1 DONATION 5' \
     'exit 9' >/dev/null
 assert_eq "rig_lock really wrote its breadcrumb (the control for the next assertion)" \
     "$(grep -c HOLDER-WRITTEN "$SCEN_OUT")" "1"
 assert_eq "the breadcrumb is removed though the captured handler is not rig_lock's (#1404)" \
-    "$([ -e "$WORK/rig.holder" ] && echo STRANDED || echo gone)" "gone"
+    "$([ -e "$WORK/rig.lock.holder" ] && echo STRANDED || echo gone)" "gone"
 assert_eq "the displaced foreign handler still ran" "$(grep -c FOREIGN-FIRED "$SCEN_OUT")" "1"
 assert_eq "and the outstanding key was restored" "$(restores)" 'dash|{"DONATION":5}'
-rm -f "$WORK/rig.lock" "$WORK/rig.holder"
+rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
 echo "== a captured handler that EXITS cannot skip the holder removal (#1571) =="
 # The removal is sequenced AHEAD of the capture for exactly this. A foreign handler that calls
 # `exit` ends the shell from inside the trap, and bash does not re-enter an EXIT trap on an `exit`
 # inside one, so anything after it never runs. The first shape of #1404 ran the capture first and
 # claimed in a comment that the removal could not be skipped by it — measured, it could.
-rc_exiting="$(scenario 'export RIG_LOCK_FILE="$WORK/rig.lock" RIG_LOCK_HOLDER="$WORK/rig.holder"' \
+rc_exiting="$(scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1571"' \
-    '[ -s "$RIG_LOCK_HOLDER" ] && echo HOLDER-WRITTEN' \
+    '[ -s "$PITHEAD_E2E_LOCK_FILE.holder" ] && echo HOLDER-WRITTEN' \
     "trap 'echo FOREIGN-FIRED; exit 3' EXIT" \
     'rig_key_mark dash rig1 DONATION 5' \
     'exit 9')"
 assert_eq "rig_lock really wrote its breadcrumb (the control for the assertions below)" \
     "$(grep -c HOLDER-WRITTEN "$SCEN_OUT")" "1"
 assert_eq "the breadcrumb is removed though the captured handler EXITS (#1571)" \
-    "$([ -e "$WORK/rig.holder" ] && echo STRANDED || echo gone)" "gone"
+    "$([ -e "$WORK/rig.lock.holder" ] && echo STRANDED || echo gone)" "gone"
 assert_eq "the handler really ran — a removal that happened because nothing ran proves nothing" \
     "$(grep -c FOREIGN-FIRED "$SCEN_OUT")" "1"
 assert_eq "and the outstanding key was restored ahead of both" "$(restores)" 'dash|{"DONATION":5}'
 assert_eq "the exiting handler's own status wins, as it does for any handler that exits" \
     "$rc_exiting" "3"
-rm -f "$WORK/rig.lock" "$WORK/rig.holder"
+rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
 # The paired control, differing in ONE character sequence — the `exit 3`. It duplicates the NESTED
 # case's shape on purpose: a pair that must be read as a pair is worth more adjacent than referenced
 # sixty lines away, and without it "the breadcrumb is gone" above is equally consistent with an
 # ordering that never mattered. Only the two discriminating facts are asserted here, so this stays a
 # control and does not become a second test of behaviour NESTED already covers.
-rc_plain="$(scenario 'export RIG_LOCK_FILE="$WORK/rig.lock" RIG_LOCK_HOLDER="$WORK/rig.holder"' \
+rc_plain="$(scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1571"' \
     "trap 'echo FOREIGN-FIRED' EXIT" \
     'rig_key_mark dash rig1 DONATION 5' \
     'exit 9')"
 assert_eq "control: the same handler WITHOUT the exit also leaves no breadcrumb" \
-    "$([ -e "$WORK/rig.holder" ] && echo STRANDED || echo gone)" "gone"
+    "$([ -e "$WORK/rig.lock.holder" ] && echo STRANDED || echo gone)" "gone"
 assert_eq "control: and there the script's own status survives, so the pair differs only in the exit" \
     "$rc_plain" "9"
-rm -f "$WORK/rig.lock" "$WORK/rig.holder"
+rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
 echo "== KNOWN LIMIT, pinned deliberately: a trap after the LAST mark still wins =="
 # NOT desired behaviour. A documented hole, asserted so that it is visible in this file's output

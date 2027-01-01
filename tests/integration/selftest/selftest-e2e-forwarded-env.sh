@@ -31,7 +31,7 @@ capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globa
         # finished rather than one that failed. Same guard as selftest-e2e-phases.sh.
         exec </dev/null
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
-        MODE=matrix BORROW_MINER=0 WORKERS=1 BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e SCENARIO="" RIG_LOCK_WAIT="${3:-}"
+        MODE=matrix BORROW_MINER=0 WORKERS=1 BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e SCENARIO="" PITHEAD_E2E_LOCK_WAIT="${3:-}" PITHEAD_E2E_LOCK_FILE=/srv/lock/e2e
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
         HARNESS_PHASE_ARGS=" --rotate-onion" ROTATE_FIXTURE_ATTESTATION=/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
@@ -80,8 +80,8 @@ execute_launch() { # <stdin-file> <capture-file>
             fi
         }
         nohup() {
-            printf "ROLLBACK_BEGIN\n%s\nROLLBACK_END\nPOOLS_BEGIN\n%s\nPOOLS_END\nRIG_LOCK_WAIT=%s\nMONERO_VIEW_KEY=%s\nTARI_VIEW_KEY=%s\nTARI_SPEND_PUBLIC_KEY=%s\nATTEST[%s]\nARGV[%s]\n" \
-                "$IT_RIG_ROLLBACK_CHANGES" "$IT_RIG_POOLS_PROBE" "$RIG_LOCK_WAIT" "$IT_MONERO_VIEW_KEY" "$IT_TARI_VIEW_KEY" "$IT_TARI_SPEND_PUBLIC_KEY" "$IT_ROTATE_ONION_FIXTURE_ATTESTATION" "$*" >"$CAPTURE_FILE"
+            printf "ROLLBACK_BEGIN\n%s\nROLLBACK_END\nPOOLS_BEGIN\n%s\nPOOLS_END\nPITHEAD_E2E_LOCK_WAIT=%s\nPITHEAD_E2E_LOCK_FILE=%s\nMONERO_VIEW_KEY=%s\nTARI_VIEW_KEY=%s\nTARI_SPEND_PUBLIC_KEY=%s\nATTEST[%s]\nARGV[%s]\n" \
+                "$IT_RIG_ROLLBACK_CHANGES" "$IT_RIG_POOLS_PROBE" "$PITHEAD_E2E_LOCK_WAIT" "$PITHEAD_E2E_LOCK_FILE" "$IT_MONERO_VIEW_KEY" "$IT_TARI_VIEW_KEY" "$IT_TARI_SPEND_PUBLIC_KEY" "$IT_ROTATE_ONION_FIXTURE_ATTESTATION" "$*" >"$CAPTURE_FILE"
             [ "$CAPTURE_MODE" != incomplete ] || return 0
             [ "$CAPTURE_MODE" != delayed ] || sleep .3
             # The harness-side consumer, fed the environment the runner received.
@@ -118,13 +118,14 @@ assert_contains "pools input reaches the runner environment intact" "$CAPTURED" 
 assert_contains "launcher-provisioned fixture path reaches the harness" "$CAPTURED" "ATTEST[/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3]"
 assert_eq "rollback input stays out of runner argv" "$(contains "$ARGV" "$ROLLBACK")" no
 assert_eq "pools input stays out of runner argv" "$(contains "$ARGV" "$POOLS")" no
-assert_contains "the default lock setting reaches the detached runner" "$CAPTURED" "RIG_LOCK_WAIT=0"
+assert_contains "the chosen lock file reaches the detached runner" "$CAPTURED" "PITHEAD_E2E_LOCK_FILE=/srv/lock/e2e"
+assert_contains "the default lock setting reaches the detached runner" "$CAPTURED" "PITHEAD_E2E_LOCK_WAIT=0"
 capture_launch "$ROLLBACK" "$POOLS" 0
 execute_launch "$STDIN_FILE" "$WORK/no-wait"
-assert_contains "an explicit no-wait setting reaches the detached runner" "$(cat "$WORK/no-wait")" "RIG_LOCK_WAIT=0"
+assert_contains "an explicit no-wait setting reaches the detached runner" "$(cat "$WORK/no-wait")" "PITHEAD_E2E_LOCK_WAIT=0"
 capture_launch "$ROLLBACK" "$POOLS" 1
 execute_launch "$STDIN_FILE" "$WORK/wait"
-assert_contains "the bench lock-wait setting reaches the detached runner" "$(cat "$WORK/wait")" "RIG_LOCK_WAIT=1"
+assert_contains "the bench lock-wait setting reaches the detached runner" "$(cat "$WORK/wait")" "PITHEAD_E2E_LOCK_WAIT=1"
 
 echo "== payout-confirm view keys reach the harness environment, never argv (#2675) =="
 assert_contains "unset view keys arrive empty" "$CAPTURED" $'MONERO_VIEW_KEY=\nTARI_VIEW_KEY=\nTARI_SPEND_PUBLIC_KEY=\n'

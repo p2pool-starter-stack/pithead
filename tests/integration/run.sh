@@ -193,7 +193,7 @@ main() {
     # service/API-touching action (preflight already reads the box), and hold it for the whole
     # run — rigforge's gates and pithead runs on the same box refuse (exit 75, holder named)
     # instead of colliding. Read-only modes take a SHARED lock so concurrent readers coexist;
-    # everything else mutates the stack, so it takes the EXCLUSIVE one. RIG_LOCK_WAIT=1 queues
+    # everything else mutates the stack, so it takes the EXCLUSIVE one. PITHEAD_E2E_LOCK_WAIT=1 queues
     # instead of failing. In --host mode the lock is held on the remote via a long-lived ssh
     # that dies with this process (see lib.sh:rig_lock_remote).
     local lock_suite="run.sh matrix" lock_shared=""

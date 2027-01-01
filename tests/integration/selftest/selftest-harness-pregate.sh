@@ -42,13 +42,13 @@ pregate_wait_of() {
     local work="$1"
     mkdir -p "$work/tests/integration"
     printf '%s\n' '#!/usr/bin/env bash' \
-        '[ "${RIG_LOCK_WAIT:-}" = 1 ] || exit 75' \
-        'printf "%s\\n" "$RIG_LOCK_WAIT" >>"$PREGATE_RESULT"' >"$work/tests/integration/run.sh"
+        '[ "${PITHEAD_E2E_LOCK_WAIT:-}" = 1 ] || exit 75' \
+        'printf "%s\\n" "$PITHEAD_E2E_LOCK_WAIT" >>"$PREGATE_RESULT"' >"$work/tests/integration/run.sh"
     chmod +x "$work/tests/integration/run.sh"
     (
         E2E_DIR="$work"
-        export RIG_LOCK_WAIT=1 PREGATE_RESULT="$work/waits"
-        on_bench() { env -u RIG_LOCK_WAIT PREGATE_RESULT="$PREGATE_RESULT" bash -c "$1"; }
+        export PITHEAD_E2E_LOCK_WAIT=1 PREGATE_RESULT="$work/waits"
+        on_bench() { env -u PITHEAD_E2E_LOCK_WAIT PREGATE_RESULT="$PREGATE_RESULT" bash -c "$1"; }
         harness_pregate 1 ""
     )
 }

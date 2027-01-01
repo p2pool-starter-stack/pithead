@@ -370,62 +370,35 @@ monero_caught_up() { # 0 caught up / 1 answered, behind / ANY other could-not-as
         [ -n "$body" ] || exit 2; printf "%s" "$body" | jq -e "(.status==\"OK\") and ((.synchronized==true) or (.target_height==0))" >/dev/null 2>&1; case $? in 0) exit 0 ;; 1) exit 1 ;; *) exit 2 ;; esac'
 }
 
-# --- Shared-bench rig lock (#430; canonical helper from rigforge#183) --------
-# RigForge's release gates and this harness share bench hardware; a kernel flock on one
-# world-known path coordinates them. The lock lives on an open FD, so it dies with its holder
-# (kill -9 included — no stale-lock cleanup), shared (read-only) holders coexist but exclude
-# exclusive (mutating) ones, and a busy box exits 75 (EX_TEMPFAIL) so wrappers can tell
-# "retry later" from a real failure. The helper is copied VERBATIM from rigforge#183 — the
-# same lock path on every box IS the protocol; do not fork the two copies. FD 9 is inherited
-# by children, which is what keeps the lock held for the whole run — never close it.
-# RIG_LOCK_FILE/RIG_LOCK_HOLDER are env-overridable so the tier-1 self-test can sandbox the
-# paths (rigforge#183 note 6). run.sh NOW installs an EXIT trap — rig_key_atexit (rig-key-ledger.sh,
-# #1379) — folding this rm -f into its body per note 3, since a later `trap … EXIT` replaces rather
-# than stacks. That is its ONLY other copy; keep the pair in step. Opened READ-only (9<, #242/#252) so a
-# root run can reserve a box whose lock file a prior non-root reserve created — fs.protected_regular
-# blocks even root's write-open (9>) of a foreign-owned lock, silently dropping the flock (#249).
+# --- Test-machine lock (#430, #4904) ----------------------------------------
+# FD 9 is inherited by children, which keeps the kernel lock held for the whole run.
 rig_lock() { # rig_lock <project> <suite> [shared]
     local mode=-x
     [ "${3:-}" = shared ] && mode=-s
-    local lf="${RIG_LOCK_FILE:-/var/lock/rig-e2e.lock}"
-    # Holder breadcrumb defaults BESIDE the lock, not under root-owned /run (a non-root box can't
-    # write /run/rig-e2e.holder — the lock still holds, but the write errors with stderr noise). (#244)
-    local hf="${RIG_LOCK_HOLDER:-$lf.holder}"
-    # /run/lock is world-writable + sticky; refuse a symlinked lock/holder path so a planted symlink
-    # can't redirect our root-side create/chmod/holder-write onto another file (defence for a
-    # multi-tenant box; single-tenant rigs aren't exposed, but the guard is free).
+    local lf="${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}"
+    local hf="$lf.holder"
     { [ -L "$lf" ] || [ -L "$hf" ]; } && {
         echo "rig_lock: lock/holder path is a symlink — refusing" >&2
         exit 1
     }
-    # Open the lock READ-only (9<). A lock file first created by a NON-root flock (a manual reserve
-    # after a reboot clears the /run/lock tmpfs) is owned by that user, and fs.protected_regular then
-    # blocks even root's O_CREAT-*write* of it (a 9> open) with EACCES. A read-open is never guarded,
-    # and flock -x/-s works fine on a read fd, so this sidesteps it without rm-ing a possibly-held
-    # lock. Create it first if absent; keep it 0666 so a shared reader can still join. (#242)
     [ -e "$lf" ] || : >"$lf" 2>/dev/null || true
-    chmod 666 "$lf" 2>/dev/null || true # best-effort world-writable; a read-open (9<) only needs o+r
+    chmod 666 "$lf" 2>/dev/null || true
+    # Read-only, because fs.protected_regular blocks a write-open of another user's lock file (#249).
     exec 9<"$lf"
     if ! flock -n $mode 9; then
-        if [ "${RIG_LOCK_WAIT:-0}" = 1 ]; then
+        if [ "${PITHEAD_E2E_LOCK_WAIT:-0}" = 1 ]; then
             echo "rig busy ($(cat "$hf" 2>/dev/null || echo unknown)) — waiting..." >&2
             flock $mode 9
         else
-            echo "rig busy: $(cat "$hf" 2>/dev/null || echo unknown). Retry with RIG_LOCK_WAIT=1 to queue." >&2
-            exit 75 # EX_TEMPFAIL — callers can tell "busy, retry later" from a real failure
+            echo "rig busy: $(cat "$hf" 2>/dev/null || echo unknown). Retry with PITHEAD_E2E_LOCK_WAIT=1 to queue." >&2
+            exit 75 # EX_TEMPFAIL
         fi
     fi
-    # DISPLAY-ONLY and strictly best-effort. The flock is already HELD on FD 9 above; a holder
-    # marker we can't write (a root-owned RIG_LOCK_HOLDER + a non-root runner) must NEVER abort
-    # under set -e and drop the lock — that would leave the box UNRESERVED, the exact bug (#249).
-    # Plain write, then passwordless sudo, then swallow. Portable UTC stamp — the GNU-only
-    # `date -Iseconds` errors on BSD/macOS. (#244)
+    # The breadcrumb is display-only, so a failed write must not abort and drop the lock (#249).
     local _line
     _line="$(printf '%s %s pid=%s started=%s' "$1" "$2" "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
     { printf '%s\n' "$_line" >"$hf" || printf '%s\n' "$_line" | sudo -n tee "$hf" >/dev/null; } 2>/dev/null || true
-    # The trap fires at EXIT when the $hf local is out of scope, so re-derive the path from the
-    # durable env/default; best-effort removal, may need sudo for a root-written marker. (#244/#249)
-    trap 'rm -f "${RIG_LOCK_HOLDER:-${RIG_LOCK_FILE:-/var/lock/rig-e2e.lock}.holder}" 2>/dev/null || sudo -n rm -f "${RIG_LOCK_HOLDER:-${RIG_LOCK_FILE:-/var/lock/rig-e2e.lock}.holder}" 2>/dev/null || true' EXIT
+    trap 'rm -f "${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder" 2>/dev/null || sudo -n rm -f "${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder" 2>/dev/null || true' EXIT
 }
 
 # Take the rig lock ON a remote box and hold it for the lifetime of THIS process. The remote
@@ -445,7 +418,7 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
         it_err "rig_lock_remote: cannot create fifos under ${TMPDIR:-/tmp}"
         exit 1
     }
-    ssh "$@" "$dest" "RIG_LOCK_WAIT=$(quote_arg "${RIG_LOCK_WAIT:-0}") RIG_LOCK_FILE=$(quote_arg "${RIG_LOCK_FILE:-/var/lock/rig-e2e.lock}") RIG_LOCK_HOLDER=$(quote_arg "${RIG_LOCK_HOLDER:-/run/rig-e2e.holder}") bash -s" <"$d/in" >"$d/out" &
+    ssh "$@" "$dest" "PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") bash -s" <"$d/in" >"$d/out" &
     RIG_LOCK_SSH_PID=$!
     exec 8>"$d/in"
     {

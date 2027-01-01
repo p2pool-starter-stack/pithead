@@ -24,7 +24,7 @@ class RunRecoveryTest(unittest.TestCase):
 import json, os, signal, sys, time
 from pathlib import Path
 data = sys.stdin.buffer.read()
-record = {"argv": sys.argv[1:], "stdin": data.decode(), "lock": os.environ.get("RIG_LOCK_FILE")}
+record = {"argv": sys.argv[1:], "stdin": data.decode(), "lock": os.environ.get("PITHEAD_E2E_LOCK_FILE")}
 fd = os.environ.get("RIG_LOCK_PARENT_FD", "")
 if fd:
     try:

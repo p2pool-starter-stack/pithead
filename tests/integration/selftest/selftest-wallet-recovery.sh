@@ -99,7 +99,7 @@ assert_rc "start without a baseline checkout fails" "$?" 1
 
 echo "== the Python entry point prints one fixed object and exits 1 on a refusal =="
 RECOVERY="$HERE/lib/wallet_fixture_recovery.py"
-export RIG_LOCK_FILE="$WORK/rig.lock"
+export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"
 out="$(printf '{}' | python3 "$RECOVERY" 2>/dev/null)"
 rc=$?
 assert_rc "a wrong argument count exits 1" "$rc" 1

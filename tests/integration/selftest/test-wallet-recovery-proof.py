@@ -36,7 +36,7 @@ class ProofBase(base.RecoveryBase):
         self.outcome = None
         modules = {"wallet-fixture.py": fixture, "wallet_fixture_recovery.py": recovery}
         lib = {"wallet-fixture.py": fixture, "wallet_fixture_supersession.py": retire}
-        env = {"RIG_LOCK_FILE": str(self.root / "rig.lock")}
+        env = {"PITHEAD_E2E_LOCK_FILE": str(self.root / "rig.lock")}
         for patcher in (
             patch.object(proof, "load", lambda name, path: modules[Path(path).name]),
             patch.object(proof.supersession, "wait_prepared"),

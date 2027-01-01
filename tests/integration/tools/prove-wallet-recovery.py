@@ -66,7 +66,7 @@ def recovery_environment(scratch):
         fd = env.get("RIG_LOCK_PARENT_FD", "")
         return env, (int(fd),) if fd.isdigit() and int(fd) > 2 else ()
     # The harness already holds the rig lock, so the recovery locks a private file instead.
-    env["RIG_LOCK_FILE"] = str(scratch / "recovery.lock")
+    env["PITHEAD_E2E_LOCK_FILE"] = str(scratch / "recovery.lock")
     return env, ()
 
 

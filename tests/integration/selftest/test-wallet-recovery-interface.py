@@ -111,7 +111,7 @@ class InterfaceTest(base.RecoveryBase):
         modules = {"wallet-fixture.py": fixture, "wallet_fixture_supersession.py": retire}
         argv = [str(self.baseline), str(self.directory), str(self.job)]
         raw = json.dumps(self.request).encode()
-        env = {"RIG_LOCK_FILE": str(self.root / "rig.lock")}
+        env = {"PITHEAD_E2E_LOCK_FILE": str(self.root / "rig.lock")}
         with (
             patch.object(recovery, "load_module", lambda name, filename: modules[filename]),
             patch.dict(os.environ, env),
@@ -142,7 +142,7 @@ class InterfaceTest(base.RecoveryBase):
 
     def test_the_rig_lock_is_exclusive_unless_the_runner_holds_it(self):
         path = self.root / "rig.lock"
-        with patch.dict(os.environ, {"RIG_LOCK_FILE": str(path)}):
+        with patch.dict(os.environ, {"PITHEAD_E2E_LOCK_FILE": str(path)}):
             os.environ.pop("RIG_LOCK_PARENT_ACTOR", None)
             os.environ.pop("RIG_LOCK_PARENT_NONCE", None)
             first = recovery.hold_bench_lock()
@@ -157,7 +157,7 @@ class InterfaceTest(base.RecoveryBase):
             with self.assertRaises(recovery.Refusal):
                 recovery.hold_bench_lock()
         with patch.dict(
-            os.environ, {"RIG_LOCK_PARENT_ACTOR": "runner", "RIG_LOCK_FILE": str(path)}
+            os.environ, {"RIG_LOCK_PARENT_ACTOR": "runner", "PITHEAD_E2E_LOCK_FILE": str(path)}
         ):
             self.assertIsNone(recovery.hold_bench_lock())
 
@@ -178,7 +178,7 @@ class InterfaceTest(base.RecoveryBase):
         self.steps.start = held_start
         with (
             patch.object(recovery, "load_module", lambda name, filename: modules[filename]),
-            patch.dict(os.environ, {"RIG_LOCK_FILE": str(self.root / "rig.lock")}),
+            patch.dict(os.environ, {"PITHEAD_E2E_LOCK_FILE": str(self.root / "rig.lock")}),
         ):
             os.environ.pop("RIG_LOCK_PARENT_ACTOR", None)
             os.environ.pop("RIG_LOCK_PARENT_NONCE", None)

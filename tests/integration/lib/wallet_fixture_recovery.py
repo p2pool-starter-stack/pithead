@@ -135,7 +135,10 @@ def hold_bench_lock():
     """Take the rig flock e2e.sh takes, unless the runner holds it and the helper verifies it."""
     if os.environ.get("RIG_LOCK_PARENT_ACTOR") or os.environ.get("RIG_LOCK_PARENT_NONCE"):
         return None
-    path = os.environ.get("RIG_LOCK_FILE", "/var/lock/rig-e2e.lock")
+    path = os.environ.get("PITHEAD_E2E_LOCK_FILE") or os.path.join(
+        os.environ.get("HOME") or "/tmp",  # noqa: S108
+        ".pithead-e2e.lock",
+    )
     if os.path.islink(path):
         raise Refusal("busy")
     if not os.path.exists(path):

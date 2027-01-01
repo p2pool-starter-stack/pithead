@@ -19,7 +19,7 @@ chmod +x "$WORK/ssh"
 export PATH="$WORK:$PATH"
 start_borrower() {
     local dir="$1"
-    TEST_BORROW_DIR="$dir" RIG_LOCK_FILE="$dir/other.lock" RIG_LOCK_HOLDER="$dir/other.holder" bash -c '
+    TEST_BORROW_DIR="$dir" PITHEAD_E2E_LOCK_FILE="$dir/other.lock" bash -c '
         source "$TEST_INT_DIR/lib.sh"
         rig_lock pithead other ""
         printf "ready\n" >"$TEST_BORROW_DIR/other.ready"
@@ -49,8 +49,8 @@ for outcome in refusal success restore-failure keep check term; do
 set -- candidate
 source "$TEST_E2E"
 MODE=targeted KEEP=0 BORROW_MINER=1 BENCH_HOST=fixture MINER_HOST=fixture
-RIG_LOCK_FILE="$TEST_WORK/loaner.lock" RIG_LOCK_HOLDER="$TEST_WORK/loaner.holder"
-: >"$RIG_LOCK_FILE"
+export PITHEAD_E2E_LOCK_FILE="$TEST_WORK/loaner.lock"
+: >"$PITHEAD_E2E_LOCK_FILE"
 rig_lock_remote pithead 'e2e.sh loaner-borrow' '' fixture
 printf '%s\n' "$RIG_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
 sleep 300 &
