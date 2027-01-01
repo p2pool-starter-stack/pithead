@@ -85,7 +85,7 @@ export class Maintenance extends Component {
         bundle
           ? html`<section class="panel" aria-label="Review support bundle">
         <h4>Review identifiers before download</h4>
-        <p>The bundle is one zip of system and service logs from the last ${DEFAULT_HOURS} hours or less, with health, version and configuration snapshots. It can include access logs, network addresses and rig names. The host removes the passwords, wallet addresses, tokens and onion addresses it recognizes. Tari addresses, secrets written in other formats, IP addresses and hostnames can remain. Open the zip and check it before you share it.</p>
+        <p>The bundle is one zip of system and service logs from the last ${DEFAULT_HOURS} hours or less, with health, version and configuration snapshots. On an appliance it also holds mining history, the audit log, network details, Tor guard and circuit data, and saved support files, some older than that. The host removes the passwords, wallet addresses, tokens and onion addresses it recognizes. Other identifiers can remain, such as Tari addresses, secrets written in other formats, IP addresses, hostnames, and rig and account names. Open the zip and check it before you share it.</p>
         <label class="review-label"><input type="checkbox" checked=${reviewed} onChange=${(event) => this.setState({ reviewed: event.target.checked })} />I will check the bundle for identifiers before sharing it.</label>
         <button type="button" disabled=${!reviewed || !!waiting} onClick=${() => this.download()}>Download support bundle</button>
       </section>`

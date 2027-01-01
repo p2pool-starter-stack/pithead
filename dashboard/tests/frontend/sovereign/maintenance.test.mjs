@@ -80,7 +80,7 @@ test("the host support bundle downloads only after the identifier review", async
   const { instance, calls } = host(t, { status: "applied", archive: "pithead-support.zip" });
   await instance.prepare();
   assert.ok(calls[0].endsWith("/api/control/support-bundle"));
-  assert.match(view(instance), /Tari addresses, secrets written in other formats, IP addresses and hostnames can remain/);
+  assert.match(view(instance), /mining history, the audit log.*Tor guard and circuit data.*rig and account names/);
   const before = calls.length;
   await instance.download();
   assert.equal(calls.length, before);
@@ -191,6 +191,7 @@ test("the topology omits disabled Tari and keeps configuration separate from mea
   );
   const hosts = renderToString(html`<${Topology} state=${state} />`);
   assert.match(hosts, /fetches → the internet: Clearnet · updates — LEAK/);
+  assert.doesNotMatch(hosts, />Tor network</);
   assert.doesNotMatch(hosts, /Tari explorer reference<\/li>/);
   assert.match(out, /not observed traffic or proof of reachability/);
 });
@@ -210,7 +211,11 @@ test("Inspect carries node, network and pool statistics beside the topology", ()
   state.tari.height = "0";
   const empty = renderToString(html`<${OverviewAdvanced} section="inspect" state=${state} />`);
   assert.doesNotMatch(empty, /0 \/ 0|0m 0s|0\.0000 XMR|0\.00 G|0 H\/s|sync · 0%|height 0/);
-  state.sync.monero = { state: "syncing", percent: 40 };
+  const sync = (monero) =>
+    renderToString(html`<${OverviewAdvanced} section="inspect" state=${{ ...state, sync: { monero } }} />`);
+  assert.match(sync({ state: "done", percent: 0 }), /Monero sync · Synced/);
+  assert.match(sync({ state: "syncing", percent: 0, target: 1 }), /Monero sync · Unavailable/);
+  state.sync.monero = { state: "syncing", percent: 40, target: 100 };
   state.pool = { ...state.pool, peers: "8 / 2", uptime: "5m 0s", miners: 3, hr: "9 MH/s" };
   state.network = { height: 7, diff: "1.00 G", reward: "0.6000 XMR" };
   const full = renderToString(html`<${OverviewAdvanced} section="inspect" state=${state} />`);

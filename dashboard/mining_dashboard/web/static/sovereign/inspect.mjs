@@ -26,14 +26,14 @@ export class Topology extends Component {
       <div class="topology-nodes">${nodes
         .filter(({ internal }) => !internal)
         .map(
-          ({ id, label }) =>
-            html`<button type="button" aria-pressed=${id === selected} onClick=${() => this.setState({ selected: id })}>${label || id}</button>`,
+          ({ id }) =>
+            html`<button type="button" aria-pressed=${id === selected} onClick=${() => this.setState({ selected: id })}>${name(id)}</button>`,
         )}</div>`
           : html`<p>Topology not reported.</p>`
       }
       ${
         node
-          ? html`<section aria-label="Service inspector"><h5>${node.label || node.id}</h5>
+          ? html`<section aria-label="Service inspector"><h5>${name(node.id)}</h5>
         <p>${node.remote === true ? "Remote node" : node.remote === false ? "Local node" : "Configured component"}</p>
         <ul>${edges.filter((edge) => edge.route !== "inactive" && (edge.from === node.id || edge.to === node.id)).map(connection)}</ul>
         <a href="?page=settings&advanced=node-and-network">Node and network settings</a></section>`
