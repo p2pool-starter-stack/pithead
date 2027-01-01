@@ -223,10 +223,10 @@ mv "$LGD/.env.on" "$LGD/.env"
 assert_eq "every switch off: nothing is installed and nothing is said" "$lg_out" ""
 assert_eq "...and no firewall command runs" "$(test -e "$LG_RESTORE" && echo ran || echo none)" "none"
 echo "== a privileged marker directory stays replaceable (#5115) =="
-rm -rf "$LGD/data"
-mkdir -p "$LGD/data/lan-guard"
+rm -rf "$LGD/data" && mkdir -p "$LGD/data/lan-guard"
 chmod 0555 "$LGD/data/lan-guard"
-lg 'sudo() { [ "$1" = -n ] && shift; if [ "$1" = chown ]; then chmod 0755 "${@: -1}"; return 0; fi; command sudo "$@"; }; lan_guard_mark' >/dev/null
+LG_CHOWN='sudo() { [ "$1" = -n ] && shift; if [ "$1" = chown ]; then [ "$2" != "$(id -u):$(id -g)" ] || chmod 0755 "${@: -1}"; return 0; fi; command sudo "$@"; }'
+lg "$LG_CHOWN; lan_guard_mark" >/dev/null
 assert_rc "unwritable marker directory is repaired before marking" "$?" "0"
 assert_eq "...and the marker lands" "$(cat "$LGD/data/lan-guard/enforced" 2>/dev/null)" "boot-1"
 chmod 0555 "$LGD/data/lan-guard"

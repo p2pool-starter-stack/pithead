@@ -17,9 +17,7 @@ wait_for_onion() {
 provision_tor() {
     log "Initializing Tor service to generate onion addresses..."
     provision_onion_client_auth
-    local _tor_rc=0
-    compose_up --pull "$(resolve_pull_policy)" -d tor || _tor_rc=$?
-    [ "$_tor_rc" = 0 ] || [ "$_tor_rc" = 3 ] || return "$_tor_rc"
+    COMPOSE_UP_DEGRADED_RC=0 compose_up --pull "$(resolve_pull_policy)" -d tor
     log "Waiting for Tor hidden services to be generated..."
     P2POOL_ONION=$(wait_for_onion p2pool) ||
         error "Timed out waiting for the P2Pool Tor hidden-service hostname."
@@ -77,9 +75,7 @@ provision_node_onions() {
 
     log "Publishing the Tor hidden services whose onion addresses are not provisioned..."
     provision_onion_client_auth
-    local _tor_rc=0
-    compose_up -d tor || _tor_rc=$?
-    [ "$_tor_rc" = 0 ] || [ "$_tor_rc" = 3 ] || return "$_tor_rc"
+    COMPOSE_UP_DEGRADED_RC=0 compose_up -d tor
     if [ "$want_p2pool" == "true" ]; then
         P2POOL_ONION=$(wait_for_onion p2pool) ||
             error "Timed out waiting for the P2Pool Tor hidden-service hostname."

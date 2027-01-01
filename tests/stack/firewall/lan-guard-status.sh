@@ -4,33 +4,52 @@
 echo "== a degraded start (status 3) is named by stack_up and accepted by every caller (#5116) =="
 STACK_UP_STUBS='validate_config_document() { :; }; warn_missing_data_dirs() { :; }; migrate_compose_project() { :; }; provision_egress_check_units() { :; }; provision_lan_guard_check_units() { :; }; verify_release_images() { :; }; provision_local_miner() { :; }; print_clearnet_banner() { :; }; announce_dashboard_url() { :; }; print_first_run_epilogue() { :; }; mutation_lock_acquire() { :; }; mutation_lock_release() { :; }'
 
-lg_out="$(LG_LIVE=0 lg "$STACK_UP_STUBS; stack_up")"
-lg_rc=$?
-assert_rc "stack_up with the rule not live returns the degraded status" "$lg_rc" 3
+lg_out="$(LG_LIVE=0 lg "$STACK_UP_STUBS; stack_up; echo up-rc=\$STACK_UP_RC")"
+assert_contains "stack_up with the rule not live records the degraded status" "$lg_out" "up-rc=3"
 assert_contains "...and names the held binding in its result line" "$lg_out" \
     "Stack started, but requested LAN binding(s) TARI_GRPC_BIND:18142 are held on 127.0.0.1."
 assert_not_contains "...and does not report plain success" "$lg_out" "Stack started successfully!"
 
 UP_BB="$SANDBOX/up-blackbox"
-mkdir -p "$UP_BB"
+mkdir -p "$UP_BB/units"
 cp "$STACK" "$UP_BB/pithead"
-python3 - "$UP_BB/pithead" <<'PYEOF'
+python3 - "$UP_BB/pithead" "$STACK_UP_STUBS" <<'PYEOF'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); lines = p.read_text().splitlines(keepends=True)
 idx = max(i for i, l in enumerate(lines) if l.rstrip() == '    main "$@"')
 stub = chr(10).join([
-    'stack_up() { echo "Stack started, but requested LAN binding(s) TARI_GRPC_BIND:18142 are held on 127.0.0.1."; return 3; }',
-    'require_deployed() { :; }',
+    sys.argv[2],
+    'require_deployed() { :; }; systemctl() { :; }; sudo() { :; }; container_engine() { echo docker; }',
+    'apply_tor_egress_iptables() { :; }; provision_tor_egress_boot_unit() { :; }; apply_host_egress_audit() { :; }',
+    'lan_guard_published() { echo TARI_GRPC_BIND:18142; }',
+    'compose_up_checked() { echo up >>containers-started; return "${UP_BB_RC:-0}"; }',
 ]) + chr(10)
 lines.insert(idx, stub)
 p.write_text(''.join(lines))
 PYEOF
 chmod +x "$UP_BB/pithead"
-up_bb_out="$(cd "$UP_BB" && ./pithead up 2>&1)"
+: >"$UP_BB/.env"
+up_bb() { (cd "$UP_BB" && PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$UP_BB/units" ./pithead up 2>&1); }
+up_bb_out="$(UP_BB_RC=3 up_bb)"
 up_bb_rc=$?
 assert_rc "executed ./pithead up exits 3 on a degraded start" "$up_bb_rc" "3"
 assert_contains "...and names the held binding" "$up_bb_out" "held on 127.0.0.1"
 assert_not_contains "...and prints no crash message for a started stack" "$up_bb_out" "aborted unexpectedly"
+
+printf 'MONERO_CLEARNET_SYNC=true\n' >"$UP_BB/.env"
+printf '[Service]\nExecStart=/usr/bin/true\n' >"$UP_BB/units/pithead-egress-sync.service"
+rm -f "$UP_BB/containers-started"
+up_bb_out="$(up_bb)"
+up_bb_rc=$?
+assert_rc "executed ./pithead up fails when the egress-sync runner is refused (#5116)" "$up_bb_rc" "1"
+assert_contains "...for that refusal" "$up_bb_out" "not a Pithead unit"
+assert_not_contains "...and reports no started stack" "$up_bb_out" "Stack started"
+assert_eq "...and starts no container" "$(test -e "$UP_BB/containers-started" && echo started || echo none)" "none"
+
+lg_out="$(LG_LIVE=0 lg "$STACK_UP_STUBS; apply_tor_egress_firewall() { return 1; }; compose_up_checked() { echo containers-started; }; prompt_start_stack </dev/null")"
+lg_rc=$?
+assert_rc "setup's start prompt fails when a startup step fails" "$lg_rc" 1
+assert_not_contains "...and starts no container" "$lg_out" "containers-started"
 
 rm -f "$LG_JUMP_FILE" "$LGD/data/lan-guard/enforced"
 lg_out="$(LG_LIVE=1 LG_FORWARD_JUMP=after lg "$STACK_UP_STUBS; stack_up; echo rc=\$?")"
@@ -59,7 +78,7 @@ assert_contains "...and still gives the stratum password notice" "$lg_out" "The 
 assert_contains "...and announces the new stratum password" "$lg_out" "announced"
 assert_not_contains "...and does not say the containers were NOT recreated" "$lg_out" "NOT recreated"
 
-lg_out="$(lg 'backup_stack_up() { return 3; }; backup_diagnose_tor() { echo diagnosed; }; backup_recover_tor_state() { echo recovered; }; backup_restart_stack; echo rc=$?')"
+lg_out="$(LG_LIVE=0 lg "$STACK_UP_STUBS; backup_diagnose_tor() { echo diagnosed; }; backup_recover_tor_state() { echo recovered; }; backup_restart_stack; echo rc=\$?")"
 assert_contains "the backup restart accepts a degraded start" "$lg_out" "rc=0"
 assert_not_contains "...without diagnosing it as a failed start" "$lg_out" "diagnosed"
 
@@ -94,11 +113,18 @@ boot_net_out="$(cd "$BOOT_DEG" && PATH="$BOOT_DEG/bin:$PATH" PITHEAD_BOOT_CONSOL
 assert_contains "the boot's first up is not a failed boot when it is degraded" "$boot_net_out" "rc=0"
 assert_contains "...and the boot console names the held LAN bindings" "$boot_net_out" "LAN bindings are held on 127.0.0.1"
 
-PROVISION_TOR_STUBS='provision_onion_client_auth() { :; }; resolve_pull_policy() { echo never; }; compose_up() { return 3; }; wait_for_onion() { echo "$1.onion"; }; provision_dashboard_onion() { :; }; MONERO_MODE=remote; TARI_MODE=remote'
+PROVISION_TOR_STUBS='provision_onion_client_auth() { :; }; resolve_pull_policy() { echo never; }; compose_up() { return "${COMPOSE_UP_DEGRADED_RC:-3}"; }; wait_for_onion() { echo "$1.onion"; }; provision_dashboard_onion() { :; }; MONERO_MODE=remote; TARI_MODE=remote'
 lg_out="$(LG_LIVE=0 lg "$PROVISION_TOR_STUBS; provision_tor; echo rc=\$? p2pool=\$P2POOL_ONION")"
 assert_contains "setup's Tor start accepts a degraded start and reads the P2Pool address (#5116)" "$lg_out" "rc=0 p2pool=p2pool.onion"
-lg_out="$(LG_LIVE=0 lg "$PROVISION_TOR_STUBS; compose_up() { return 1; }; provision_tor || echo rc=\$?")"
-assert_contains "...and a failed Tor start still fails it" "$lg_out" "rc=1"
+lg_out="$(LG_LIVE=0 lg "$PROVISION_TOR_STUBS; compose_up() { return 1; }; provision_tor")"
+lg_rc=$?
+assert_rc "...and a failed Tor start still fails it" "$lg_rc" 1
+for tor_start in provision_tor "provision_node_onions 1"; do
+    lg_out="$(LG_LIVE=0 lg "$PROVISION_TOR_STUBS; render_env() { :; }; compose_up() { false; echo carried-on; }; $tor_start")"
+    lg_rc=$?
+    assert_rc "$tor_start stops at a failed command inside the Tor start" "$lg_rc" 1
+    assert_not_contains "...and does not carry on past it ($tor_start)" "$lg_out" "carried-on"
+done
 
 RECONCILE_STUBS='docker() { case "$*" in "compose config --format json") echo "{\"services\":{\"svc\":{\"image\":\"img:1\"}}}" ;; "compose config --services") echo svc ;; "compose ps -a -q svc") echo cid ;; "image inspect --format {{.Id}} img:1") echo new-id ;; "inspect --format {{.Image}} cid") if [ -e recreated ]; then echo new-id; else echo old-id; fi ;; esac; }; compose_up_checked() { : >recreated; return 3; }'
 rm -f "$LGD/recreated"
@@ -140,7 +166,7 @@ echo "== repairing the marker directory keeps the configured binding in one plai
 mkdir -p "$LGD/data/lan-guard"
 rm -f "$LGD/data/lan-guard/enforced" "$LGD/compose.log" "$LGD/args.log"
 chmod 0555 "$LGD/data/lan-guard"
-lg_out="$(LG_LIVE=1 LG_COMPOSE="$LGD/compose.log" LG_ARGS_LOG="$LGD/args.log" lg 'sudo() { [ "$1" = -n ] && shift; if [ "$1" = chown ]; then chmod 0755 "${@: -1}"; return 0; fi; command sudo "$@"; }; compose_up -d')"
+lg_out="$(LG_LIVE=1 LG_COMPOSE="$LGD/compose.log" LG_ARGS_LOG="$LGD/args.log" lg "$LG_CHOWN; compose_up -d")"
 lg_rc=$?
 chmod 0755 "$LGD/data/lan-guard"
 assert_rc "the repaired start is a plain success" "$lg_rc" 0

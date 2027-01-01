@@ -43,7 +43,9 @@ probe() {
         }
         compose_up() {
             printf '%s ' "$*" >>"$dir/docker"
-            return "${PROBE_TOR_RC:-0}"
+            local tor_rc="${PROBE_TOR_RC:-0}"
+            [ "$tor_rc" != 3 ] || tor_rc="${COMPOSE_UP_DEGRADED_RC:-3}"
+            [ "$tor_rc" = 0 ] || exit "$tor_rc"
         }
         render_env() { printf x >>"$dir/renders"; }
         wait_for_onion() {
@@ -75,7 +77,8 @@ probe_moved() {
         provision_onion_client_auth() { printf 'auth ' >>"$dir/seq"; }
         compose_up() {
             printf 'up ' >>"$dir/seq"
-            return "$tor_rc"
+            [ "$tor_rc" != 3 ] || tor_rc="${COMPOSE_UP_DEGRADED_RC:-3}"
+            [ "$tor_rc" = 0 ] || exit "$tor_rc"
         }
         render_env() { printf 'render ' >>"$dir/seq"; }
         wait_for_onion() {

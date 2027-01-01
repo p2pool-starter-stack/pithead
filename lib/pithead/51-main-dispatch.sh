@@ -80,7 +80,8 @@ main() {
     up)
         _reject_options up "$@"
         require_deployed
-        stack_up || exit "$?"
+        stack_up
+        [ "$STACK_UP_RC" = 0 ] || exit "$STACK_UP_RC"
         ;;
     down)
         _reject_options down "$@"
