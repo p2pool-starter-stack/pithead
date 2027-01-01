@@ -108,7 +108,26 @@ test("the payout, update and backup cards fit 375 px in light and dark", async (
   ui.state.update = { available: true, latest: "v9.9.9", url: "" };
   await page.route("**/api/config", (route) =>
     route.fulfill({
-      json: { ...config, monero: { ...config.monero, wallet_address: monero } },
+      json: {
+        ...config,
+        monero: { ...config.monero, wallet_address: monero },
+        tari: { ...config.tari, wallet_address: "your_tari_wallet_address" },
+      },
+    }),
+  );
+  await page.route("**/api/control/backup", (route) =>
+    route.fulfill({ status: 202, json: { id: "b1" } }),
+  );
+  await page.route("**/api/control/result**", (route) =>
+    route.fulfill({
+      json: {
+        id: "b1",
+        status: "applied",
+        passphrase: "correct-horse-battery-staple-".repeat(3),
+        archive: "pithead-backup.tar.gz.enc",
+        contents: ["config.json"],
+        ts: 1,
+      },
     }),
   );
   await page.setViewportSize({ width: 375, height: 812 });
@@ -126,6 +145,15 @@ test("the payout, update and backup cards fit 375 px in light and dark", async (
   await expect(dialog).toContainText("Blockchains are excluded");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
+
+  await backup.getByRole("button", { name: "Back up now" }).click();
+  await dialog.getByRole("button", { name: "Create backup" }).click();
+  await expect(backup.getByText("correct-horse-battery-staple-")).toBeVisible();
+  const kit = await backup.getByRole("link", { name: "Download kit (.txt)" }).boundingBox();
+  const archive = await backup.getByRole("link", { name: "Download archive" }).boundingBox();
+  expect(
+    Math.max(archive.x - (kit.x + kit.width), archive.y - (kit.y + kit.height)),
+  ).toBeGreaterThanOrEqual(8);
 
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });

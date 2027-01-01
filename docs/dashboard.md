@@ -80,7 +80,7 @@ spend key.
 **Updates** shows **Update Pithead** only when an update exists and the control channel is on. It
 opens the same release upgrade (DIY) or signed OS update (appliance) flow, with the same typed
 confirmations, as the current dashboard. An empty reading is not a claim that the release is the
-newest.
+newest. On the appliance the button also stays while a staged OS update step is unfinished.
 
 **Backup** offers **Back up now**, the same encrypted backup, one-time passphrase and emergency kit
 as the current dashboard's Backup view.

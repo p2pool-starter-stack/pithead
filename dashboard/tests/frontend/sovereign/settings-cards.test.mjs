@@ -18,6 +18,8 @@ test("payout addresses are shown shortened and an unset one says so", () => {
   assert.equal(maskAddress(address), "48aaaaaa…ZZZZZZZZ");
   assert.equal(maskAddress(""), "Not set");
   assert.equal(maskAddress(undefined), "Not set");
+  assert.equal(maskAddress("your_monero_wallet_address"), "Not set");
+  assert.equal(maskAddress("your_tari_wallet_address"), "Not set");
 });
 
 test("the payout card reads only on a writable, visible page and offers no input", () => {

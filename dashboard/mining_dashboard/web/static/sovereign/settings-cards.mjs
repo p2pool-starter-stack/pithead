@@ -11,7 +11,7 @@ const PAYOUTS = [
 ];
 
 export function maskAddress(value) {
-  if (typeof value !== "string" || !value) return "Not set";
+  if (typeof value !== "string" || !value || /^your_/i.test(value)) return "Not set";
   return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-8)}` : value;
 }
 
