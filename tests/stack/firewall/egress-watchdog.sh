@@ -57,7 +57,11 @@ for eau_case in MONERO_CLEARNET_SYNC=true TARI_CLEARNET_SYNC=true P2POOL_CLEARNE
         "$(ENV_FILE="$EAU/.env" bash -c ". '$ROOT/lib/pithead/02f-host-egress-audit.sh'; host_egress_audit_choices" | xargs)" \
         "$(run_sourced "$EAU" eau_cli_choices)"
 done
-rm -f "$EAU/.env"
+printf '%s\n' DONATION_ENABLED=true DONATION_TOR_ENABLED=false >"$EAU/.env"
+printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"donation.example:3333","kind":"clearnet","tls_fingerprint":"abababababababababababababababababababababababababababababababab"}' >"$EAU/donation.json"
+assert_eq "the slice alone labels a donation with an available clearnet destination (#4875)" \
+    "$(ENV_FILE="$EAU/.env" DONATION_DESTINATION_FILE="$EAU/donation.json" bash -c ". '$ROOT/lib/pithead/02f-host-egress-audit.sh'; host_egress_audit_choices" | xargs)" donation
+rm -f "$EAU/.env" "$EAU/donation.json"
 
 echo "== noise class: the traffic an idle appliance sends by itself never reads as a leak (#4385) =="
 assert_contains "link-local, multicast and broadcast destinations get their own non-alerting noise class (v4)" "$EAU_R" \
@@ -183,6 +187,8 @@ assert_eq "donation and XvB both chosen render one choice rule, so no packet is 
     "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "xvb donation" | grep -c '^    oifname .*comment "choice"')" "1"
 assert_contains "the committed map labels the chosen donation path, so a donation the operator opted into never reads as a leak" \
     "$(run_sourced "$ROOT" render_host_egress_audit_nft appliance data/egress-map.tsv "" "donation")" 'tcp dport { 4247 } counter comment "choice"'
+mkdir -p "$EAU/dashboard/mining_dashboard/config"
+printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"donation.example:3333","kind":"clearnet","tls_fingerprint":"abababababababababababababababababababababababababababababababab"}' >"$EAU/dashboard/mining_dashboard/config/donation.json"
 printf 'XVB_ENABLED=true\nXVB_TOR_ENABLED=false\nDONATION_ENABLED=true\nDONATION_TOR_ENABLED=false\n' >"$EAU/.env"
 assert_eq "the audit names a class per chosen clearnet path, donation beside XvB" \
     "$(run_sourced "$EAU" host_egress_audit_choices)" " xvb donation"
@@ -191,7 +197,7 @@ assert_eq "donation chosen while XvB stays off renders donation alone" \
     "$(run_sourced "$EAU" host_egress_audit_choices)" " donation"
 printf 'DONATION_ENABLED=true\nDONATION_TOR_ENABLED=true\n' >"$EAU/.env"
 assert_eq "a donation that stays on Tor is no choice" "$(run_sourced "$EAU" host_egress_audit_choices)" ""
-rm -f "$EAU/.env"
+rm -f "$EAU/.env" "$EAU/dashboard/mining_dashboard/config/donation.json"
 assert_not_contains "a malformed port cell renders nothing, never raw text into the nft ruleset" "$(
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\tx\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443;flush\n' >"$EAU/map-bad.tsv"
     run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-bad.tsv" "" ""

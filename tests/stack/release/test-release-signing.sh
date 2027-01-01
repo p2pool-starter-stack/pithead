@@ -94,7 +94,7 @@ echo "== unit: release.sh refuses to publish unsigned (#960/#1108) =="
 # "an unconfigured signing box aborts the cut" goes red (verified — see the PR).
 SGN="$SANDBOX/signing960"
 mkdir -p "$SGN/bin" "$SGN/v3" "$SGN/nopub"
-for f in pithead pithead-completion.bash VERSION docker-compose.yml config.minimal.json config.reference.json config.core-keys.json docs build; do ln -s "$ROOT/$f" "$SGN/nopub/$f"; done
+for f in pithead pithead-completion.bash VERSION docker-compose.yml config.minimal.json config.reference.json config.core-keys.json docs build dashboard; do ln -s "$ROOT/$f" "$SGN/nopub/$f"; done
 # A cosign that advertises --tlog-upload, the flag both signing calls pass.
 printf '#!/usr/bin/env bash\necho "      --tlog-upload   upload to the transparency log"\nexit 0\n' >"$SGN/bin/cosign"
 # cosign v3 removed that flag: the box passes every other check and then dies at stage 6b, with the

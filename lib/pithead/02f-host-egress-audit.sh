@@ -26,13 +26,35 @@ host_egress_audit_env() {
     printf '%s\n' "$line"
 }
 
+donation_destination_is_clearnet() {
+    local file="${DONATION_DESTINATION_FILE:-${SCRIPT_DIR:-$(dirname "${ENV_FILE:-/data/pithead/.env}")}/dashboard/mining_dashboard/config/donation.json}"
+    [ -f "$file" ] || return 1
+    jq -s -e '
+        length == 1 and (.[0]
+        | type == "object"
+        and (.recipient | type == "string")
+        and (.project_address | type == "string")
+        and (.endpoint | type == "string")
+        and (.kind | type == "string")
+        and ((has("tls_fingerprint") | not) or (.tls_fingerprint | type == "string"))
+        and (.recipient | length >= 1 and length <= 40 and ((explode | any(. < 32)) | not) and (test("\\A\\s*\\z") | not))
+        and (.project_address | test("\\A4[1-9A-HJ-NP-Za-km-z]{94}\\z"))
+        and .kind == "clearnet"
+        and ((.endpoint | capture("\\A(?<host>[^:]+):(?<port>[0-9]{1,5})\\z")) as $m
+            | ($m.port | tonumber >= 1 and tonumber <= 65535)
+            and ($m.host | length <= 253)
+            and (($m.host | ascii_downcase | endswith(".onion")) | not)
+            and (($m.host | split(".")) | all(test("\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z"))))
+        and ((.tls_fingerprint // "") | test("\\A[0-9a-fA-F]{64}\\z")))
+    ' "$file" >/dev/null 2>&1
+}
 host_egress_audit_choices() {
     local c="" on=true off=false
     [ "$(host_egress_audit_env MONERO_CLEARNET_SYNC)" = "$on" ] && c="monero"
     [ "$(host_egress_audit_env TARI_CLEARNET_SYNC)" = "$on" ] && c="$c tari"
     [ "$(host_egress_audit_env P2POOL_CLEARNET)" = "$on" ] && c="$c p2pool"
     [ "$(host_egress_audit_env XVB_ENABLED)" = "$on" ] && [ "$(host_egress_audit_env XVB_TOR_ENABLED)" = "$off" ] && c="$c xvb"
-    [ "$(host_egress_audit_env DONATION_ENABLED)" = "$on" ] && [ "$(host_egress_audit_env DONATION_TOR_ENABLED)" = "$off" ] && c="$c donation"
+    [ "$(host_egress_audit_env DONATION_ENABLED)" = "$on" ] && [ "$(host_egress_audit_env DONATION_TOR_ENABLED)" = "$off" ] && donation_destination_is_clearnet && c="$c donation"
     printf '%s\n' "$c"
 }
 

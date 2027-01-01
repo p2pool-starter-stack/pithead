@@ -143,6 +143,8 @@ make_bundle() (
     # their messages are what the signing tests assert. This one is about what the bundle records.
     [[ "${GIT_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || die "make_bundle: GIT_COMMIT must be a full 40-hex commit, got '${GIT_COMMIT:-<unset>}'."
     printf '%s\n' "$GIT_COMMIT" >"$d/PITHEAD_COMMIT" || die "make_bundle: failed to write PITHEAD_COMMIT."
+    mkdir -p "$d/dashboard/mining_dashboard/config"
+    cp dashboard/mining_dashboard/config/donation.json "$d/dashboard/mining_dashboard/config/" || die "make_bundle: failed to copy the donation destination."
     mkdir -p "$d/docs"
     local doc docs_url="https://github.com/p2pool-starter-stack/pithead/blob/$TAG"
     for doc in docs/{configuration,dashboard,faq,getting-started,hardware,monitoring,operations,privacy,telegram,workers}.md; do
