@@ -24,6 +24,16 @@ power_wait_stack() {
     return 1
 }
 
+power_order() {
+    local out attempt
+    for attempt in $(seq 1 40); do
+        out=$(dashboard_control_request power "$1" 30) || true
+        printf '%s' "$out" | jq -r '.error // ""' | grep -Eq 'lock|in flight' || break
+        sleep 15
+    done
+    printf '%s' "$out"
+}
+
 phase_provision_power_regressions() {
     local before shutdown_boot result journal mtries=0 miner_back=0 code
     before=$(_boot_id) || before=""
@@ -31,7 +41,7 @@ phase_provision_power_regressions() {
         bad "could not read the boot id before the dashboard-ordered reboot"
         return 1
     }
-    result=$(dashboard_control_request power '{"action":"reboot","confirm":"REBOOT"}' 30) || true
+    result=$(power_order '{"action":"reboot","confirm":"REBOOT"}')
     if power_verdict "$result" rejected; then
         bad "power-reboot was refused through the control channel ($(control_result_payload "$result"))"
         return 1
@@ -77,7 +87,7 @@ phase_provision_power_regressions() {
         bad "could not clear the power cooldown before the dashboard-ordered shutdown"
         return 1
     }
-    result=$(dashboard_control_request power '{"action":"shutdown","confirm":"SHUTDOWN"}' 30) || true
+    result=$(power_order '{"action":"shutdown","confirm":"SHUTDOWN"}')
     if power_verdict "$result" rejected; then
         bad "power-shutdown was refused through the control channel ($(control_result_payload "$result"))"
         return 1
@@ -166,10 +176,14 @@ _power_self_test() {
         _shutoff_wait() { return 1; }
         dashboard_control_request() {
             printf '%s\n' "$2" >>"$trace"
-            printf '{}'
+            if [ "$(wc -l <"$trace")" -gt 1 ]; then
+                printf '{}'
+            else
+                printf '{"status":"rejected","error":"host mutation lock unavailable"}'
+            fi
         }
         if phase_provision_power_regressions; then exit 1; fi
-        [ "$(wc -l <"$trace" | tr -d ' ')" = 1 ]
+        [ "$(wc -l <"$trace" | tr -d ' ')" = 2 ]
     ) || f=$((f + 1))
     (
         _ssh() { return 0; }
