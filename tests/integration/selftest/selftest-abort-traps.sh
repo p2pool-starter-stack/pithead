@@ -357,7 +357,6 @@ assert_eq "the literal below is genuinely non-compliant — an exemption over no
 echo "== every trap under tests/integration/ names EXIT and nothing else (#1401/#1515) =="
 trap_scan="$(grep -rnE '^[[:space:]]*trap[[:space:]]' --include='*.sh' "$HERE/..")"
 
-# A heredoc, because a pipe would run the loop in a subshell and drop its assertions.
 TRAP_DATA_HITS=0 TERM_IGNORES=0
 while IFS= read -r hit; do
     [ -n "$hit" ] || continue
@@ -369,13 +368,11 @@ while IFS= read -r hit; do
         it_warn "declared DATA, NOT asserted (#1567): ${hit_file#"$HERE"/}:$hit_line"
         continue
     fi
-    # An empty handler cannot return and resume; TERM is ignored only on the way out (#3067).
     if [[ "${hit_rest#*:}" =~ ^[[:space:]]*trap\ \'\'\ TERM$ ]]; then
         TERM_IGNORES=$((TERM_IGNORES + 1))
         continue
     fi
-    # e2e_term exits, so it cannot return and resume (#2605).
-    [[ "${hit_file##*/}:${hit_rest#*:}" != "e2e.sh:    trap e2e_term TERM "* ]] || continue
+    [[ "${hit_file##*/}:${hit_rest#*:}" != "e2e.sh:    trap e2e_term TERM" ]] || continue
     assert_eq "${hit_file#"$HERE"/}:$hit_line traps on EXIT alone (#1401)" \
         "$(trap_line_signals "${hit_rest#*:}")" "EXIT"
 done <<EOF
@@ -386,10 +383,6 @@ assert_eq "exactly one line in this tree is declared data — a new one is a new
     "$TRAP_DATA_HITS" "1"
 assert_eq "TERM is ignored only by e2e_term and the EXIT restore" "$TERM_IGNORES" "2"
 
-# The walk alone is silently green over a tree whose traps were all DELETED, and green is the wrong
-# answer there: restore_all is the borrowed rig's only unwind, and probe.sh's kill is what stops a
-# leaked tor. So require the two load-bearing sites to still be present, read out of the same scan
-# rather than re-derived by a second mechanism that could drift from it.
 assert_num_ge "the walk found trap statements at all — a 0 here is a broken scan, not a clean tree" \
     "$(printf '%s\n' "$trap_scan" | grep -c .)" "2"
 assert_contains "e2e.sh's restore and child-release trap is still installed" \

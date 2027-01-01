@@ -322,8 +322,7 @@ e2e_term() {
     trap '' TERM
     exit 143
 }
-# --- Small waiters / helpers ------------------------------------------------
-wait_bench_healthy() { # <timeout_s>
+wait_bench_healthy() {
     local deadline=$(($(date +%s) + ${1:-300}))
     while :; do
         on_bench "cd '$RESTORE_DIR' && ./pithead status >/dev/null 2>&1" && return 0
@@ -656,9 +655,8 @@ run_harness() {
 main() {
     log "Pithead e2e — branch '$BRANCH' → $BENCH_HOST (mode=$MODE)$([ "$KEEP" = 1 ] && echo '  [--keep: no restore]')"
     preflight
-    trap e2e_term TERM # bash runs it after the foreground step ends, so restore never overlaps a deploy
+    trap e2e_term TERM
     provision
-    # --check is a read-only assessment of the LIVE stack: no backup, no borrowed miner, no deploy.
     if [ "$MODE" != "check" ]; then
         backup_stack
         wallet_fixture_capture

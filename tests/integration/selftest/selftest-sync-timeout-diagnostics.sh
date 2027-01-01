@@ -254,6 +254,7 @@ cat >"$WORK/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 cat >>"$STUB_OUT/curl.stdin"
 printf '%s\n' "$*" >>"$STUB_OUT/curl.args"
+[ -z "${CURL_FAIL:-}" ] || [[ "$*" != *$CURL_FAIL* ]] || exit 28
 case "$*" in
 *127.0.0.1:18085/get_info*) printf '{"status":"OK","height":3100000,"target_height":3100083,"synchronized":false,"busy_syncing":true,"restricted":false,"outgoing_connections_count":0,"incoming_connections_count":0,"white_peerlist_size":12,"grey_peerlist_size":40}' ;;
 *get_connections*127.0.0.1:18085/json_rpc*) printf '{"id":"0","jsonrpc":"2.0","result":{"status":"OK","untrusted":false}}' ;;
@@ -279,7 +280,7 @@ cat >"$WORK/bin/grep" <<'STUB'
 #!/usr/bin/env bash
 a=()
 for x in "$@"; do
-    [ "$x" = /var/lib/tor/state ] && x="$STUB_OUT/state"
+    [ "$x" = /var/lib/tor/state ] && x="${STATE_FILE:-$STUB_OUT/state}"
     a+=("$x")
 done
 exec "$REAL_GREP" "${a[@]}"
@@ -363,6 +364,16 @@ text="$(cat "$(OUT_FILE)")"
 assert_contains "a failed curl inside the snippet is a probe error" "$text" "probe-error: monero exited 28"
 assert_contains "a failed control connection is a probe error" "$text" "probe-error: tor exited 1"
 assert_contains "a control reply cut after authentication counts nothing" "$text" "tor.circuits: unavailable"
+
+for request in 18085/get_info get_connections 18081/get_info; do
+    fresh "curl-${request//\//-}"
+    CURL_FAIL="$request" PATH="$WORK/bin:$PATH" EXEC_SNIPPETS=1 capture subnet 2>/dev/null
+    assert_contains "one failed request is a probe error: $request" "$(cat "$(OUT_FILE)")" "probe-error: monero exited 28"
+done
+
+fresh state-unreadable
+STATE_FILE="$WORK/absent" PATH="$WORK/bin:$PATH" EXEC_SNIPPETS=1 capture subnet 2>/dev/null
+assert_contains "an unreadable Tor state file is a probe error" "$(cat "$(OUT_FILE)")" "probe-error: tor exited 4"
 
 echo "selftest-sync-timeout-diagnostics: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ]

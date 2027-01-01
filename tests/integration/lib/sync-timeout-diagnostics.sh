@@ -11,10 +11,10 @@ sync_diag_section() {
 sync_diag_monero_cmd() {
     local snippet
     snippet='rc=0
-c() { printf "user = %s\n" "$(printf "%s:%s" "${MONERO_NODE_USERNAME:-}" "${MONERO_NODE_PASSWORD:-}" | jq -Rs .)" | curl -sS --max-time 5 --max-filesize 1048576 --digest --config - "$@"; }
-echo "##info"; c http://127.0.0.1:18085/get_info || rc=$?; echo
-echo "##connections"; c -H "Content-Type: application/json" -d "{\"jsonrpc\":\"2.0\",\"id\":\"0\",\"method\":\"get_connections\"}" http://127.0.0.1:18085/json_rpc || rc=$?; echo
-echo "##published"; c http://127.0.0.1:18081/get_info || rc=$?; echo
+sync_diag_curl() { printf "user = %s\n" "$(printf "%s:%s" "${MONERO_NODE_USERNAME:-}" "${MONERO_NODE_PASSWORD:-}" | jq -Rs .)" | curl -sS --max-time 5 --max-filesize 1048576 --digest --config - "$@"; }
+echo "##info"; sync_diag_curl http://127.0.0.1:18085/get_info || rc=$?; echo
+echo "##connections"; sync_diag_curl -H "Content-Type: application/json" -d "{\"jsonrpc\":\"2.0\",\"id\":\"0\",\"method\":\"get_connections\"}" http://127.0.0.1:18085/json_rpc || rc=$?; echo
+echo "##published"; sync_diag_curl http://127.0.0.1:18081/get_info || rc=$?; echo
 exit "$rc"'
     printf 'timeout -k 5 25 docker exec monerod sh -c %s' "$(quote_arg "$snippet")"
 }

@@ -25,8 +25,8 @@ state_case() (
     clearnet_flag_effective() { echo true; }
     env_on_box() { echo /nonexistent; }
     wait_for() { case "$3" in *"$FAIL_WAIT"*) return 1 ;; esac }
-    it_pass() { :; }
-    it_fail() { :; }
+    it_pass() { case "$1" in *auto-transitioned*) echo "pass ${1%% *}" >>"$WORK/verdicts" ;; esac }
+    it_fail() { case "$1" in *auto-transitioned*) echo "fail ${1%% *}" >>"$WORK/verdicts" ;; esac }
     assert_host_claims_spent_sync() { :; }
     pithead() { :; }
     assert_contains() { :; }
@@ -43,6 +43,7 @@ state_case() (
     monero_caught_up() { exit 0; }
     capture_sync_timeout_diagnostics() { echo "$2" >>"$WORK/state"; }
     : >"$WORK/state"
+    : >"$WORK/verdicts"
     exec 3>&1
     trap 'cat "$WORK/state" >&3' EXIT
     assert_running_state subnet '{}' >/dev/null 2>&1
@@ -56,6 +57,14 @@ for pair in "Monero clearnet→Tor transition|Monero clearnet-to-Tor transition"
     "monerod caught up|monerod caught up (RPC)"; do
     assert_eq "a timed-out running-state wait captures: ${pair#*|}" "$(state_case "${pair%%|*}")" "${pair#*|}"
 done
+
+verdicts() {
+    state_case "$1" >/dev/null
+    tr '\n' ';' <"$WORK/verdicts"
+}
+assert_eq "a met transition wait passes its row" "$(verdicts none)" "pass monero;pass tari;"
+assert_eq "a timed-out Monero transition wait fails its row" "$(verdicts "Monero clearnet→Tor transition")" "fail monero;pass tari;"
+assert_eq "a timed-out Tari transition wait fails its row" "$(verdicts "Tari clearnet→Tor transition")" "pass monero;fail tari;"
 
 early_return_case() (
     jq_get() { echo false; }
