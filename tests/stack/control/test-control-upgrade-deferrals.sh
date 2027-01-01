@@ -46,7 +46,7 @@ upg_defer_case() {
         curl() {
             case " $* " in
             *" --noproxy * "*)
-                if [ -n "${STATE_FLAKY:-}" ] && [ ! -f "$W/state-once" ]; then
+                if [ -n "${STATE_FLAKY:-}" ] && [[ " ${FUNCNAME[*]} " == *" monero_not_ready "* ]] && [ ! -f "$W/state-once" ]; then
                     touch "$W/state-once"
                     return 1
                 fi
