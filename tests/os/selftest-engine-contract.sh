@@ -36,6 +36,34 @@ with tempfile.TemporaryDirectory() as directory:
         pass
     else:
         raise AssertionError("unknown filter variable passed")
+    for engine_word in ('"$1"', '"$(container_engine)"', "podman", '"${engine}"', "$engine"):
+        file.write_text(f"{engine_word} ps -q --filter status=restarting\n")
+        rows = engine.extract(directory)
+        assert rows == [{"args": ["ps", "-q", "--filter", "status=restarting"]}], (engine_word, rows)
+    for form in (
+        "docker compose -p pithead ps --status restarting -q",
+        "docker container inspect tor",
+        "timeout 5 docker ps -q",
+        'true || "$runtime" inspect tor',
+    ):
+        file.write_text(f"docker ps\n{form}\n")
+        try:
+            engine.extract(directory)
+        except ValueError as error:
+            assert "unseen engine call form" in str(error), (form, error)
+        else:
+            raise AssertionError(f"unseen form passed: {form}")
+    loop = 'for status in {}; do\n docker ps -q --filter status="$status"\ndone\n'
+    file.write_text(loop.format("running") + loop.format("created dead"))
+    states = {row["args"][-1] for row in engine.extract(directory)}
+    assert states == {"status=running", "status=created", "status=dead"}, states
+    file.write_text(loop.format("running") + 'docker ps -q --filter status="$status"\n')
+    try:
+        engine.extract(directory)
+    except ValueError as error:
+        assert "no enclosing loop" in str(error), error
+    else:
+        raise AssertionError("filter outside its loop passed")
 with tempfile.TemporaryDirectory() as directory:
     file = Path(directory) / "fixture.sh"
     file.write_text('docker ps --filter "label=com.docker.compose.project=$project" --format "{{.Names}}"\n')
@@ -108,12 +136,5 @@ for row in rows:
         engine.check_shape(row["args"], "")
     except ValueError as error:
         assert "unclassified" not in str(error), (row, error)
-# A command form the extractor cannot see would never run on the guest.
-loose = re.compile(r"""(?<![\'"-])(docker|"\$engine")\s+(ps|inspect|compose\s+ps)\b""")
-for file in root.glob("*.sh"):
-    for line in file.read_text().replace("\\\n", " ").splitlines():
-        if not line.lstrip().startswith("#"):
-            seen = len(engine.COMMAND.findall(line)) + sum(line.count(form) for form, _ in engine.LISTED)
-            assert len(loose.findall(line)) <= seen, (file.name, line)
 print("engine contract selftest: PASS")
 PY

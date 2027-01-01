@@ -7,8 +7,14 @@ import shlex
 import subprocess
 from pathlib import Path
 
+VARIABLE = r"\$(?:\{[^}]*\}|\([^)]*\)|\w+)"
+ENGINE = rf'(?:docker|podman|"{VARIABLE}"|{VARIABLE})'
 COMMAND = re.compile(
-    r'(?:^|\$\(|[;(])\s*(?:if\s+)?!?\s*(docker|"\$engine")\s+(ps\b|inspect\b|compose\s+ps\b)'
+    rf"(?:^|\$\(|[;(])\s*(?:if\s+)?!?\s*({ENGINE})\s+(ps\b|inspect\b|compose\s+ps\b)"
+)
+MENTION = re.compile(
+    rf"""(?<![\w'".-]){ENGINE}(?:\s+(?:compose|container|-\S+(?:\s+(?!ps\b|inspect\b)[^-\s]\S*)?))*"""
+    r"\s+(?:ps|inspect)(?![\w-])"
 )
 LISTED = (
     (
@@ -59,7 +65,7 @@ def words(text):
     return result
 
 
-def expand(tokens, source, wrapper=False):
+def expand(tokens, before, wrapper=False):
     choices = []
     for word in tokens:
         variables = re.findall(r"\$(?:\{([^}]+)\}|([A-Za-z_][A-Za-z_0-9]*|[@1]))", word)
@@ -67,10 +73,12 @@ def expand(tokens, source, wrapper=False):
         for braced, plain in variables:
             variable = braced or plain
             marker = "${" + braced + "}" if braced else "$" + plain
-            loops = re.findall(r"\bfor\s+" + re.escape(variable) + r"\s+in\s+([^;\n]+)", source)
             values = []
-            if loops and variable == "status":
-                values = shlex.split(loops[0])
+            if variable == "status":
+                loops = list(re.finditer(r"\bfor\s+status\s+in\s+([^;\n]+)", before))
+                if not loops or re.search(r"\bdone\b", before[loops[-1].end() :]):
+                    raise ValueError("no enclosing loop: status")
+                values = shlex.split(loops[-1][1])
                 if any("$" in value for value in values):
                     raise ValueError(f"unexpandable loop: {variable}")
             elif variable in OPERANDS:
@@ -88,7 +96,7 @@ def wrapper_arguments(source, kind):
     ids = [[]]
     for match in re.finditer(r"(?:\$\(|^\s*)(configless_project_ids)\s+([^\n]+)", source, re.M):
         args = words(match[2])
-        ids.extend(expand(args, source))
+        ids.extend(expand(args, re.sub(r"(?m)^\s*#.*$", "", source[: match.start()])))
     if kind == "ids":
         return ids
     forms = []
@@ -136,7 +144,13 @@ def extract(directory):
                 if "$nfmt" in args:
                     args = [*args[:-1], re.search(r"nfmt='([^']*)'", text)[1]]
                 rows.append({"args": args})
+        before = ""
         for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            seen = len(COMMAND.findall(line)) + sum(line.count(form) for form, _ in LISTED)
+            if len(MENTION.findall(re.sub(r"\s#\s[^'\"]*$", "", line))) > seen:
+                raise ValueError(f"unseen engine call form in {file.name}: {line.strip()}")
             function = re.match(r"^(\w+)\(\)\s*\{", line)
             if function:
                 owner = function[1]
@@ -144,7 +158,9 @@ def extract(directory):
                 verb = match[2].split()
                 raw = words(line[match.end() :])
                 expanded = expand(
-                    raw, source, owner in ("configless_project_ps", "configless_project_ids")
+                    raw,
+                    before + line[: match.start()],
+                    owner in ("configless_project_ps", "configless_project_ids"),
                 )
                 for tokens in expanded:
                     if "$@" in tokens or "${out[@]}" in tokens:
@@ -170,6 +186,7 @@ def extract(directory):
                             rows.append({"args": [*verb, *command_options(resolved)]})
                     else:
                         rows.append({"args": [*verb, *command_options(tokens)]})
+            before += line + "\n"
     unique = {json.dumps(row, sort_keys=True): row for row in rows}
     if not unique:
         raise ValueError("engine census extracted no command forms")

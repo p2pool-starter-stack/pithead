@@ -690,8 +690,8 @@ the host's `/etc`.
   (#2443, needs a seeded chain) and `--xvb-routing-smoke` (#2444: its Tor probe failed on this
   channel, and the failing step it now records has not been read there yet).
   The phase, and `install` after provisioning settles, also run `appliance-engine-contract-leg.sh`
-  (#3403): every container-engine call form in `lib/pithead` runs against a throwaway running and
-  stopped container, the 2.0.0 RC3 census must be refused, and a Caddy crash loop must be reported
+  (#3403): every container `ps`, `inspect` and `compose ps` form in `lib/pithead` runs against a
+  throwaway running and stopped container (`image`, `volume` and `network inspect` are out of scope), the 2.0.0 RC3 census must be refused, and a Caddy crash loop must be reported
   by `status`, `doctor`, the harness predicate and a 30-second restart-count observation.
   The guest runs with `xvb.enabled` false. One short leg (`appliance-xvb-short-leg.sh`,
   `selftest-xvb-short-leg.sh`) runs right after provisioning and before the DIY gate. It first reads

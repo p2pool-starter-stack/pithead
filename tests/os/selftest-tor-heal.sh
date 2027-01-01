@@ -181,7 +181,7 @@ recovery_case() (
     if [ "$1" = saturated ]; then cp "$data/state.backup.1" "$data/state"; else echo 'TotalBuildTimes 5' >"$data/state"; fi
     : >"$work/identities"
     printf '%s\n' '{"text":"circuit-build-time history is saturated"}' '{"text":"reset circuit state and guards"}' >"$work/alerts.jsonl"
-    # shellcheck disable=SC2034 # the extracted stage reads it.
+    # shellcheck disable=SC2034
     before=0
     backup_count() { echo 1; }
     identities() { :; }
@@ -191,7 +191,6 @@ recovery_case() (
     eval "$(sed -n '/^stage=verify-recovery$/,$p' "$ROOT/tests/os/tor-heal-guest.sh")"
 )
 recovery_case clean >/dev/null
-# A child shell, because an `if` around the call would switch errexit off inside it.
 set +e
 recovery_case saturated >"$work/recovery-output" 2>&1
 rc=$?
