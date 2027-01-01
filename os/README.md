@@ -62,3 +62,13 @@ passes when no seed is baked, or when the seed matches its recorded sha256 and t
 version equals the baked tree's `VERSION`. `RIGFORGE_RELEASE_API_BASE` and
 `RIGFORGE_RELEASE_DOWNLOAD_BASE` override the release URLs;
 `tests/os/selftest-rigforge-rust-bake.sh` uses them with `file://` fixtures and no network.
+
+## XMRig prebuild
+
+The image build also compiles XMRig at RigForge's own pin, read from the baked tree so the two
+cannot drift, with the donate level patched to 0. The clone happens on the build host because the
+appliance may be Tor-only and RigForge's build step clones GitHub over clearnet. The binary,
+commit marker, sha256 record and donate-minimum marker are written in the format `rigforge.sh`
+checks, and `pithead-sync` seeds them into the workspace. The pin is extracted by matching
+`rigforge.sh`'s `NAME="${NAME:-value}"` quoting; if that quoting changes, the build fails and names
+the cause.
