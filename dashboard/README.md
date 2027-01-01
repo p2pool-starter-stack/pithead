@@ -51,7 +51,8 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `{"state", "pool"}` with `state` one of `mining_here`, `local`, `on_backup`, `not_connected` or
   `unknown`. The stack's own built-in miner (`local_miner`) is `local` whenever its API answers,
   whatever pool string it reports, unless its `connection.uptime` is 0 or less, which is
-  `not_connected`; an unreachable built-in miner API is `api_unreachable` instead. The verdict is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
+  `not_connected`. A failed probe of it is `api_unreachable`; once the proxy lists it offline and
+  it is no longer probed, its row is `local` again and reads DOWN. The verdict is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
   summary feed, the shape rigforge's `tests/contract/v1/feed.json` pins. A live pool whose host
   is one of this host's names (`HOST_IP`, the detected host IPv4, a specific `STRATUM_BIND`, the
   host name and `<host name>.local`, so `pithead.local`, or loopback) is `mining_here` on

@@ -45,7 +45,11 @@ def _is_number(value):
 
 def mining_verdict(payload, local_hosts, stratum_port):
     unknown = {"state": UNKNOWN, "pool": None}
-    if not isinstance(payload, dict) or not payload.get("api_ok"):
+    if not isinstance(payload, dict):
+        return unknown
+    if payload.get("local_miner") and "api_ok" not in payload:
+        return {"state": LOCAL, "pool": None}
+    if not payload.get("api_ok"):
         return unknown
     conn = payload.get("connection")
     if payload.get("local_miner"):

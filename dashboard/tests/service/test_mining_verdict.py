@@ -219,6 +219,12 @@ class TestMergeAndCounters:
         assert w["mining"] == {"state": "not_connected", "pool": None}
         assert _aggregate_hashrate([w]) == (0, 0)
 
+    def test_merged_unprobed_local_miner_is_not_unknown(self, local_pithead):
+        row = {**_row("pithead"), "status": "offline"}
+        [w] = _merge_direct_stats([row], [{"local_miner": True}], "3333")
+        assert w["mining"] == {"state": "local", "pool": None}
+        assert "api_ok" not in w
+
     def test_paused_badge_counts_merged_backup_rows(self, local_pithead, monkeypatch):
         monkeypatch.setattr(paused_badge, "monero_is_local", lambda: True)
         data = {"stratum_closed": True, "workers": _fleet(local_pithead)}
