@@ -9,6 +9,7 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from mining_dashboard.config import config
 from mining_dashboard.service import auth_sessions
 
 logger = logging.getLogger("WebAuth")
@@ -63,6 +64,16 @@ def client_key(request):
         except ValueError:
             pass
     return request.remote or "unknown"
+
+
+def from_stack_network(request):
+    try:
+        address = ipaddress.ip_address(client_key(request))
+    except ValueError:
+        return False
+    if address.version == 6 and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address in ipaddress.ip_network(config.MINING_NET_CIDR, strict=False)
 
 
 def secure(request):

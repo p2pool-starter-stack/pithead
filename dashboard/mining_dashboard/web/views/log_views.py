@@ -9,6 +9,7 @@ from aiohttp import web
 
 from mining_dashboard.service import audit_service
 from mining_dashboard.service.logs import api
+from mining_dashboard.web import auth
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,8 @@ async def _audit(request, action, status):
 
 
 def _parse(request):
+    if auth.from_stack_network(request):
+        return None, web.Response(status=404, headers=_HEADERS)
     service = request.match_info["service"]
     if not request.headers.get("X-Auth-User"):
         return None, _reply(401, "Authentication required.", **{"WWW-Authenticate": "Basic"})

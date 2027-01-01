@@ -710,6 +710,11 @@ A couple of things to know:
   itself still binds `127.0.0.1:8000` with no authentication of its own — Caddy checks the
   `dashboard.auth` login before a request reaches it — so keep Caddy in the path and set a password
   before your proxy exposes it.
+- **Log API behind your proxy.** The dashboard refuses `/api/logs/*` to requests that reach it from
+  the stack's container network, but a request your proxy relays arrives from the proxy's address,
+  so that refusal does not apply to it. If the log API is on (`dashboard.mode` `api` or `both`), make
+  your proxy refuse `/api/logs/` to requests from the stack's subnet (`NETWORK_SUBNET`), by source
+  address.
 
 ### Remote access over Tor (onion service)
 

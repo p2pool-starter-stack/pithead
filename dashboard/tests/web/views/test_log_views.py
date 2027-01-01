@@ -311,3 +311,45 @@ class TestReviewFixes:
         monkeypatch.setattr(api, "WRITE_TIMEOUT_S", 0.05)
         with pytest.raises(TimeoutError):
             await log_views._send(Stalled(), "x")
+
+
+class TestStackNetworkRefusal:
+    STACK = {"X-Forwarded-For": "172.28.0.25"}
+
+    @pytest.fixture(autouse=True)
+    def mining_net(self, monkeypatch):
+        monkeypatch.setattr(config, "MINING_NET_CIDR", "172.28.0.0/24")
+
+    @pytest.mark.parametrize("host", ["pithead.lan", "192.168.1.10", "pithead.lan:443"])
+    async def test_stack_clients_get_404_whatever_host_they_send(self, client, fetched, host):
+        headers = {**AUTH, **self.STACK, "Host": host}
+        assert (await client.get("/api/logs/tor", headers=headers)).status == 404
+        assert (await client.get("/api/logs/tor/follow", headers=headers)).status == 404
+        assert fetched["calls"] == []
+        assert client.app["log_gate"].active == 0
+
+    async def test_the_refusal_comes_before_login(self, client, fetched):
+        assert (await client.get("/api/logs/tor", headers=self.STACK)).status == 404
+        assert fetched["calls"] == []
+
+    async def test_an_ipv4_mapped_stack_address_is_refused(self, client, fetched):
+        headers = {**AUTH, "X-Forwarded-For": "::ffff:172.28.0.25"}
+        assert (await client.get("/api/logs/tor", headers=headers)).status == 404
+        assert fetched["calls"] == []
+
+    async def test_a_refused_request_is_audited_and_not_cached(self, client, fetched):
+        resp = await client.get("/api/logs/tor", headers={**AUTH, **self.STACK})
+        assert resp.status == 404
+        assert resp.headers["Cache-Control"] == "no-store"
+        assert await resp.read() == b""
+        assert [r["status"] for r in audit_rows(client)] == ["404"]
+
+    @pytest.mark.parametrize("forwarded", [None, "192.168.1.20", "172.29.0.1"])
+    async def test_lan_clients_are_served_as_before(self, client, fetched, forwarded):
+        fetched["entries"] = entries(2)
+        headers = dict(AUTH)
+        if forwarded is not None:
+            headers["X-Forwarded-For"] = forwarded
+        resp = await client.get("/api/logs/tor", headers=headers)
+        assert resp.status == 200
+        assert (await resp.json())["service"] == "tor"
