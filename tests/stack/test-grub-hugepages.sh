@@ -13,12 +13,12 @@ for cfg in "$PITHEAD_GRUB_DEFAULTS.d/"*.cfg; do
     [ ! -f "$cfg" ] || . "$cfg"
 done
 case "${GRUB_STUB_MODE:-}" in
-    missing) GRUB_CMDLINE_LINUX=${GRUB_CMDLINE_LINUX/transparent_hugepage=never/} ;;
+    missing) GRUB_CMDLINE_LINUX_DEFAULT=${GRUB_CMDLINE_LINUX_DEFAULT/transparent_hugepage=never/} ;;
     empty) : >"$PITHEAD_GRUB_CONFIG"; exit 0 ;;
-    conflict) GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX hugepages=1" ;;
-    duplicate) GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX hugepages=3072" ;;
+    conflict) GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT hugepages=1" ;;
+    duplicate) GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT hugepages=3072" ;;
 esac
-printf '### BEGIN /etc/grub.d/10_linux ###\nlinux /vmlinuz root=UUID=fixture %s %s\nlinux /vmlinuz root=UUID=fixture recovery %s\n### END /etc/grub.d/10_linux ###\n' \
+printf '### BEGIN /etc/grub.d/10_linux ###\nlinux /vmlinuz root=UUID=fixture %s %s\nlinux /vmlinuz root=UUID=fixture ro recovery nomodeset %s\n### END /etc/grub.d/10_linux ###\n' \
     "${GRUB_CMDLINE_LINUX:-}" "${GRUB_CMDLINE_LINUX_DEFAULT:-}" "${GRUB_CMDLINE_LINUX:-}" >"$PITHEAD_GRUB_CONFIG"
 # Memory tests and foreign installations are not this host's kernel entries.
 printf '### BEGIN /etc/grub.d/20_memtest86+ ###\nlinux16 /boot/memtest86+.bin\n### END /etc/grub.d/20_memtest86+ ###\n### BEGIN /etc/grub.d/30_os-prober ###\nlinux /other/vmlinuz root=UUID=other\n### END /etc/grub.d/30_os-prober ###\n' >>"$PITHEAD_GRUB_CONFIG"
@@ -36,7 +36,7 @@ run_grub() {
             REBOOT_REQUIRED=${GRUB_INITIAL_REBOOT:-false}
             case "${GRUB_STUB_MODE:-}" in
                 cat-fail) cat() { [ "$#" -gt 0 ] || return 1; command cat "$@"; } ;;
-                printf-fail) printf() { case "$1" in GRUB_CMDLINE*) return 1 ;; esac; builtin printf "$@"; } ;;
+                printf-fail) printf() { case "$1" in *GRUB_CMDLINE*) return 1 ;; esac; builtin printf "$@"; } ;;
                 unavailable) command() { [ "$*" != "-v update-grub" ] || return 1; builtin command "$@"; } ;;
             esac
             rc=0
@@ -63,7 +63,7 @@ assert_eq "cloud: main defaults untouched" "$(cat "$GR/default/grub")" "$before"
 assert_eq "cloud: user's drop-in untouched" "$(cat "$GR/default/grub.d/50-cloudimg-settings.cfg")" "$cloud_before"
 assert_contains "cloud: effective consoles retained" "$(cat "$GR/grub.cfg")" "console=tty1 console=ttyS0"
 for param in hugepagesz=2M hugepages=3072 transparent_hugepage=never; do
-    assert_eq "cloud: $param once per generated entry" "$(awk -v p="$param" '$2=="/vmlinuz" { n=0; for(i=1;i<=NF;i++) if($i==p)n++; if(n!=1)bad=1 } END { print bad+0 }' "$GR/grub.cfg")" 0
+    assert_eq "cloud: $param once per normal entry, never in recovery" "$(awk -v p="$param" '$2=="/vmlinuz" && / recovery / { if(index($0,p))bad=1; next } $2=="/vmlinuz" { n=0; for(i=1;i<=NF;i++) if($i==p)n++; if(n!=1)bad=1 } END { print bad+0 }' "$GR/grub.cfg")" 0
 done
 # Before reboot, unchanged files still require the pending boot change.
 out=$(run_grub optimize_kernel 2>&1)
@@ -119,11 +119,36 @@ for mode in missing empty conflict duplicate no-host update-fail unavailable cat
     assert_contains "$mode: no reboot-success flag" "$out" "reboot_required=false"
 done
 # A later user override is never edited or silently accepted.
-printf 'GRUB_CMDLINE_LINUX="audit=1"\n' >"$GR/default/grub.d/zzz-user.cfg"
+printf 'GRUB_CMDLINE_LINUX_DEFAULT="audit=1"\n' >"$GR/default/grub.d/zzz-user.cfg"
 out=$(run_grub optimize_kernel 2>&1)
 assert_rc "later override: setup refuses unverified persistence" "$?" 1
 assert_contains "later override: diagnostic names drop-ins" "$out" "Check later GRUB drop-ins"
-assert_eq "later override: user's file untouched" "$(cat "$GR/default/grub.d/zzz-user.cfg")" 'GRUB_CMDLINE_LINUX="audit=1"'
+assert_contains "later override: names --skip-optimize (#3305)" "$out" "run setup with --skip-optimize"
+assert_contains "later override: names the drop-in to remove (#3305)" "$out" "remove $GR/default/grub.d/zz-pithead-hugepages.cfg"
+assert_eq "later override: user's file untouched" "$(cat "$GR/default/grub.d/zzz-user.cfg")" 'GRUB_CMDLINE_LINUX_DEFAULT="audit=1"'
+
+echo "== unit: #3305 an unparsable GRUB argument leaves both variables alone =="
+rm -f "$GR/default/grub.d/zzz-user.cfg"
+for broken in LINUX LINUX_DEFAULT; do
+    printf "GRUB_CMDLINE_LINUX='audit=1 hugepages=12'\nGRUB_CMDLINE_LINUX_DEFAULT='quiet hugepages=12'\n" >"$GR/default/grub"
+    printf "GRUB_CMDLINE_%s='quiet x=\"open hugepages=12'\n" "$broken" >>"$GR/default/grub"
+    out=$(run_grub persist_grub_hugepages 2>&1)
+    assert_rc "unbalanced $broken: setup reports unverified persistence" "$?" 1
+    assert_contains "unbalanced $broken: setup failure is explicit" "$out" "Persistent HugePages setup failed"
+    assert_not_contains "unbalanced $broken: no success claim" "$out" "Verified persistent HugePages"
+    # shellcheck disable=SC2016  # expanded by the inner shell
+    out=$(sh -ec '. "$1"; a=$GRUB_CMDLINE_LINUX b=$GRUB_CMDLINE_LINUX_DEFAULT; . "$1.d/zz-pithead-hugepages.cfg"
+        [ "$a" = "$GRUB_CMDLINE_LINUX" ] && [ "$b" = "$GRUB_CMDLINE_LINUX_DEFAULT" ] && echo identical' _ "$GR/default/grub" 2>&1)
+    assert_rc "unbalanced $broken: regeneration under set -e succeeds" "$?" 0
+    assert_contains "unbalanced $broken: both variables byte-identical" "$out" "identical"
+    assert_contains "unbalanced $broken: the drop-in says why" "$out" "cannot parse"
+done
+
+printf '%s\n' '### BEGIN /etc/grub.d/10_linux ###' "menuentry 'n' \$menuentry_id_option 'gnulinux-6-advanced-x' {" \
+    "linux /vmlinuz r $bp" "menuentry 'r' \$menuentry_id_option 'gnulinux-6-recovery-x' {" 'linux /vmlinuz r nomodeset' \
+    '### END /etc/grub.d/10_linux ###' >"$GR/grub.cfg"
+PATH="$GR/bin:$PATH" PITHEAD_GRUB_CONFIG="$GR/grub.cfg" run_sourced "$SANDBOX" verify_grub_hugepages
+assert_rc "the recovery menu id alone exempts an entry from the reservation (#3305)" "$?" 0
 rm -rf "$GR/default/grub.d"
 printf 'GRUB_CMDLINE_LINUX_DEFAULT="quiet splash"\n' >"$GR/default/grub"
 out=$(run_grub optimize_kernel </dev/null 2>&1)

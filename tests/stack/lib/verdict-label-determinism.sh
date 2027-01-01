@@ -159,6 +159,7 @@ test-control-ssrf-host-local.sh|2
 test-doctor-exposure.sh|_xp_row
 test-doctor-surface.sh|_s
 test-doctor.sh|ip
+test-grub-hugepages.sh|broken
 test-grub-hugepages.sh|mode
 test-grub-hugepages.sh|param
 test-network-subnet.sh|padded

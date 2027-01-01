@@ -43,6 +43,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- GRUB recovery entries no longer reserve Pithead's 6 GiB of HugePages, and an unbalanced quote in a GRUB argument line no longer makes `update-grub` fail: the drop-in leaves both lines unchanged and setup reports the failure. Re-run `./pithead setup` to update an existing drop-in (#3305).
 - The appliance image no longer carries RigForge's developer files, and the dashboard image no longer carries the donation simulator or the Tari `.proto` sources. The release bundle now includes `LICENSE`, and the egress audit boot unit looks only where the image installs its files (#4938).
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`

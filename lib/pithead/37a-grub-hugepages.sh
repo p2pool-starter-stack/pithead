@@ -1,10 +1,3 @@
-# A late, Pithead-owned GRUB drop-in: grub-mkconfig sources the main defaults then
-# grub.d/*.cfg, so editing only the defaults loses to Ubuntu's cloud console override.
-# Put the reservation in GRUB_CMDLINE_LINUX, which also reaches recovery entries.
-# Strip older reservations/THP typos from both variables without editing user files.
-# Tokenize without executing shell text. Keep quoted argument values intact, and
-# expose decoded tokens for parameter-name comparisons. Shared by the generated
-# drop-in and the generated-entry verifier so they agree on argument boundaries.
 grub_tokenizer_awk() {
     cat <<'AWK'
 function parse(s,   i,c,q,raw,val,n) {
@@ -51,11 +44,18 @@ CFG
     }
     '
 }
-GRUB_CMDLINE_LINUX=$(printf '%s\n' "${GRUB_CMDLINE_LINUX:-}" | _pithead_grub_clean) || return 1
-GRUB_CMDLINE_LINUX_DEFAULT=$(printf '%s\n' "${GRUB_CMDLINE_LINUX_DEFAULT:-}" | _pithead_grub_clean) || return 1
-unset -f _pithead_grub_clean
+if _pithead_linux=$(printf '%s\n' "${GRUB_CMDLINE_LINUX:-}" | _pithead_grub_clean) &&
+    _pithead_default=$(printf '%s\n' "${GRUB_CMDLINE_LINUX_DEFAULT:-}" | _pithead_grub_clean); then
+    GRUB_CMDLINE_LINUX=$_pithead_linux
 CFG
-    printf 'GRUB_CMDLINE_LINUX="${GRUB_CMDLINE_LINUX} %s"\n' "$(randomx_boot_params)" || return 1
+    printf '    GRUB_CMDLINE_LINUX_DEFAULT="${_pithead_default} %s"\n' "$(randomx_boot_params)" || return 1
+    cat <<'CFG' || return 1
+else
+    echo "Pithead: cannot parse GRUB_CMDLINE_LINUX or GRUB_CMDLINE_LINUX_DEFAULT (unbalanced quote?); both left unchanged, no HugePages reserved." >&2
+fi
+unset -f _pithead_grub_clean
+unset _pithead_linux _pithead_default
+CFG
 }
 
 write_grub_hugepages() {
@@ -76,14 +76,16 @@ write_grub_hugepages() {
     rm -f "$tmp"
 }
 
-# update-grub's exit status alone is insufficient. Check this host's generated
-# Linux section, including recovery entries; memory tests and os-prober entries
-# do not consume this host's defaults. No readable host kernel entries is failure.
+# Recovery entries never take GRUB_CMDLINE_LINUX_DEFAULT, so they carry no reservation to check.
 grub_host_kernel_entries() {
     sudo cat "${PITHEAD_GRUB_CONFIG:-/boot/grub/grub.cfg}" | awk '
         /^### BEGIN / { host=($0 ~ /\/(10_linux|10_linux_zfs|20_linux_xen) ###$/); next }
         /^### END / { host=0; next }
-        host && $1 ~ /^(linux|linuxefi|linux16)$/ { print }
+        $1 == "menuentry" { recovery=/-recovery-/ }
+        host && !recovery && $1 ~ /^(linux|linuxefi|linux16)$/ {
+            for (i=3; i<=NF; i++) if ($i == "recovery" || $i == "single") next
+            print
+        }
     '
 }
 
@@ -130,6 +132,7 @@ persist_grub_hugepages() {
     if ! verify_grub_hugepages; then
         warn "Persistent HugePages setup failed: generated GRUB kernel entries lack the requested parameters or contain conflicting values."
         warn "Check later GRUB drop-ins and /boot/grub/grub.cfg, then re-run setup. Do not reboot until the boot entries are correct."
+        warn "To continue without the managed optimization, run setup with --skip-optimize, or remove $grub.d/zz-pithead-hugepages.cfg and run 'sudo update-grub'."
         return 1
     fi
     if [ "$GRUB_HUGEPAGES_CHANGED" = true ] ||

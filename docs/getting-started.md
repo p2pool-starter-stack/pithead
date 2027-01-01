@@ -152,9 +152,9 @@ Setup walks through five stages. It's interactive on the first run and safe to r
 4. **Kernel optimization (Linux only).** Configures HugePages for RandomX performance. Making
    HugePages persistent adds `/etc/default/grub.d/zz-pithead-hugepages.cfg` and requires a reboot.
    Setup preserves existing boot arguments, including cloud console settings, and verifies the
-   generated kernel entries after `update-grub`. It repairs previous Pithead reservations on
-   re-run; a new or unrecognized reservation requires confirmation. An unchanged setup on a host
-   already booted with the verified flags continues to Start without requesting another reboot.
+   generated kernel entries after `update-grub`. Recovery entries boot without
+   the reservation. It repairs previous Pithead reservations on re-run; a new or unrecognized
+   reservation requires confirmation. An unchanged setup on a host already booted with the verified flags continues to Start without requesting another reboot.
    Skip this stage with `--skip-optimize`.
 
 5. **Start.** Once everything is provisioned, setup offers to start the stack.
