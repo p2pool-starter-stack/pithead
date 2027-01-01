@@ -61,7 +61,6 @@ control_approval_gate() { # <staged-file> [confirm-token] <id> <actor> [approval
         control_physical_presence_error
         return 1
     fi
-    # Every unlisted schema-backed env change joins the typed confirmation tier (#1959).
     local committable_re approval_re bad hit
     committable_re=$(control_committable_re)
     [ -z "$worker_new" ] || committable_re="$committable_re|WORKER_API_TOKENS"

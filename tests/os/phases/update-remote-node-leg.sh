@@ -62,7 +62,7 @@ _update_remote_node_leg_body() {
             "leg 4 did not reach a committed, provisioned guest on this run, so there is no live pithead-boot to update" missing
         return
     fi
-    local bundle brc tag srv srv_pid host_addr port=8932 aged out before serial_mark deadline slot_before slot journal
+    local bundle brc tag srv srv_pid host_addr port=8932 aged out before serial_mark deadline slot_before slot journal verb
     bundle=$(_build_bundle v3wedge)
     brc=$?
     if [ "$brc" -ne 0 ] || [ -z "$bundle" ]; then
@@ -161,13 +161,18 @@ _update_remote_node_leg_body() {
     else
         bad "leg 6: the serial console has no 'remote node down' migration line"
     fi
-    out=$(_ssh 'cd /data/pithead && ./pithead status 2>&1')
-    if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$out"; then
-        ok "leg 6: 'pithead status' shows the migration message"
-    else
-        bad "leg 6: 'pithead status' does not show the migration message"
-        _ssh 'cd /data/pithead && grep "^REMOTE_NODE_MIGRATION=" .env; stat -c "env-mtime=%y" .env; ./pithead status 2>&1 | tail -n 15' 2>&1 | os_redact_addr | cut -c1-200 | sed 's/^/leg 6 status diag: /'
-    fi
+    for verb in status doctor; do
+        out=$(_ssh "cd /data/pithead && ./pithead $verb 2>&1")
+        if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$out"; then
+            ok "leg 6: 'pithead $verb' shows the migration message"
+        else
+            bad "leg 6: 'pithead $verb' does not show the migration message"
+            {
+                _ssh 'cd /data/pithead && grep "^REMOTE_NODE_MIGRATION=" .env; stat -c "env-mtime=%y" .env'
+                tail -n 15 <<<"$out"
+            } 2>&1 | os_redact_addr | cut -c1-200 | sed "s/^/leg 6 $verb diag: /"
+        fi
+    done
     brc=0
     # shellcheck disable=SC2016
     _ssh 'grep -qF "REMOTE_NODE_MIGRATION=" /data/pithead/docker-compose.yml; rc=$?; [ "$rc" != 1 ] || ! grep -q "^tag " /opt/pithead/COMPOSE_SOURCE || rc=10; exit "$rc"' || brc=$?

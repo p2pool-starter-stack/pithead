@@ -259,8 +259,6 @@ assert_eq "the same tari.remote.host moves the render once remote (firing contro
 
 echo "== black-box: the compose-profile token set is closed (#1929) =="
 profile_tokens() { grep -a -oE 'profiles="(\$\{profiles:\+\$profiles,\})?[a-z_]+"' "$STACK" | sed 's/.*}//;s/profiles="//;s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
-# FIRING CONTROL: an extractor that silently stopped matching prints "" and every comparison below
-# would read as a clean, closed set. Prove it found something first.
 _pt="$(profile_tokens)"
 assert_eq "the profile-token extractor still matches render_env" "$(printf '%s' "$_pt" | wc -w | tr -d ' ')" "4"
 assert_eq "COMPOSE_PROFILES carries exactly the four known tokens" "$_pt" "local_node local_tari payout_confirm tari_payout_confirm"

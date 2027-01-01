@@ -331,8 +331,6 @@ case "$(run_sourced "$V" env_get_file "$V/.env" COMPOSE_PROFILES)" in
 *local_tari*) bad "no local_tari profile in remote tari mode" "local_tari leaked into COMPOSE_PROFILES" ;;
 *) ok "no local_tari profile in remote tari mode" ;;
 esac
-# A remote node still renders SOME TARI_MEM_LIMIT placeholder (compose interpolation must resolve
-# even though the profiled-off tari service never uses it) rather than an empty value.
 [ -n "$(run_sourced "$V" env_get_file "$V/.env" TARI_MEM_LIMIT)" ] && ok "remote tari still renders a TARI_MEM_LIMIT placeholder" || bad "remote tari still renders a TARI_MEM_LIMIT placeholder" "empty"
 
 seed_env

@@ -186,6 +186,29 @@ async def test_notifications_off_forget_the_outage():
     assert await _Dashboard(store).run(3600) == []
 
 
+@pytest.mark.parametrize("failing", ["_wallet_edges", "_drop_latches"])
+async def test_notifications_off_run_each_update_when_another_one_fails(failing, caplog):
+    store = {}
+    await _Dashboard(store).run(3600, refused=True)
+    off = _Dashboard(store, notifier=_FakeNotifier(enabled=False))
+    updates = {
+        name: patch.object(off.svc, name, side_effect=getattr(off.svc, name))
+        for name in ("_wallet_edges", "_drop_latches")
+    }
+    updates[failing] = patch.object(off.svc, failing, side_effect=RuntimeError)
+    with updates["_wallet_edges"] as wallet, updates["_drop_latches"] as latches:
+        with caplog.at_level("DEBUG"):
+            await off.run(30, refused=True)
+    assert wallet.called and latches.called
+    message = {
+        "_wallet_edges": "Wallet baseline update failed (RuntimeError)",
+        "_drop_latches": "Refused-node latch drop failed (RuntimeError)",
+    }
+    assert [r.getMessage() for r in caplog.records if "failed" in r.getMessage()] == [
+        message[failing]
+    ]
+
+
 async def test_turning_tari_off_ends_its_outage_without_a_recovery_message():
     store = {}
     await _Dashboard(store, "tari").run(3600, refused=True)

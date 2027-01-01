@@ -330,22 +330,15 @@ class AlertService(
         return f"[{self.host_label}] {text}" if self.host_label else text
 
     async def process(self, **signals) -> list[tuple[str, str]]:
-        """Evaluate this cycle's signals and dispatch any alerts to every sink that carries
-        them (#380). Near-no-op when every sink is disabled — except the payout-wallet baseline
-        (#375), which must persist every cycle regardless: the dashboard's 72h tamper banner
-        reads the kv keys ``_wallet_edges`` writes, and alerts-off is the default stack. Each
-        send runs off-thread so a slow or blocked endpoint can't stall the data loop. Returns
-        the alerts that were dispatched (handy for tests/logging)."""
         if not self.enabled:
             try:
                 self._wallet_edges(signals.get("observed_wallet", ""))
-                self._drop_latches()
             except Exception as exc:
                 logger.debug("Wallet baseline update failed (%s)", type(exc).__name__)
-            # Keep the container-health debounce state current even with every sink off (#490):
-            # `dashboard.fail_closed` reads `self.containers.is_confirmed_bad("dashboard")` off
-            # the same tracker this alerting path would otherwise be the only feeder for. No
-            # alert fires here — just the state update the alerting branch below does anyway.
+            try:
+                self._drop_latches()
+            except Exception as exc:
+                logger.debug("Refused-node latch drop failed (%s)", type(exc).__name__)
             containers = signals.get("containers")
             if containers is not None:
                 try:
