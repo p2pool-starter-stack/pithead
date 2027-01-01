@@ -73,17 +73,25 @@ restore_fixed_env() {
     grep -qxF "$FIXED_ENV_LINE" "$file"
 }
 prove_libpod_refused() {
-    local port path code
+    local port request code
     for port in 12375 12376; do
         wait_ping "$port" 60
-        for path in /libpod/containers/p2pool/healthcheck /libpod/containers/json; do
-            code=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port$path") || code=000
+        for request in 'GET /libpod/containers/p2pool/healthcheck' 'GET /libpod/containers/json' \
+            'POST /libpod/containers/pithead-no-such-container/start'; do
+            code=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -X "${request%% *}" "http://127.0.0.1:$port${request#* }") || code=000
             if [ "$code" != 403 ]; then
-                echo "FAIL: the live $port proxy answered $code to GET $path instead of 403"
+                echo "FAIL: the live $port proxy answered $code to $request instead of 403"
                 return 1
             fi
         done
-        echo "PASS: the live $port proxy refuses the Podman healthcheck and list paths with 403"
+        code=$(curl -s --path-as-is --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/_ping/../libpod/containers/p2pool/healthcheck") || code=000
+        case "$code" in
+        2* | 000)
+            echo "FAIL: the live $port proxy answered $code to a dot-segment Podman healthcheck path"
+            return 1
+            ;;
+        esac
+        echo "PASS: the live $port proxy refuses the Podman healthcheck, list and start paths"
     done
 }
 dashboard_control() {

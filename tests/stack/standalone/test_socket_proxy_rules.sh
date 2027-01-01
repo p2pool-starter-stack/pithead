@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Ask the two compose socket proxies, in front of a fake Docker socket, what they accept.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 if ! docker info >/dev/null 2>&1; then
@@ -40,7 +39,9 @@ start_proxy() { # <compose service>
         (.volumes[] | "--mount", if .target == "/var/run/docker.sock"
             then "type=volume,src=\($v),dst=\(.target),volume-subpath=docker.sock,readonly=\(.read_only // false)"
             else "type=bind,src=\(.source),dst=\(.target),readonly=\(.read_only // false)" end)' <<<"$CONFIG")
-    docker run -d --name "$NAME-$1" -p 127.0.0.1::2375 "${args[@]}" "$IMAGE" >/dev/null
+    local publish=127.0.0.1::2375
+    [ -z "${PITHEAD_TEST_HOST:-}" ] || publish=2375
+    docker run -d --name "$NAME-$1" -p "$publish" "${args[@]}" "$IMAGE" >/dev/null
 }
 
 status() { # <method> <path>
@@ -65,7 +66,8 @@ for verb in healthcheck json exists start stop exec kill; do libpod+=("/libpod/c
 
 for SERVICE in docker-proxy docker-control; do
     start_proxy "$SERVICE"
-    BASE="http://$(docker port "$NAME-$SERVICE" 2375/tcp | head -n 1)"
+    port=$(docker port "$NAME-$SERVICE" 2375/tcp | head -n 1)
+    BASE="http://${PITHEAD_TEST_HOST:-127.0.0.1}:${port##*:}"
     for _ in {1..30}; do
         [ "$(status GET /_ping)" = 200 ] && break
         sleep 1
