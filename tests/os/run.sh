@@ -60,7 +60,7 @@
 # --keep leaves the VM + disks for inspection.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-usage='tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|rigkeep|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|all]'
+usage='tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|rigkeep|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|power|all]'
 # shellcheck source=tests/os/hugepages-boot-verdict.sh
 . "$SCRIPT_DIR/hugepages-boot-verdict.sh"
 # shellcheck source=tests/os/secure-boot-boot-verdict.sh
@@ -306,6 +306,8 @@ source "$SCRIPT_DIR/phases/api-poll.sh" || exit $?
 source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
 # shellcheck source=tests/os/phases/recovery.sh
 source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
+# shellcheck source=tests/os/phases/power.sh
+source "$SCRIPT_DIR/phases/power.sh" || exit $?
 require_owner_payouts
 require_host
 require_clean_bench
@@ -355,6 +357,7 @@ p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 api-poll) _run_phase api-poll phase_api_poll ;;
 monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
+power) _run_phase power phase_power ;;
 all)
     _run_phase boot phase_boot
     _run_phase update phase_update

@@ -32,6 +32,7 @@ STUB_MONEROD=198.51.100.26 STUB_NODE_UP=1 STUB_SHIP_INSPECT_RC=1 STUB_JUDGE=""
 rx() {
     printf '%s\n' "$1" >>"$RX_LOG"
     case "$1" in
+    *"itest-mm-p2pool --version"*) echo "P2Pool v0.1" ;;
     *"grep -o 'ghcr.io/tari-project/minotari_node"*) echo "$SHIP" ;;
     *'Networks "mining_net"'*) echo "$STUB_MONEROD" ;;
     *'Networks "itest-mm-localnet"'*) echo 192.0.2.2 ;;
@@ -114,7 +115,9 @@ STUB_NODE_UP=1
 echo "== full round trip: rows mapped, node isolated, live stack untouched =="
 reset
 STUB_JUDGE=$'INFO accepted height=1\nROW PASS templates\nROW PASS accepted\nROW FAIL linked'
-run_mergemine_localnet >/dev/null 2>&1
+run_mergemine_localnet >"$OUT_DIR/run.log" 2>&1
+check "P2Pool is built with the tested tree's own pin" "$(grep 'docker build -t itest-mm-p2pool' "$RX_LOG")" "docker build -t itest-mm-p2pool build/p2pool"
+check "the log names the version the built P2Pool reports" "$(grep -c "P2Pool: P2Pool v0.1$" "$OUT_DIR/run.log")" 1
 check "target row, isolation row and two probe passes" "$IT_PASS" 4
 check "one probe failure" "$IT_FAIL" 1
 check "node network is internal" "$(grep -c "docker network create --internal $MML_NET" "$RX_LOG")" 1
@@ -130,16 +133,10 @@ check "shipping image removed because pulled" "$(grep -c "docker image rm $(quot
 
 echo "== a shipping image already on the box stays =="
 reset
-rx() {
-    printf '%s\n' "$1" >>"$RX_LOG"
-    case "$1" in
-    *"grep -o 'ghcr.io/tari-project/minotari_node"*) echo "$SHIP" ;;
-    *'Networks "mining_net"'*) echo "$STUB_MONEROD" ;;
-    *"docker image inspect -f"*) echo "$SHIP_FACTS" ;;
-    *) : ;;
-    esac
-}
+STUB_SHIP_INSPECT_RC=0 STUB_JUDGE=$'ROW PASS templates\nROW PASS accepted\nROW PASS linked'
 run_mergemine_localnet >/dev/null 2>&1
+check "the round trip has no failed row" "$IT_FAIL" 0
+check "the present shipping image is looked up" "$(grep -c "docker image inspect $(quote_arg "$SHIP")" "$RX_LOG")" 1
 check "present shipping image not pulled" "$(grep -c "docker pull -q $(quote_arg "$SHIP")" "$RX_LOG")" 0
 check "present shipping image not removed" "$(grep -c "docker image rm $(quote_arg "$SHIP")" "$RX_LOG")" 0
 

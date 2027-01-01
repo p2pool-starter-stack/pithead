@@ -410,13 +410,13 @@ test("AdoptRigForm: a prefilled rig_id rides the previewed config", async () => 
   });
 });
 
-test("AdoptRigForm: a malformed rig_id is refused before any request", async () => {
+test("AdoptRigForm: a malformed rig_id is dropped, not carried into the previewed config", async () => {
   const inst = adoptForm({ rigId: "not-hex" });
+  inst.state.apiPort = "18081";
   inst.state.token = TOKEN;
-  await withFetchSequence([], async (calls) => {
-    await inst.adopt();
-    assert.equal(calls.length, 0);
+  await withFetchSequence([{ body: { workers: { list: [] } } }, { body: ADOPT_PREVIEW }], async (calls) => { await inst.adopt();
+    assert.deepEqual(calls[1].body.config.workers.list, [
+      { name: "rig1", host: "10.0.0.9", port: 18081, control_port: 8082, token: TOKEN },
+    ]);
   });
-  assert.equal(inst.state.result.status, "error");
-  assert.match(inst.state.result.error, /rig_id/);
 });

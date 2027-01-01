@@ -9,6 +9,8 @@ source "$ROOT/lib/pithead/02e-tor-recovery.sh"
 source "$ROOT/lib/pithead/22a-config-document.sh"
 # shellcheck source=lib/pithead/49-control-request-loop.sh
 source "$ROOT/lib/pithead/49-control-request-loop.sh"
+# shellcheck source=lib/pithead/48b-control-power-verbs.sh
+source "$ROOT/lib/pithead/48b-control-power-verbs.sh"
 # shellcheck source=lib/pithead/48b-control-tor-recover.sh
 source "$ROOT/lib/pithead/48b-control-tor-recover.sh"
 bundle_redact_log() { cat; }
