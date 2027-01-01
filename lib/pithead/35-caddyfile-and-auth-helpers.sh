@@ -269,10 +269,8 @@ $(_bind_line)
     PITHEAD_CADDY_STAGE="$target"
     [ -n "$global_block" ] && printf '%s' "$global_block" >>"$target"
     [ -n "$redirect_block" ] && printf '%s' "$redirect_block" >>"$target"
-    # Caddy gets the setup page's certificate, so the browser's trust decision survives the handoff.
     local tls_line="    tls internal" tlsd
     if is_appliance; then
-        # Every render calls the mint; it replaces the certificate only when its name list changed (#1132).
         tlsd=$(appliance_tls_dir)
         [ "$mint_appliance_cert" != true ] || appliance_mint_cert >/dev/null 2>&1 || true
         if [ -s "$tlsd/wizard.crt" ] && [ -s "$tlsd/wizard.key" ]; then
