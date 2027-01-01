@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
+echo "== control channel: worker upgrade ceiling and updater-absent (#5134) =="
 WU2="$SANDBOX/ctrl5134"
 mkdir -p "$WU2/staged" "$WU2/results" "$WU2/audit" "$WU2/bin"
 cat >"$WU2/config.json" <<'JSON'
