@@ -213,9 +213,9 @@ def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
         verdict = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
         w["mining"], yielded = mv.row_verdict(verdict, w, proxy_fresh)
         foreign_feed = yielded and extra_stats.get("endpoint") in shared
-        rf = parse_rigforge(extra_stats) if extra_stats and not foreign_feed else None
+        rf = parse_rigforge(extra_stats) if extra_stats else None
         if rf is not None or foreign_feed:
-            w["rigforge"] = rf
+            w["rigforge"], w["shared_report"] = (None, rf) if foreign_feed else (rf, None)
         if extra_stats and extra_stats.get("local_miner"):
             w["local_miner"], w["ip"] = True, "this machine"
             if api_ok is False:

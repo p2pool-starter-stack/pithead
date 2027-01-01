@@ -66,10 +66,11 @@ The server is a data API; the browser renders the UI. There is no server-side te
   it. Such a row counts its proxy rates everywhere, the live header included. When the proxy lists
   another row with the same API address, online or not and whether or not that row was probed (an
   offline row is probed only while its last probe answered), it also takes no telemetry, uptime or
-  RigForge data from its probe and drops the RigForge report it held from earlier passes. A row
-  that is alone on its API shows its own data. A row with no connection, a pass whose proxy poll
-  failed (rows then come from the last answer, kept for up to 300 seconds) and an `unknown`
-  verdict keep the probe's verdict.
+  RigForge data from its probe and drops the RigForge report it held from earlier passes. Only the
+  fleet power total still reads the watts that probe returned (#5092, below). A row that is alone on
+  its API shows its own data. A row with no connection, a pass whose proxy poll failed (rows then
+  come from the last answer, kept for up to 300 seconds) and an `unknown` verdict keep the probe's
+  verdict.
   The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
   and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
   (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side
@@ -102,8 +103,9 @@ The server is a data API; the browser renders the UI. There is no server-side te
   grouped. It skips the other rows' measured watts and `workers.list[]` estimate and does not mark the fleet total
   incomplete for them. Every repeated row's 1-minute rate counts towards H/s per watt: the proxy
   moves the 1-minute rate from the old name to the new one over a minute after
-  a rename, so the rows together hold the rig's rate. Every row keeps its RigForge data in the Workers table. One API
-  reached through two different host strings is counted as two.
+  a rename, so the rows together hold the rig's rate. Every row keeps its RigForge data in the
+  Workers table, except a row that yielded to the proxy on a shared API (above). One API reached
+  through two different host strings is counted as two.
   "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
   shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
   times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between

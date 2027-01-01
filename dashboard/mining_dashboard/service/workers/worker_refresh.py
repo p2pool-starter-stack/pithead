@@ -192,11 +192,14 @@ def maybe_refresh_after_apply(app, state_mgr, worker, changes, res):
 
 
 def preserve_newer_reports(current_workers, next_workers):
-    current = {(w.get("name"), w.get("ip")): w.get("rigforge") for w in current_workers}
+    current = {(w.get("name"), w.get("ip")): w for w in current_workers}
     for worker in next_workers:
         if worker.get("rigforge", {}) is None:
             continue
-        old = current.get((worker.get("name"), worker.get("ip")))
+        last = current.get((worker.get("name"), worker.get("ip")), {})
+        if "rigforge" not in worker and last.get("shared_report"):
+            worker["shared_report"] = last["shared_report"]
+        old = last.get("rigforge")
         if not isinstance(old, dict) or feed_age(old.get("generated_at")) is None:
             continue
         new = worker.get("rigforge") or {}
