@@ -159,7 +159,7 @@ assert_eq "a rejection naming a registry word is not retried" "$GATE_RC/$(calls 
 assert_contains "it is reported as a rejection" "$GATE_OUT" "Caddy rejected the file (exit 1)"
 assert_contains "with Caddy's own text" "$GATE_OUT" "unrecognized directive: toomanyrequests"
 
-for case in "1::Error response from daemon: unexpected" "137::" "127::" "0::"; do
+for case in "1::Error response from daemon: unexpected" "137::" "2::$UNKNOWN_DIRECTIVE" "127::" "0::"; do
     reset
     script run.1 "${case%%::*}" "" "${case#*::}"
     capture caddy_adapt_gate_adapt "$GATE_TMP/target"
@@ -319,22 +319,23 @@ for entry in "$ROOT"/*; do
     [ "${entry##*/}" = tests ] || ln -s "$entry" "$GATE_TMP/tree/"
 done
 cp -R "$ROOT/tests/stack" "$GATE_TMP/tree/tests/stack"
-for suite in dashboard/test-dashboard dashboard/test-dashboard-onion dashboard/test-dashboard-login \
-    appliance/test-appliance-caddyfile-optional-env appliance/test-appliance-identity; do
+SUITES=(dashboard/test-dashboard dashboard/test-dashboard-onion dashboard/test-dashboard-login
+    appliance/test-appliance-caddyfile-optional-env appliance/test-appliance-identity)
+for suite in "${SUITES[@]}"; do
     cat >"$GATE_TMP/tree/tests/stack/$suite.sh" <<'SUITE'
 (
     cd "$SANDBOX" && source "$STACK"
     set +e
     HOST_IP=box.lan DASHBOARD_SECURE=true generate_caddyfile
 ) >/dev/null 2>&1
-assert_eq "planted row" "${PLANTED_ROW:-good}" good
+case "$1" in *"/${RED_SUITE:-none}.sh") bad "planted row" "planted" ;; *) ok "planted row" ;; esac
 SUITE
 done
 whole_gate() {
     reset
     script run.1 1 "" "$COLLISION"
     [ "$#" -eq 0 ] || "$@"
-    capture env PATH="$GATE_TMP/bin:$PATH" PLANTED_ROW="${PLANTED_ROW:-good}" \
+    capture env PATH="$GATE_TMP/bin:$PATH" RED_SUITE="${RED_SUITE:-}" \
         bash "$GATE_TMP/tree/tests/stack/standalone/test_caddyfile.sh"
 }
 whole_gate
@@ -355,9 +356,13 @@ whole_gate script run.3 125 "" "$REFUSAL"
 assert_eq "a recovered docker failure passes" "$GATE_RC" "0"
 assert_contains "its cause is printed at the end" "${GATE_OUT#*Caddy adapted all 5}" "toomanyrequests"
 
-PLANTED_ROW=bad whole_gate
-assert_eq "a red suite row fails the gate" "$GATE_RC" "1"
-assert_contains "although every render was adapted" "$GATE_OUT" "Caddy adapted all 5"
+for suite in "${SUITES[@]}"; do
+    RED_SUITE="$suite" whole_gate
+    assert_contains "one red suite fails the gate although every render was adapted" \
+        "$GATE_RC $GATE_OUT" "FAIL: 1 existing Caddyfile render suite(s) failed
+  ✓ Caddy adapted all 5"
+    assert_eq "with a failing status" "$GATE_RC" "1"
+done
 
 whole_gate script pull.default 1 "" "$REFUSAL"
 assert_eq "a refused pull fails the gate before any run" "$GATE_RC/$(calls run)" "1/0"
@@ -370,6 +375,7 @@ killed_collision() {
 whole_gate killed_collision
 assert_eq "a killed collision check fails the gate" "$GATE_RC/$(calls run)" "1/2"
 assert_not_contains "and does not claim a rejection" "$GATE_OUT" "✓ parser rejects"
+assert_contains "the final failure is printed" "$GATE_OUT" "did not get the expected Caddy rejection (inconclusive, exit 137)"
 assert_contains "the earlier docker failure is printed too" "$GATE_OUT" "toomanyrequests"
 
 if [ "$FAIL" -ne 0 ]; then
