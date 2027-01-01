@@ -40,6 +40,7 @@ def test_payouts_basis_scales_for_the_share_already_donated():
     [
         {"enabled": False},
         _confirmed(payouts=OLD_AND_RECENT[1:]),
+        _confirmed(payouts=OLD_AND_RECENT[:1]),
         _confirmed(status={"reachable": False}),
         _confirmed(status={**REACHABLE, "address_match": False}),
         _confirmed(status={**REACHABLE, "tracking": {"complete": False}}),

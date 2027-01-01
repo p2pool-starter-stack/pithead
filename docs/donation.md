@@ -110,7 +110,8 @@ XMR price and its observation time; no current price is assumed here.
 
 The settings cost estimate is shown before enabling. It identifies its basis: recorded
 payouts when enough tracking history exists, otherwise the network model, or unavailable
-when inputs are missing or stale. A recorded-payout basis needs at least 30 days of tracking
+when inputs are missing or stale. A recorded-payout basis needs at least 30 days of tracking,
+a payout in the last 30 days,
 and an adjustment for hashrate already donated: `(percentage / 100) × P / (1 − d)`, where
 `P` is the XMR recorded in the last 30 days and `d` is the share of those 30 days spent on the
 project slice. The model basis uses the 1-hour P2Pool hashrate average for `H`. The model formula

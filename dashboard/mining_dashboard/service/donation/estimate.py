@@ -27,7 +27,7 @@ def build_estimate(percent, data, p2pool_hr, earnings, rows, cycle_seconds, now)
         return unknown
     confirmed = earnings.get("confirmed") or {}
     donated = _donated_fraction(rows, cycle_seconds)
-    if _payouts_cover_the_month(confirmed) and donated < 1:
+    if _payouts_cover_the_month(confirmed) and confirmed.get("n_30d") and donated < 1:
         return {
             "basis": "payouts",
             "xmr_month": percent / 100 * confirmed["xmr_30d"] / (1 - donated),
