@@ -129,9 +129,7 @@ expect_present "monerod healthcheck via script" "monerod-healthcheck.sh"
 expect_present "p2pool healthcheck via script" "p2pool-healthcheck.sh"
 expect_absent "no get_info (creds) in compose healthcheck" "get_info"
 
-# Log rotation (#123): every service must carry the json-file size cap, including caddy and the two
-# socket proxies that previously fell back to Docker's uncapped default. All 9 services (monerod is
-# present under the local_node profile in this env) render one `max-size` line each.
+# Without the size cap a service falls back to Docker's uncapped logs (#123).
 expect_min "log rotation on every service" "max-size:" 9
 expect_min "tecnativa socket-proxy pinned by digest (both proxies)" "tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2" 2
 expect_present "caddy pinned by digest" "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"

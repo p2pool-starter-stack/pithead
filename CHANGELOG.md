@@ -57,7 +57,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
-- The two Docker socket proxies move to the image that upstream rebuilds every week (tag `3.4`, pinned by digest), with HAProxy 3.4.10. The image in 2.0.5 had 39 known vulnerabilities in its packages, 12 of them rated high; a scan of the new one finds none. What the dashboard may ask Docker for stays the same (#5084, #4676).
+- The two Docker socket proxies move to the image that upstream rebuilds every week (tag `3.4`, pinned by digest), with HAProxy 3.4.10. The image in 2.0.5 had 39 known vulnerabilities in its packages, 12 of them rated high; those 12 are fixed. What the dashboard may ask for stays the same; the proxies now also accept the same calls in Podman's own spelling (`/libpod/…`) (#5084, #4676).
 - The apply preview and the console change list no longer print the old or new value of the proxy control
   token, the Tari explorer URL, or a key that has no description of its own and is named for a token,
   password, secret, auth, key, credential or cookie; they report that it changed. The worker API auth mode

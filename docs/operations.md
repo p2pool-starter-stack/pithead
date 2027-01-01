@@ -192,8 +192,9 @@ return at once without waiting. While the CLI holds the lock, a dashboard cycle 
 30 seconds per pending request, but it does not stall for the whole `apply`, upgrade or backup.
 
 The control proxy is a separate `docker-control` socket proxy. Its only write calls are
-`POST /containers/<id>/start` and `POST /containers/<id>/stop`; it also answers the proxy's
-read-only defaults such as `/_ping`, which its healthcheck uses. The read-only `docker-proxy` the
+`POST /containers/<id>/start` and `POST /containers/<id>/stop`, also in Podman's spelling
+(`/libpod/containers/…`); it also answers the proxy's read-only defaults such as `/_ping`, which its
+healthcheck uses. The read-only `docker-proxy` the
 dashboard uses for stats and logs accepts no POST at all. The dashboard stops containers rather
 than pausing them: a stopped container closes its published port, so miners disconnect cleanly and
 fail over to their backup pools, while a paused one leaves the port open and they stall.
