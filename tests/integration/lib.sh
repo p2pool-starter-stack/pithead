@@ -409,7 +409,11 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
         it_err "rig_lock_remote: cannot create fifos under ${TMPDIR:-/tmp}"
         exit 1
     }
-    ssh "$@" "$dest" "PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") bash -s" <"$d/in" >"$d/out" &
+    # A process-group TERM must not drop the lock while the restore still needs it (#3067).
+    (
+        trap '' TERM
+        exec ssh "$@" "$dest" "PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") bash -s"
+    ) <"$d/in" >"$d/out" &
     E2E_LOCK_SSH_PID=$!
     exec 8>"$d/in"
     {
@@ -444,6 +448,7 @@ rig_lock_remote_release() {
 
 e2e_exit() {
     local rc=$? restore_rc=0
+    trap '' TERM
     # A restore refusal calls exit. Isolate it so every outcome still reaps our child.
     (restore_all "$rc") || restore_rc=$?
     rig_lock_remote_release || restore_rc=1

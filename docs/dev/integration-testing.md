@@ -535,7 +535,12 @@ via an `EXIT` trap):
    records readiness; cleanup keeps the identity/content receipt so an interrupted cleanup can be
    replayed. Only completed cleanup marks restoration verified. Failed or interrupted preservation
    leaves the reservation held; generic stack health
-   cannot replace that proof. `--keep` does not capture or restore this fixture.
+   cannot replace that proof. The wrapper ignores TERM throughout EXIT restoration, including in
+   its restoration children and the connection holding a borrowed rig's lock, so a cancellation
+   during cleanup or a repeated TERM does not interrupt the wallet proof. This does not extend a
+   job runner's cancellation grace: at its expiry the remaining processes can be killed, and an
+   incomplete receipt and private snapshot still require recovery.
+   `--keep` does not capture or restore this fixture.
    Superseded snapshots use the separate [wrapper supersession interface](wallet-supersession.md).
    That operation proves archived/live wallet identity, retains the original restoration receipt
    and archives, and refuses restoration replay. It does not establish original restoration.
