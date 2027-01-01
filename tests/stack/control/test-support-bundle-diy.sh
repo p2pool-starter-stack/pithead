@@ -201,6 +201,19 @@ chmod +x "$SW/eng/bin/podman"
 assert_contains "the failed container listing is a containers step failure" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "containers	failed	podman ps exit 125: cannot connect to the podman socket"
 assert_not_contains "…with the engine's address redacted" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "192.168.77.5"
 
+mkdir -p "$SW/hf/bin" "$SW/hf/tmp"
+printf '#!/bin/sh\necho "unable to interpret time value" >&2\nexit 125\n' >"$SW/hf/bin/podman"
+chmod +x "$SW/hf/bin/podman"
+(
+    # shellcheck source=/dev/null
+    source "$ROOT/pithead" >/dev/null 2>&1
+    container_engine() { echo podman; }
+    bundle_support_cap_py >"$SW/hf/tmp/cap.py"
+    PATH="$SW/hf/bin:$PATH" bundle_support_podman_health_events "$SW/hf/tmp" 1024 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z" "2026-11-27T00:00:00Z"
+)
+assert_contains "the failed events read is listed with its reason" "$(cat "$SW/hf/tmp/steps.tsv" 2>/dev/null)" "podman-events/health.log	failed	exit 125: unable to interpret time value"
+assert_eq "the failed events file shows as empty, not ok" "$(jq -r .state "$SW/hf/tmp/meta/podman-events__health.log.json" 2>/dev/null)" "empty"
+
 echo "== support bundle: a journal over the cap keeps every boot and names what it dropped (#4595) =="
 (
     # shellcheck source=/dev/null
@@ -320,8 +333,25 @@ cat >"$SW/bin/podman" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
 events*)
-    printf '2026-11-26T12:00:00Z container health_status abc (name=tor, health_status=healthy, health_failing_streak=0)\n'
-    printf '2026-11-26T12:01:00Z container health_status def (name=monerod, health_status=unhealthy, health_failing_streak=3)\n'
+    ev_since="" ev_until="" ev_filter="" ev_stream=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --since) ev_since="$2"; shift 2 ;;
+        --since=*) ev_since="${1#--since=}"; shift ;;
+        --until) ev_until="$2"; shift 2 ;;
+        --until=*) ev_until="${1#--until=}"; shift ;;
+        --filter) ev_filter="$2"; shift 2 ;;
+        --filter=*) ev_filter="${1#--filter=}"; shift ;;
+        --stream) ev_stream="$2"; shift 2 ;;
+        --stream=*) ev_stream="${1#--stream=}"; shift ;;
+        *) shift ;;
+        esac
+    done
+    printf '%s\n' "events --since $ev_since --until $ev_until --filter $ev_filter --stream $ev_stream" >>"$SW/podman-events.log"
+    ev_rfc() { case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;; *) echo "unable to interpret time value '$1'" >&2; exit 125 ;; esac; }
+    ev_rfc "$ev_since"; ev_rfc "$ev_until"
+    [ "$ev_filter" = "event=health_status" ] && [ "$ev_stream" = "false" ] || { echo "bad events options" >&2; exit 125; }
+    printf '2026-11-26 12:00:00.1 +0000 UTC container health_status abc (name=tor, health_status=healthy, health_failing_streak=0)\n2026-11-26 12:01:00.1 +0000 UTC container health_status def (name=monerod, health_status=unhealthy, health_failing_streak=3)\n'
     ;;
 "ps -a --format {{.Names}}") printf 'tor\nwallet-rpc\ntari-wallet\n' ;;
 logs*)
@@ -364,5 +394,8 @@ assert_contains "a failing health event is collected from podman events" "$(cat 
 assert_not_contains "healthy health events are dropped" "$(cat "$SW/x/bundle/podman-events/health.log")" "health_status=healthy"
 assert_eq "the manifest lists the podman health events file" \
     "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .state' "$SW/x/bundle/manifest.json")" "ok"
+assert_eq "podman events was asked for the window in RFC 3339" "$(grep -cE -- '--since [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z --until [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z' "$SW/podman-events.log")" "1"
+assert_contains "podman events was filtered to health_status only" "$(cat "$SW/podman-events.log")" "--filter event=health_status"
+assert_eq "the kept range carries the rewritten RFC 3339 stamp" "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .kept_range.since' "$SW/x/bundle/manifest.json")" "2026-11-26T12:01:00"
 assert_eq "a unit that is not installed is reported as missing" \
     "$(jq -r '.files[] | select(.path == "logs/docker-control.service.log") | .state' "$SW/x/bundle/manifest.json")" "missing"
