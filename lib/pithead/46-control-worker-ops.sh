@@ -1,21 +1,10 @@
-# Resolve a worker name to its dial target (host + control_port + token) from the HOST's OWN
-# config.json — never the caller's intent (#122 SSRF). Shared by control_worker_apply and
-# control_worker_upgrade, which had drifted this whole resolution+validation block out of sync
-# line-for-line: the worker-name charset pin, the three WORKER_LIST_JQ lookups, and the
-# host/port/token guards. On success sets RESOLVED_HOST/RESOLVED_CPORT/RESOLVED_TOKEN and returns
-# 0. On failure sets RESOLVE_WORKER_ERR to the operator-facing rejection message (leaving the
-# RESOLVED_* vars empty) and returns 1 — the caller writes its own rejected result/audit line with
-# that message, since worker-apply and worker-upgrade audit under different action names.
-resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.g. "edit"/"upgrade">
+resolve_worker_target() {
     local worker="$1" verb="$2"
     RESOLVED_HOST="" RESOLVED_CPORT="" RESOLVED_TOKEN="" RESOLVE_WORKER_ERR="" RESOLVE_WORKER_DIALABLE_HOST=""
     if ! printf '%s' "$worker" | LC_ALL=C grep -qE '^[!-~]{1,128}$'; then
         RESOLVE_WORKER_ERR="malformed or missing 'worker' name in the request."
         return 1
     fi
-    # Resolve the rig's ADDRESS + BEARER from the HOST's config.json — never the intent. A rig with no
-    # host or no token cannot be a target (fail closed): the rig's control path is bearer-mandatory and
-    # we only ever dial an operator-set host.
     local host cport token
     host=$(jq -r --arg n "$worker" "$WORKER_LIST_JQ"'worker_list[] | select(.name == $n) | .host // ""' "$CONFIG_FILE" 2>/dev/null | head -1)
     cport=$(jq -r --arg n "$worker" "$WORKER_LIST_JQ"'worker_list[] | select(.name == $n) | .control_port // 8082' "$CONFIG_FILE" 2>/dev/null | head -1)
