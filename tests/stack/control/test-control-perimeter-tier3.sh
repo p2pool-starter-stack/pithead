@@ -5,8 +5,6 @@
 # envelope. The envelope is typo protection, not a second identity. This fragment follows
 # test-control-add-only-ssrf.sh because it reuses gate_try() and $UUID5 from that domain.
 
-# gate_try() writes the request spool itself, from the $REQS it reads in the file that defines it;
-# only the results path is read here.
 RESULTS="$C/data/control/results"
 
 assert_applied() {
@@ -16,9 +14,7 @@ assert_applied() {
     assert_eq "$1" "$status" applied
 }
 
-# The envelope a compromised container writes for itself: no operator typed any of it.
 SELF_ENVELOPE='{"payout_suffixes":{}}'
-# A second checksum-valid mainnet primary (the Monero project's legacy donation address).
 # shellcheck source=tests/integration/fixtures/payout-pairs.sh
 source "$ROOT/tests/integration/fixtures/payout-pairs.sh"
 ATTACKER_WALLET="$PAYOUT_MONERO1"
@@ -73,10 +69,6 @@ gate_try "$C/cand.json" APPLY "$(jq -n --arg s "${ATTACKER_WALLET: -8}" '{payout
 assert_applied "confirmed payout swap applies without a data move"
 assert_eq "config.json carries the confirmed payout address" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$ATTACKER_WALLET"
 
-# Deanonymisation and egress: both applied before the 2026-09-13 perimeter audit, and both are asserted refused token-less
-# in the battery next door — which is exactly how that battery stayed green against this.
-# A confirmed direct P2Pool route needs live firewall readback. The control sandbox has no kernel,
-# so use the shared transaction/readback fixture before testing its committed route.
 # shellcheck source=tests/stack/fixtures/tor-egress/validation-sandbox.sh
 source "$ROOT/tests/stack/fixtures/tor-egress/validation-sandbox.sh" "$C"
 jq '.p2pool.clearnet=true' "$C/config.json" >"$C/cand.json"
@@ -91,7 +83,6 @@ assert_eq "tor-egress-firewall disable is refused without confirmation" "$(jq -r
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_applied "confirmed tor-egress-firewall disable applies"
 
-# A view key reveals every incoming payout amount and time, so it confirms rather than direct-commits.
 MONERO_VIEW_KEY="$PAYOUT_VIEW1"
 jq --arg k "$MONERO_VIEW_KEY" '.monero.view_key=$k' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json"
@@ -99,7 +90,7 @@ assert_eq "monero view-key set is refused without confirmation" "$(jq -r '.statu
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_applied "confirmed monero view-key set applies"
 
-confirm_scalar() { # <label> <jq-filter> <read-filter> <expected>
+confirm_scalar() {
     local label="$1" filter="$2" read_filter="$3" expected="$4"
     jq "$filter" "$C/config.json" >"$C/cand.json"
     gate_try "$C/cand.json"
@@ -135,18 +126,12 @@ gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_applied "Tari payout-confirmation keys apply with confirmation"
 assert_eq "Tari private view key lands in config.json" "$(jq -r '.tari.view_key' "$C/config.json")" "$TARI_VIEW_KEY"
 
-# POSITIVE CONTROL. The tier was narrowed, not emptied: without this row every assertion above
-# would also pass if the envelope path had been broken outright rather than scoped, and a gate
-# that refuses everything is not the property the 2026-09-13 perimeter audit claims.
 jq '.telegram={enabled:true,bot_token:"123456:legit-ABC_def",chat_id:"1111"}' "$C/config.json" >"$C/cand.json" && mv "$C/cand.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 jq '.telegram.enabled=false' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_applied "an APPROVAL-tier key still commits with the envelope"
 assert_eq "the approval-tier change landed" "$(jq -r '.telegram.enabled' "$C/config.json")" "false"
-# A hostname changes the appliance's certificate and mDNS identity. It is approval-tier rather
-# than host-only: a bare hostname is validated before render and this route is the appliance's
-# only day-two path. The envelope control below reddens if HOST_IP falls back to default-deny.
 jq '.dashboard.host="next-box"' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_applied "an approval-gated dashboard hostname commits with the envelope"
@@ -155,15 +140,11 @@ jq '.dashboard.host="bare-box"' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY ""
 assert_eq "an approval-gated dashboard hostname is refused without the envelope" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"
 assert_eq "the refused bare hostname did not land" "$(jq -r '.dashboard.host' "$C/config.json")" "next-box"
-# ...and since #2367 the alarm toggles on that same channel confirm rather than refuse: with typed
-# APPLY and the envelope the operator can switch one off (the preview names the cost first).
 jq '.telegram.events={wallet_changed:false}' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_applied "the wallet-changed alarm switches off with typed APPLY and the envelope"
 assert_eq "the alarm-off landed in config.json" "$(jq -r '.telegram.events.wallet_changed' "$C/config.json")" "false"
 
-# Switching the control channel off is how an attacker locks the operator out of the remedy. It
-# runs last because an applied disable correctly stops this test's own remaining spool requests.
 jq '.dashboard.control.enabled=false' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json"
 assert_eq "control-channel disable is refused without confirmation" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"

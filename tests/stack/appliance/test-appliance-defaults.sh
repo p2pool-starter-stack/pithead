@@ -243,7 +243,7 @@ out=$(
     source "$STACK"
     set +e
     timeout() { cat >/dev/null && builtin printf '{"status":"OK","nettype":"mainnet","height":10.0,"target_height":11}\n200'; }
-    printf() { sleep 0.2 && builtin printf "$@"; } # the stub must be running before the writer writes
+    printf() { sleep 0.2 && builtin printf "$@"; }
     monero_rpc_speaks "$PFSB/rpc.json" node.example 18081
     printf '%s' "$NODE_PROBE_REASON"
 )
