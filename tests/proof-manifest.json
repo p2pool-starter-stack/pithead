@@ -9076,6 +9076,7 @@
         "tests/stack/firewall/lan-guard-check.sh",
         "tests/stack/firewall/lan-guard-entrypoints.sh",
         "tests/stack/firewall/lan-guard-first-network.sh",
+        "tests/stack/firewall/lan-guard-status.sh",
         "tests/stack/firewall/lan-guard-teardown.sh",
         "tests/stack/firewall/lan-guard-transition.sh",
         "tests/stack/firewall/lan-guard.sh",
