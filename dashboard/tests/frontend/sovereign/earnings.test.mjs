@@ -28,7 +28,7 @@ test("payouts preserve atomic units, descending dates, chain visibility and malf
 });
 
 test("unknown, missing, partial and unreachable tracking cannot read as zero earnings", () => {
-  for (const summary of [undefined, { enabled: false }, { enabled: true }, { enabled: true, reachable: false }, { enabled: true, reachable: true, partial: { "30d": true } }]) {
+  for (const summary of [undefined, { enabled: false }, { enabled: true }, { enabled: true, reachable: false }, { enabled: true, reachable: false, partial: { "30d": false } }, { enabled: true, reachable: true, address_match: false, partial: { "30d": false } }, { enabled: true, reachable: true, partial: { "30d": true } }]) {
     assert.match(trackingNotice(summary), /incomplete/);
     const state = fixture();
     state.earnings.confirmed = summary;

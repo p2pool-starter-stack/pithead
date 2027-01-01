@@ -41,7 +41,8 @@ export function trackingNotice(summary) {
   const detail = code === "wallet_unavailable" && summary.tracking?.reason;
   const reason = detail || TRACKING_REASONS[code];
   if (reason) return `Tracking may be incomplete: ${reason}.`;
-  if (summary.enabled !== true) return "Tracking may be incomplete: its status was not reported.";
+  if (summary.enabled !== true || summary.reachable !== true || summary.address_match === false)
+    return "Tracking may be incomplete: its status was not reported.";
   if (summary.partial?.["30d"] !== false) return "Tracking may be incomplete for the last 30 days.";
   return null;
 }
