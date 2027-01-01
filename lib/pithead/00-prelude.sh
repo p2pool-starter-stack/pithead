@@ -175,32 +175,13 @@ _PITHEAD_LOCK_WARNED=0
 # Long enough that a routine `compose down` (seconds) never turns a backup into a refusal, short
 # enough that a wedged holder is reported instead of waited on forever.
 PITHEAD_LOCK_TIMEOUT="${PITHEAD_LOCK_TIMEOUT:-300}"
-# A timeout exits with THIS, not error()'s 1, because one caller has to tell the two apart:
-# os/overlay/pithead-boot reboots on its first failed boot so the bootloader falls back to the
-# other A/B slot, and declares "the fault is not the slot" on its second. A boot that merely
-# collided with the firstboot wizard's `setup` would spend that fallback on a slot that is fine
-# and then misdiagnose itself. 75 is sysexits.h's EX_TEMPFAIL — retry, nothing is wrong here.
 PITHEAD_EX_LOCK_TIMEOUT=75
+PITHEAD_EX_REGISTRY_UNREACHABLE=76
 
-# WHERE the lock lives, and it is deliberately not the install directory.
-#
-# `$PWD/.pithead.lock` keys the lock on the directory pithead was run from — but the documented
-# bundle layout (docs/operations.md, "A recommended layout") gives ONE stack SEVERAL of those:
-# `current -> pithead-v1.5.0` sits beside `pithead-v1.4.0`, and the dashboard's one-click upgrade
-# creates a third sibling and runs `./pithead upgrade` INSIDE it (control_upgrade). Every one of
-# them drives the same Compose project (`pithead`, pinned in docker-compose.yml) against the same
-# data dirs, so a directory-keyed lock leaves that upgrade and a concurrent `backup` mutually
-# invisible — a lock that cannot be contended is #1059 again, wearing a green tick.
-#
-# So key it on the DEPLOY ROOT: the one thing every version dir of a stack shares. A plain
-# `pithead/` checkout has no siblings, keeps the directory-local path, and is unaffected.
-# PITHEAD_LOCK_FILE still overrides both, which is what the suite drives.
-is_versioned_install_dir() { # <dir> — the `pithead-vX.Y.Z` shape control_upgrade's #629 deploy creates
+is_versioned_install_dir() {
     [[ "$(basename "$1")" =~ ^pithead-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
-# Prints the live install when <dir> is a superseded version dir: `current` beside it resolves to
-# another directory. rc 1 for the live dir itself, any other layout, or a dangling `current`.
-superseded_by_live_install() { # <dir, physical path>
+superseded_by_live_install() {
     local live
     is_versioned_install_dir "$1" && [ -L "$(dirname "$1")/current" ] || return 1
     live=$(cd "$(dirname "$1")/current" 2>/dev/null && pwd -P) || return 1
