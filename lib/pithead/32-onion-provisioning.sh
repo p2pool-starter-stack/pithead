@@ -88,7 +88,8 @@ provision_onion_client_auth() {
     if [ "${DASHBOARD_ONION_CLIENT_AUTH:-false}" != "true" ]; then
         if $run test -d "$hs_dir/authorized_clients"; then
             log "Disabling Tor onion client-auth for the dashboard — the onion becomes password-only."
-            $run rm -rf "$hs_dir/authorized_clients"
+            $run sh -c 'cd -P -- "$1" && base=$(pwd -P) && cd -P -- dashboard && [ "$(pwd -P)" = "$base/dashboard" ] && rm -rf authorized_clients' sh "$TOR_DATA_DIR" ||
+                error "Could not clear Tor onion client-auth: $hs_dir must be a real folder inside the Tor data folder."
         fi
         return 0
     fi
@@ -100,18 +101,24 @@ provision_onion_client_auth() {
         DASHBOARD_ONION_CLIENT_PRIVKEY="${kp##* }"
         log "Generated a Tor onion client-auth key for the dashboard."
     fi
-    $run mkdir -p "$hs_dir/authorized_clients"
-    printf 'descriptor:x25519:%s\n' "$DASHBOARD_ONION_CLIENT_PUBKEY" | $run tee "$hs_dir/authorized_clients/dashboard.auth" >/dev/null
+    local write_key='umask 077
+        cd -P -- "$1" && base=$(pwd -P) && want=$base || exit 1
+        for d in dashboard authorized_clients; do
+            want=$want/$d
+            mkdir -p "$d" && cd -P -- "$d" && [ "$(pwd -P)" = "$want" ] && chmod 700 . || exit 1
+        done
+        new=$(mktemp -u dashboard.auth.XXXXXXXXXX) || exit 1
+        (set -C && printf "descriptor:x25519:%s\n" "$2" >"$new") && mv -fT -- "$new" dashboard.auth'
+    $run sh -c "$write_key" sh "$TOR_DATA_DIR" "$DASHBOARD_ONION_CLIENT_PUBKEY" ||
+        error "Could not write the Tor onion client-auth key: $hs_dir must be a real folder inside the Tor data folder."
     # Tor refuses a HiddenServiceDir that is group/other-accessible; keep it 0700/0600 and owned by
     # whatever uid already owns the tor data dir, so tor can read authorized_clients.
-    $run chmod 700 "$hs_dir" "$hs_dir/authorized_clients"
-    $run chmod 600 "$hs_dir/authorized_clients/dashboard.auth"
     local owner
     # GNU stat first, BSD fallback (macOS dev checkouts). With neither, skip the chown — and do it
     # with `if`, not `[ ] &&`, so an empty owner doesn't become the function's (nonzero) return
     # value and abort the whole apply under set -e after .env is already committed.
     owner=$($run stat -c '%u:%g' "$TOR_DATA_DIR" 2>/dev/null || $run stat -f '%u:%g' "$TOR_DATA_DIR" 2>/dev/null) || owner=""
-    if [ -n "$owner" ]; then $run chown -R "$owner" "$hs_dir"; fi
+    if [ -n "$owner" ]; then $run chown -hR "$owner" "$hs_dir"; fi
 }
 
 # Read the dashboard onion hostname from the running tor container into DASHBOARD_ONION (#343).
@@ -132,6 +139,11 @@ provision_dashboard_onion() {
         elapsed=$((elapsed + 2))
     done
     DASHBOARD_ONION=$(docker exec tor cat /var/lib/tor/dashboard/hostname)
+}
+
+refresh_dashboard_onion_runtime() {
+    compose_up_checked -d --no-deps dashboard ||
+        error "Could not refresh the dashboard onion address; run '$0 up' to retry."
 }
 
 # The dashboard onion's client-auth credential, or the reason there is not one (#1882). Echoes
@@ -220,9 +232,12 @@ rotate_dashboard_onion() {
     [ -n "$TOR_DATA_DIR" ] && [ "${hs_dir##*/}" == "dashboard" ] ||
         error "Refusing to wipe an unexpected path (\"$hs_dir\")."
     log "Stopping tor and wiping the dashboard hidden service..."
-    docker compose stop tor >/dev/null 2>&1 || true
+    local TOR_ROTATION_OPERATION tor_stop_rc=0
+    TOR_ROTATION_OPERATION="rotate-$(date -u +%s)-$$" || true
+    tor_lifecycle_receipt "$TOR_ROTATION_OPERATION" stop requested || true
+    docker compose stop tor >/dev/null 2>&1 || tor_stop_rc=$?
+    tor_lifecycle_receipt "$TOR_ROTATION_OPERATION" stop "$tor_stop_rc" || true
     sudo rm -rf "$hs_dir" 2>/dev/null || rm -rf "$hs_dir" 2>/dev/null || true
-    # Force fresh keys + address on the next provision.
     DASHBOARD_ONION="placeholder"
     DASHBOARD_ONION_CLIENT_PUBKEY="placeholder"
     DASHBOARD_ONION_CLIENT_PRIVKEY="placeholder"
@@ -236,6 +251,8 @@ rotate_dashboard_onion() {
     render_env         # persist the new address + keys
     generate_caddyfile # #546: without this the Caddyfile still points at the retired address's vhost
     docker compose restart caddy >/dev/null 2>&1 || true
+    TOR_ROTATION_OPERATION=
+    refresh_dashboard_onion_runtime
     log "Dashboard onion rotated."
     if [ "$DASHBOARD_ONION_CLIENT_AUTH" == "true" ]; then
         onion_client_key
@@ -346,7 +363,7 @@ rotate_secrets() {
     log "Secrets rotated. The old values are invalid; only the safety copies above still hold them."
     if [ "$rotate_stratum" -eq 1 ]; then
         announce_stratum_auth
-        warn "The stratum access-password CHANGED — every rig is rejected until its stratum 'pass' is updated to the value above."
+        warn "The stratum access-password CHANGED — every rig is rejected until its stratum 'pass' is updated to the password in the dashboard's Connect a miner panel."
     fi
     mutation_lock_release
 }

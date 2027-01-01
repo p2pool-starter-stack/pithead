@@ -34,8 +34,10 @@ window.preview = initSovereign({ hasUnsavedChanges: () => dirty,
   await expect(page.getByLabel("Draft value")).toHaveValue("retained draft");
   const historyLength = await page.evaluate(() => history.length);
   for (let attempt = 0; attempt < 2; attempt++) {
-    page.once("dialog", (dialog) => dialog.dismiss());
-    await page.evaluate(() => history.back());
+    await Promise.all([
+      page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
+      page.evaluate(() => history.back()),
+    ]);
     await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("settings");
     expect(await page.evaluate(() => history.length)).toBe(historyLength);
   }
@@ -238,15 +240,17 @@ test("polling failure and expired session keep the snapshot and retry recovers",
   await expect(page.getByRole("heading", { name: "Machines", exact: true })).toBeVisible();
 });
 
-test("read-only maintenance keeps health information without enabling host actions", async ({
-  page,
-  ui,
-}) => {
-  ui.state.control_enabled = false;
+test("shell leaves maintenance actions with their owning page", async ({ page, ui }) => {
   await ui.openPreview("?page=overview&advanced=maintenance");
-  await expect(page.getByRole("heading", { name: "Server health", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run health check" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Prepare support bundle" })).toBeDisabled();
+  await expect(page.getByRole("dialog", { name: "Advanced", exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "This section is being built for the new interface. Continue using the current dashboard until cutover.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Run health check|Prepare support bundle/ }),
+  ).toHaveCount(0);
 });
 
 for (const [query, pageName, section] of [

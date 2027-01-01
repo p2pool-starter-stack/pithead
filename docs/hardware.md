@@ -54,7 +54,7 @@ plus headroom for the OS. Per-component breakdown, from each project's own guida
 | **[Tari base node](https://www.tari.com/integration-guide)** (`minotari_node`) | **4 GB** minimum, **8 GB+** recommended; grows over time | auto (`tari.mem_limit`) | **~150 GB estimate** SSD — and growing | Budget for it whenever it runs here. The stack caps its memory so growth can't take the host down. Not run at all with `tari.mode: remote` or `off`. |
 | **XMRig proxy · Tor · dashboard** | a few hundred MB combined | 512 MB each | a few GB (Docker images) | These coordinate and serve the UI. They don't mine, so no special CPU. |
 | **Caddy · Docker socket proxies** | small | 128 MB each | — | Serve the dashboard and mediate its Docker access. |
-| **Payout confirmation** (`wallet-rpc`, `tari-wallet`) | only when enabled | 2 GB · 512 MB | small (view-only wallet state) | Started only when `monero.view_key` / `tari.view_key` are set — and both are refused in that node's `remote` mode, since the scan needs a local node. |
+| **Payout confirmation** (`wallet-rpc`, `tari-wallet`) | only when enabled | 2 GB · 512 MB | small (view-only wallet state) | Started only when `monero.view_key` / `tari.view_key` are set — and `tari.view_key` is refused in `remote` mode, since the Tari scan needs a local node. A remote Monero node is supported with its own trust and routing rules. |
 
 Add the three heavy services' RAM (Monero 4 GB, P2Pool ~2.3 GB, Tari 4 GB) plus a couple of GB for
 the OS, page cache, and supporting containers, and you reach the 16 GB minimum above.
@@ -70,7 +70,7 @@ Both chains keep growing; ~100+ GB/year combined is a planning estimate, not a m
 That's why the table lists a 600 GB minimum and
 recommends more: for a set-and-forget host, put it on a 2–4 TB SSD. In September 2026, a Monero node
 synced from genesis with pruning enabled consumed 285.8 GB. Its first startup logged the branch that
-Monero 0.18.5.1 enters only when the database has no pruning seed; that branch runs the prune
+The Monero 0.18.5.1 then running enters only when the database has no pruning seed; that branch runs the prune
 operation, which writes the seed, before synchronization starts
 ([core](https://github.com/monero-project/monero/blob/v0.18.5.1/src/cryptonote_core/cryptonote_core.cpp#L723-L734),
 [LMDB](https://github.com/monero-project/monero/blob/v0.18.5.1/src/blockchain_db/lmdb/db_lmdb.cpp#L2049-L2101)).
@@ -168,7 +168,8 @@ A node running elsewhere is left out of this budget entirely — see
 > not: it warns below 16 GB whatever the modes, so a deliberately small remote-node host sees that
 > warning and can ignore it.
 >
-> `./pithead doctor` re-runs the same disk check on demand, and adds a live memory check rather than
+> `./pithead doctor` re-runs the disk check on demand, with the synced-node growth reserve described in
+> [Running a node elsewhere](#running-a-node-elsewhere) that setup does not use, and adds a live memory check rather than
 > repeating setup's: it warns when the HugePages reservation is missing or smaller than this
 > machine's budget (3072 pages, or the appliance's reduced pool on a low-RAM machine, never less
 > than the 1296 pages of P2Pool's RandomX dataset and its two caches), and when free memory is under
@@ -240,8 +241,8 @@ that node's container from the stack: it is never started, its data directory is
 disk budget, and its chain is never synced here. Everything else — P2Pool, the XMRig proxy, the
 dashboard, and Tor — still runs locally in every combination.
 
-Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Free disk `setup` and
-`doctor` ask for, by combination:
+Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Disk budget `setup` and
+`doctor` start from, by combination:
 
 | Monero | Tari | Disk budget on this host |
 |---|---|---|
@@ -252,7 +253,22 @@ Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Free
 | **remote** | local | 208 GiB |
 | **remote** | **remote** | 8 GiB (P2Pool, dashboard, Tor, Docker images) |
 
-Those are free-space checks, not SSD label sizes: 528 GiB is about 567 GB, and 328 GiB is about
+`doctor` and `setup` subtract what each data directory already stores (read with `du`, capped at that
+component's share) from the budget, and compare free space with the rest.
+
+`doctor` also checks whether each local node has synced. A node counts as synced when its container
+is running and the dashboard reports its chain sync as done. For a synced node, `doctor` replaces that
+node's remaining budget with a fixed growth reserve: 60 GiB for Monero and 40 GiB for Tari. Each
+reserve is a rough estimate of one year of chain growth. A node that is still syncing, stopped, or
+whose sync state `doctor` cannot read keeps its budget minus stored data. So a synced stack on a volume
+smaller than 528 GiB reports ok when free space covers the reserves plus what P2Pool, the dashboard
+and Tor have not stored yet, and stays above the 20 GiB floor. `setup` does not use the
+reserves: on a fresh install nothing is stored and the nodes are not running yet.
+
+Free space under 20 GiB warns in both commands regardless of the budget. Each line states the free
+space, the amount already stored, and the remaining need.
+
+The budget figures are free-space checks, not SSD label sizes: 528 GiB is about 567 GB, and 328 GiB is about
 352 GB. Buy at least 600 GB for both nodes local, or 370 GB with Tari remote and Monero local.
 
 What a remote Tari node changes beyond disk:
@@ -273,9 +289,10 @@ Either way it must be a node you control, and the requirements differ per chain.
 [Remote Tari node](configuration.md#remote-tari-node) — including how to make *this* stack the
 serving side for another one.
 
-> NOTE: on-chain payout confirmation scans against local nodes only, so `monero.view_key` is refused
-> with `monero.mode: remote` and `tari.view_key` with `tari.mode: remote`. Setup fails with that
-> reason rather than scanning through someone else's daemon.
+> NOTE: on-chain payout confirmation through a remote node is supported for Monero only, with the
+> trust and routing rules in [Dashboard › Payout confirmation through a remote Monero node](dashboard.md#payout-confirmation-through-a-remote-monero-node).
+> `tari.view_key` is refused with `tari.mode: remote`. Setup fails with that reason rather than
+> scanning through someone else's daemon.
 
 ---
 

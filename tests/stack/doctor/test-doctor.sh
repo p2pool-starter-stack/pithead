@@ -225,6 +225,21 @@ out="$(RUNNING_CONTAINERS="monerod" CURL_RC=7 PATH="$DRBIN:$PATH" run_sourced "$
 assert_contains "monerod sync: RPC silent -> info skip" "$out" "did not answer"
 out="$(RUNNING_CONTAINERS="" PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_monerod_synchronized 2>&1)"
 assert_eq "monerod sync: no container -> silent skip" "$out" ""
+mkdir -p "$SANDBOX/authbin"
+cat >"$SANDBOX/authbin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${0%/*}/args.log"
+cat >>"${0%/*}/stdin.log"
+printf '%s' "${CURL_BODY:-}"
+EOF
+chmod +x "$SANDBOX/authbin/curl"
+printf 'MONERO_NODE_USERNAME=op\nMONERO_NODE_PASSWORD=pw-S3cret\n' >"$SANDBOX/.env"
+RUNNING_CONTAINERS="monerod" CURL_BODY='{"status":"OK","synchronized":true}' PATH="$SANDBOX/authbin:$DRBIN:$PATH" \
+    run_sourced "$SANDBOX" check_monerod_synchronized </dev/null >/dev/null 2>&1
+assert_contains "monerod sync: both node probes ran" "$(cat "$SANDBOX/authbin/args.log")" "/json_rpc"
+assert_not_contains "monerod sync: the node login is not in curl's arguments" "$(cat "$SANDBOX/authbin/args.log")" "pw-S3cret"
+assert_eq "monerod sync: both node probes read the login on standard input" "$(grep -c '^user = "op:pw-S3cret"$' "$SANDBOX/authbin/stdin.log")" "2"
+rm -rf "$SANDBOX/authbin" "$SANDBOX/.env"
 
 echo "== unit: clock_sync_status (mining is time-sensitive) =="
 # doctor's NTP check classifies timedatectl's NTPSynchronized: yes→synced, no→unsynced, else unknown.
@@ -251,8 +266,7 @@ echo "== unit: check_disk_grouped (mocked df) =="
 # A df stub on PATH so check_disk_grouped sees a scripted filesystem layout. DF_MAP maps each path
 # df is queried for to a mount point ("path=mount" space-separated): the data dirs (disk_fs_mount
 # resolves the mount from these) AND the mount points themselves (check_disk_grouped reads free
-# space via the mount, not the possibly-missing dir — #179). DF_AVAIL_KB / DF_AVAIL_H give the
-# (single) free figure every mount reports. Real temp dirs make disk_fs_mount resolve without walking up.
+# space via the mount, not the possibly-missing dir — #179). DF_AVAIL_KB / DF_AVAIL_H give the one free figure.
 DISK="$SANDBOX/disk"
 mkdir -p "$DISK/bin"
 cat >"$DISK/bin/df" <<'EOF'
@@ -265,7 +279,8 @@ for kv in $DF_MAP; do [ "${kv%%=*}" = "$path" ] && mount="${kv#*=}"; done
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 if [ "$human" = 1 ]; then echo "src 9 9 ${DF_AVAIL_H} 1% $mount"; else echo "src 9 9 ${DF_AVAIL_KB} 1% $mount"; fi
 EOF
-chmod +x "$DISK/bin/df"
+printf '#!/bin/sh\nexit 7\n' >"$DISK/bin/curl"
+chmod +x "$DISK/bin/df" "$DISK/bin/curl"
 DM="$DISK/data"
 mkdir -p "$DM/monero" "$DM/tari" "$DM/p2pool" "$DM/dashboard" "$DM/tor"
 md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"
@@ -346,6 +361,12 @@ esac
 exit 0
 EOF
     chmod +x "$bin/docker"
+    cat >"$bin/curl" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"${0%/*}/curl.log"
+exit 7
+EOF
+    chmod +x "$bin/curl"
 }
 ST="$SANDBOX/status"
 mkdir -p "$ST/bin"
@@ -366,12 +387,17 @@ rc=$?
 assert_rc "status: node down exits 1" "$rc" "1"
 assert_contains "status: proxy stop is intentional" "$out" "likely intentional"
 
-# A genuinely stopped miner is the intentional #35 sync hold, so status exits 0.
 PROXY_ONLY="${ALL_UP/xmrig-proxy=running:none/xmrig-proxy=exited:none}"
+: >"$ST/bin/curl.log"
 out="$(cd "$ST" && FAKE_STATES="$PROXY_ONLY" PATH="$ST/bin:$PATH" ./pithead status 2>&1)"
 rc=$?
 assert_rc "status: proxy stop under sync hold exits 0" "$rc" "0"
 assert_contains "status: proxy stop notes sync hold" "$out" "finish syncing"
+if command -v jq >/dev/null 2>&1; then
+    assert_contains "status: the sync probe reached the stub, not a live dashboard" "$(cat "$ST/bin/curl.log" 2>/dev/null)" "http://127.0.0.1:8000/api/state"
+else
+    bad "status: the sync probe reached the stub, not a live dashboard" "jq is not on PATH, so status never probes /api/state; install jq"
+fi
 
 P2POOL_ONLY="${ALL_UP/p2pool=running:none/p2pool=exited:none}"
 out="$(cd "$ST" && FAKE_STATES="$P2POOL_ONLY" PATH="$ST/bin:$PATH" ./pithead status 2>&1)"
@@ -421,3 +447,24 @@ assert_contains "doctor runs to the summary" "$out" "Diagnostics summary"
 assert_contains "doctor flags the unreachable daemon" "$out" "Docker daemon is not reachable"
 assert_rc "doctor exits 1 on a critical FAIL" "$rc" "1"
 assert_contains "doctor header carries the version (#386)" "$out" "Version: pithead v9.9.9"
+
+echo "== unit: DIY dashboard-host drift warning (#3810) =="
+drift_run() {
+    (
+        cd "$SANDBOX" || exit 1
+        # shellcheck source=/dev/null  # CLI is its own lint root (#2632)
+        source "$STACK"
+        set +e
+        is_appliance() { [ "${FAKE_APPLIANCE:-0}" = 1 ]; }
+        config_get() { printf '%s' "${FAKE_CFG_HOST-auto}"; }
+        env_get() { printf '%s' "${FAKE_ENV_HOST-old-box}"; }
+        hostname() { printf '%s' "${FAKE_OS_HOST-new-box}"; }
+        check_dashboard_host_drift
+    ) 2>&1
+}
+out="$(drift_run)"
+assert_contains "auto + drift warns with the apply hint" "$out" "run './pithead apply'"
+assert_contains "the warning names both the hostname and the stale address" "$out" "'new-box' but .env still advertises 'old-box'"
+assert_eq "an explicit dashboard.host pin stays quiet" "$(FAKE_CFG_HOST=garden-box drift_run)" ""
+assert_eq "no drift stays quiet" "$(FAKE_ENV_HOST=new-box drift_run)" ""
+assert_eq "the appliance reconciles instead of warning" "$(FAKE_APPLIANCE=1 drift_run)" ""

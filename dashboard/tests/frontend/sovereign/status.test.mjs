@@ -61,6 +61,7 @@ test("nonblocking Tari sync is informational while Monero mining is healthy", ()
 test("sync progress follows only unfinished chains that gate mining", () => {
   const state = { ...healthy, syncing: true, tari_gates_sync: true, badges: [{ text: "Syncing...", variant: "warn" }] };
   assert.equal(stackStatus({ ...state, sync: { monero: { state: "done", percent: 100 }, tari: { state: "syncing", percent: 42 } } }, true).text, "Syncing 42%");
+  assert.equal(stackStatus({ ...state, sync: { monero: { state: "unavailable", percent: null }, tari: { state: "syncing", percent: 42 } } }, true).text, "Syncing 42%");
   assert.equal(stackStatus({ ...state, sync: { monero: { state: "syncing", percent: 58 }, tari: { state: "syncing", percent: 42 } } }, true).text, "Syncing 42%");
   assert.equal(stackStatus({ ...state, sync: { monero: { state: "syncing", percent: 58 }, tari: { state: "loading", percent: 0 } } }, true).text, "Syncing — progress unknown");
   assert.equal(stackStatus({ ...state, sync: { monero: { state: "syncing", percent: 58 } } }, true).text, "Syncing — progress unknown");

@@ -49,7 +49,7 @@ mining, and the **Compose stack** you run on a host you manage.
 - 📊 **Live dashboard, with history.** Hashrate, the P2Pool/XvB split, the PPLNS window, and
   per-worker stats over HTTPS on your LAN — and a time-series store keeps blocks found, XvB credit,
   network difficulty, disk growth, and per-rig hashrate as trends, not just the latest reading.
-- 🎛️ **Configure and tune from the browser.** Opt in with `dashboard.control.enabled` to edit
+- 🎛️ **Configure and tune from the browser.** On by default once a dashboard login is set (opt out with `dashboard.control.enabled: false`); edit
   `config.json` from a guided form — or raw JSON, with file upload — upgrade to a new release, and
   read the access and config-change audit logs. Inspecting rig configuration, retuning, and tracking
   hashrate against config versions require an adopted RigForge rig with its control token and
@@ -255,7 +255,7 @@ Everything runs through `pithead` (`./pithead help` lists it all):
 | `./pithead doctor` | Read-only health report (deps, Docker, AVX2, HugePages, RAM/disk, onion state). |
 | `./pithead version` | Print the installed stack version on one line (offline; also `-V` / `--version`). |
 | `./pithead backup` | Save config, secrets, the Tor onion keys, and the dashboard's database to a passphrase-encrypted archive under `backups/` (`--with-chains` adds blockchain data; `--no-encrypt` writes plaintext; `-y` / `--yes` skips the prompts). |
-| `./pithead restore <archive>` | Restore configuration, data, and validated generated secrets from an encrypted or plaintext backup; regenerate `.env` and `Caddyfile` from the configuration (asks before overwriting; `-y` / `--yes` skips the prompt). |
+| `./pithead restore <archive>` | Restore configuration, data, and validated generated secrets from an encrypted or plaintext backup; regenerate `.env`, `Caddyfile`, and the masked dashboard configuration from the configuration (asks before overwriting; `-y` / `--yes` skips the prompt). |
 | `./pithead rotate-secrets` | Regenerate the stack's internal credentials after a suspected leak — see [Rotating the internal secrets](docs/operations.md#rotating-the-internal-secrets). |
 
 Commands chain in one call (`./pithead apply upgrade` runs both, stopping on the first failure;
@@ -275,6 +275,9 @@ that publish a project endpoint; for a manual transfer, use this XMR wallet:
 ```
 486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R
 ```
+
+Hashpower donation is unavailable; the baked destination fields ship empty. See
+[Project donations](docs/donation.md) for the destination approval and validation contract.
 
 ## 📄 License
 

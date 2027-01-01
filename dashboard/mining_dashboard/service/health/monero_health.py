@@ -11,9 +11,9 @@ restricted ``get_info``; peer counts come from the current container's health ob
 - **stalled**   best height unchanged for :data:`STALLED_SEC`. Monero targets 2-minute blocks, so
   30 minutes without one is a stuck node, not a slow interval.
 
-Either is ``red`` with the numbers in the reason. This monitor detects and alerts; it restarts
-nothing. A remote node (``monero.mode: remote``) has no peer or sync verdict we can trust, so its
-verdict says peers are not visible rather than guessing.
+Either is ``red`` with the numbers in the reason. This monitor only detects and alerts;
+``monerod_redial`` acts on the peerless verdict. A remote node (``monero.mode: remote``) has no
+peer or sync verdict we can trust, so its verdict says peers are not visible rather than guessing.
 """
 
 import time
@@ -68,6 +68,7 @@ class MoneroChainHealth:
                 "advice": "",
                 "peers_visible": False,
                 "reachable": reachable,
+                "refused": sync.get("refused") is True,
             }
             return self.verdict
         height = sync.get("height")
@@ -105,6 +106,7 @@ class MoneroChainHealth:
             "peerless": peerless,
             "stalled": stalled,
             "height": self._best,
+            "target_height": sync.get("target"),
             "peers_in": sync.get("peers_in"),
             "peers_out": peers_out,
             "advance_age_sec": None if age is None else int(age),

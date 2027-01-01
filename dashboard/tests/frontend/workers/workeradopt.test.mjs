@@ -16,6 +16,7 @@ import { App } from "../../../mining_dashboard/web/static/app/components.mjs";
 import { AdoptRigForm } from "../../../mining_dashboard/web/static/workers/workeradopt.mjs";
 import { WorkerInspect } from "../../../mining_dashboard/web/static/workers/workerview.mjs";
 import { render, renderToString } from "../helpers/render.mjs";
+import { installStaleProbe, reply, STALE, withFetch } from "../helpers/stalepage.mjs";
 
 const FIXTURE = JSON.parse(readFileSync(new URL("../fixtures/state.json", import.meta.url)));
 const TOKEN = "0123456789abcdef0123456789abcdef";
@@ -153,9 +154,50 @@ test("AdoptRigForm: a well-formed submission previews, shows the host's warning,
   assert.equal(inst.state.result, null);
   const out = renderToString(inst.render());
   assert.match(out, /Adopting a rig: rig1 at 10\.0\.0\.9/);
-  assert.match(out, /Type <code>APPLY<\/code> to adopt this rig/);
+  assert.match(out, /Type <code>APPLY<\/code> to confirm/);
   assert.match(out, /<button[^>]*disabled[^>]*>Confirm<\/button>/); // armed only by the typed word
   assert.match(out, /<input type="password" disabled/); // the previewed fields are locked
+});
+
+const LIVE_RIG = { name: "rig1", host: "10.0.0.9", port: 8081, control_port: 8082, token: { __secret__: true } };
+
+test("AdoptRigForm: an existing rig prefills its address from the live config", async () => {
+  const inst = adoptForm({ existing: true });
+  await withFetchSequence([{ body: { workers: { list: [LIVE_RIG] } } }], () => inst.componentDidMount());
+  assert.equal(inst.state.host, "10.0.0.9");
+  assert.match(renderToString(inst.render()), /Remove this rig/);
+});
+
+test("AdoptRigForm: editing an existing rig replaces its descriptor and keeps the masked token", async () => {
+  const inst = adoptForm({ existing: true });
+  inst.state.host = "10.0.0.77";
+  inst.state.token = TOKEN;
+  await withFetchSequence([{ body: { workers: { list: [LIVE_RIG] } } }, { body: ADOPT_PREVIEW }], async (calls) => {
+    await inst.adopt();
+    assert.deepEqual(calls[1].body.config.workers.list, [
+      { name: "rig1", host: "10.0.0.77", port: 8081, control_port: 8082, token: TOKEN },
+    ]);
+  });
+  assert.equal(inst.state.preview.id, "req-1");
+});
+
+test("AdoptRigForm: an existing rig needs no token for a same-address save", async () => {
+  const inst = adoptForm({ existing: true });
+  inst.state.host = "10.0.0.9";
+  await withFetchSequence([{ body: { workers: { list: [LIVE_RIG] } } }, { body: ADOPT_PREVIEW }], async (calls) => {
+    await inst.adopt();
+    assert.deepEqual(calls[1].body.config.workers.list, [LIVE_RIG]);
+  });
+});
+
+test("AdoptRigForm: Remove previews the list without the rig and still waits for APPLY", async () => {
+  const inst = adoptForm({ existing: true });
+  await withFetchSequence([{ body: { workers: { list: [LIVE_RIG] } } }, { body: ADOPT_PREVIEW }], async (calls) => {
+    await inst.remove();
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1].body.config.workers.list, []);
+  });
+  assert.equal(inst.state.preview.id, "req-1");
 });
 
 test("AdoptRigForm: the typed APPLY rides the commit and an applied result notifies", async () => {
@@ -340,4 +382,82 @@ test("table badge: with Worker Inspect available, it's a button (opens the dialo
 test("table badge: with the control channel off, it falls back to the old release-notes link", () => {
   const out = withRigUpdate(noop, false);
   assert.match(out, /<a[^>]*href="https:\/\/h\/v1\.11\.2"[^>]*>rf v1\.11\.2 available/);
+});
+
+const ADOPT_LEGS = [
+  ["config", 0],
+  ["preview", 1],
+  ["commit", 2],
+];
+
+for (const [leg, index] of ADOPT_LEGS) {
+  for (const [name, fail, text, reloads] of [
+    ["401 with body text", () => reply(401, "login required"), STALE, 1],
+    ["a network reject", () => Promise.reject(new TypeError("Failed to fetch")), STALE, 1],
+    ["a plain-text 500", () => reply(500, "control spool is full"), "control spool is full", 0],
+  ]) {
+    test(`AdoptRigForm: ${name} on the ${leg} request shows ${JSON.stringify(text)}`, async () => {
+      const probe = installStaleProbe();
+      const inst = adoptForm();
+      inst.state.token = TOKEN;
+      inst.state.preview = { id: "req-1" };
+      const legs = [
+        () => reply(200, JSON.stringify({ workers: { list: [] } })),
+        () => reply(200, JSON.stringify(ADOPT_PREVIEW)),
+        () => reply(200, JSON.stringify({ status: "applied" })),
+      ];
+      legs[index] = fail;
+      const sequence = leg === "commit" ? [fail] : legs;
+      let n = 0;
+      await withFetch(
+        async () => sequence[n++](),
+        async () => {
+          if (leg === "commit") await inst.confirm();
+          else await inst.adopt();
+        },
+      );
+      await probe.settle();
+      assert.equal(inst.state.result.error, text);
+      assert.equal(probe.reloads.length, reloads);
+    });
+  }
+}
+
+test("AdoptRigForm: a rigId prop prefills the rig_id field; its absence hides the field", () => {
+  const inst = adoptForm({ rigId: "0a1b2c3d4e5f60718293a4b5c6d7e8f9" });
+  assert.equal(inst.state.rigId, "0a1b2c3d4e5f60718293a4b5c6d7e8f9");
+  assert.match(renderToString(inst.render()), /value="0a1b2c3d4e5f60718293a4b5c6d7e8f9"/);
+  const bare = adoptForm();
+  assert.equal(bare.state.rigId, "");
+  assert.doesNotMatch(renderToString(bare.render()), /rig_id/);
+});
+
+test("AdoptRigForm: a prefilled rig_id rides the previewed config", async () => {
+  const inst = adoptForm({ rigId: "0a1b2c3d4e5f60718293a4b5c6d7e8f9" });
+  inst.state.apiPort = "18081";
+  inst.state.token = TOKEN;
+  await withFetchSequence([{ body: { workers: { list: [] } } }, { body: ADOPT_PREVIEW }], async (calls) => {
+    await inst.adopt();
+    assert.deepEqual(calls[1].body.config.workers.list, [
+      {
+        name: "rig1",
+        host: "10.0.0.9",
+        port: 18081,
+        control_port: 8082,
+        token: TOKEN,
+        rig_id: "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      },
+    ]);
+  });
+});
+
+test("AdoptRigForm: a malformed rig_id is refused before any request", async () => {
+  const inst = adoptForm({ rigId: "not-hex" });
+  inst.state.token = TOKEN;
+  await withFetchSequence([], async (calls) => {
+    await inst.adopt();
+    assert.equal(calls.length, 0);
+  });
+  assert.equal(inst.state.result.status, "error");
+  assert.match(inst.state.result.error, /rig_id/);
 });

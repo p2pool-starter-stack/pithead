@@ -49,7 +49,7 @@ class ChecklistCasesTests(unittest.TestCase):
                 ]
                 result, messages = self.generate(before + "## Broken configs" + "\n".join(lines))
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(messages), 17)
+                self.assertEqual(len(messages), 18)
 
     def test_added_row_without_matching_mutation_is_rejected(self):
         document = GUIDE.read_text()
@@ -60,7 +60,10 @@ class ChecklistCasesTests(unittest.TestCase):
         )
         for prefix in ("|", "| ", "  |\t"):
             with self.subTest(prefix=prefix):
-                extra = prefix + 'Set `monero.mode` to `"invalid-extra"` | `monero.mode must be` |'
+                extra = (
+                    prefix
+                    + '`extra` | Set `monero.mode` to `"invalid-extra"` | `monero.mode must be` |'
+                )
                 result, messages = self.generate(document.replace(last, last + "\n" + extra))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("checklist mutations changed", result.stderr)

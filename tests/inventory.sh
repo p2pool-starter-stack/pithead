@@ -58,7 +58,7 @@ n_selftest=0
 for f in tests/integration/selftest/*.sh; do n_selftest=$((n_selftest + $(sh_sections "$f" | count))); done
 n_scen=$(awk -F'\t' 'NF>1{print $1}' <(sed -n '/scenario_matrix() {/,/^EOF/p' tests/integration/scenarios.sh | grep -E $'\t') | count)
 n_axes=$(grep -cE '=' <(sed -n '/axis_coverage() {/,/^EOF/p' tests/integration/scenarios.sh | grep -E '^[a-z].*='))
-n_mini=$(grep -cE 'log "scenario [0-9]' tests/integration/mini-stack/run-mini-stack.sh)
+n_mini=$(cat tests/integration/mini-stack/*.sh | grep -cE 'log "scenario [0-9]')
 
 total=$((n_py_dash + n_py_fake + n_node + n_stack + n_selftest + n_scen + n_mini))
 
@@ -177,13 +177,15 @@ integration_expected=$(
     printf '%s\n' lib.sh scenarios.sh
     find tests/integration/lib -maxdepth 1 -type f -name '*.sh' \
         ! -name rig-supply.sh ! -name restore-proof.sh ! -name restore-unit-state.sh ! -name restore-chain-sync.sh ! -name chain-keep.sh ! -name restore-mining-ready.sh ! -name skip-accounting.sh \
-        ! -name borrow-fixture.sh ! -name detached-harness.sh ! -name parent-lock.sh \
-        ! -name harness-args.sh ! -name e2e-env.sh ! -name run-channel.sh ! -name run-lifecycle-wallet-fixture.sh ! -name run-tari-background-sync.sh ! -name run-lifecycle-tls.sh \
-        ! -name redact-it-password.sh ! -name wallet-diagnostics.sh ! -name egress-probe.sh ! -name worker-detail-diagnostics.sh \
+        ! -name borrow-fixture.sh ! -name detached-harness.sh ! -name parent-lock.sh ! -name inline-pregate-remote.sh \
+        ! -name harness-args.sh ! -name e2e-env.sh ! -name run-channel.sh ! -name run-lifecycle-wallet-fixture.sh ! -name run-lifecycle-miners.sh ! -name run-tari-background-sync.sh ! -name run-lifecycle-tls.sh \
+        ! -name redact-it-password.sh ! -name wallet-diagnostics.sh ! -name egress-probe.sh ! -name tor-control-dial.sh ! -name worker-detail-diagnostics.sh ! -name onion-baseline-diagnostics.sh ! -name lan-guard-snapshot.sh \
+        ! -name backup-window.sh ! -name safety-backup.sh \
+        ! -name step-diagnostics.sh \
         ! -name remote-endpoints.sh ! -name wallet-fixture.sh ! -name wallet-fixture-recovery.sh \
-        ! -name readiness-churn.sh ! -name reset-restore-web.sh \
-        ! -name live-upgrade-support.sh ! -name live-state-support.sh ! -name live-xvb-support.sh \
-        ! -name miner-connection.sh ! -name tari-readiness.sh ! -name xvb-off-dwell.sh -print |
+        ! -name readiness-churn.sh ! -name restore-dashboard-guest.sh ! -name reset-restore-web.sh ! -name reset-restore-startup.sh ! -name reset-restore-miner.sh ! -name lifecycle-pool.sh ! -name disk-enospc-target.sh \
+        ! -name live-upgrade-support.sh ! -name live-state-support.sh ! -name live-xvb-support.sh ! -name live-tari-identity.sh \
+        ! -name lan-crash-evidence.sh ! -name miner-connection.sh ! -name tari-readiness.sh ! -name xvb-off-dwell.sh -print |
         sed 's|^tests/integration/||'
 )
 integration_expected=$(printf '%s\n' "$integration_expected" | sort)

@@ -51,6 +51,11 @@ resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.
     return 0
 }
 
+duplicate_identity_refusal() {
+    [ "$(jq -r '.duplicate_identity // false' "$1")" = "true" ] || return 1
+    DUPLICATE_IDENTITY_ERR="worker '$2' shares its rig id with another machine (a cloned stick). Control and update are blocked for it until you re-key one copy: give that copy its own worker name, rig id and access token, then adopt it under the new name. Nothing was sent to the rig."
+}
+
 # Worker config apply (#185): POST an operator's writable-key change to a RigForge rig's control API
 # and record the outcome for the dashboard's config history. The intent carries ONLY the worker NAME
 # and the CHANGES — never a host, port, or token: the runner resolves the rig's real address + bearer
@@ -78,6 +83,10 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
     # fail-closed gate worker-upgrade uses, so the two verbs can't drift out of sync on it.
     if ! resolve_worker_target "$worker" "edit"; then
         _wa_reject "$RESOLVE_WORKER_ERR"
+        return 0
+    fi
+    if duplicate_identity_refusal "$file" "$worker"; then
+        _wa_reject "$DUPLICATE_IDENTITY_ERR"
         return 0
     fi
     # Changes must be a non-empty object whose keys are ALL writable via the rig's control path (the
@@ -223,15 +232,20 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         _wu_reject "$RESOLVE_WORKER_ERR"
         return 0
     fi
+    if duplicate_identity_refusal "$file" "$worker"; then
+        _wu_reject "$DUPLICATE_IDENTITY_ERR"
+        return 0
+    fi
     local host="$RESOLVED_HOST" cport="$RESOLVED_CPORT" token="$RESOLVED_TOKEN"
     proposed=$(jq -r '.version // ""' "$file")
     if ! printf '%s' "$proposed" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
         _wu_reject "malformed or missing 'version' in the upgrade request."
         return 0
     fi
-    # Per-drain budget: an upgrade blocks the single-threaded root runner on the rig's build
-    # (minutes, vs seconds for worker-apply), so exactly ONE dials per drain. v1 is per-worker
-    # only — no "upgrade all" — and a real fleet upgrade is one rig at a time by design.
+    if [ "$(jq -r '.appliance // false' "$file")" = "true" ]; then
+        _wu_reject "worker '$worker' is an appliance rig — it updates with its Pithead OS image, not with a RigForge upgrade."
+        return 0
+    fi
     if [ "${CONTROL_WU_BUDGET:-0}" -le 0 ]; then
         _wu_reject "another worker upgrade is already in this cycle — retry in a moment."
         return 0
@@ -296,7 +310,7 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         return 0
     fi
     local change_id
-    change_id=$(jq -r '.change_id // ""' "$bodyf" 2>/dev/null | head -c 64)
+    change_id=$(jq -r '.change_id // ""' "$bodyf" 2>/dev/null | head -c 64) || change_id=""
     rm -f "$bodyf"
     # Poll the rig's /status for THIS change_id's terminal outcome. The cap is a deliberate
     # trade: a no-rebuild upgrade (the common case — git checkout + restart) reaches terminal in

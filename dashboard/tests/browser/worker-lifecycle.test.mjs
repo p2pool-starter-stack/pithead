@@ -294,3 +294,54 @@ render(html\`<section aria-label="uneditable"><\${RigUpgrade} name="rig1" update
     page.getByRole("region", { name: "current" }).getByText(/New RigForge release/),
   ).toHaveCount(0);
 });
+
+const PALETTE = {
+  light: { card: "rgb(246, 248, 250)", accent: "rgb(9, 105, 218)" },
+  dark: { card: "rgb(22, 27, 34)", accent: "rgb(31, 111, 235)" },
+};
+
+const applyTheme = async (page, theme) => {
+  await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await page.mouse.move(0, 0);
+};
+
+const expectButton = async (locator, fill) => {
+  await expect(locator).toHaveCSS("border-top-width", "1px");
+  await expect(locator).toHaveCSS("background-color", fill);
+};
+
+for (const [theme, { card, accent }] of Object.entries(PALETTE)) {
+  test(`adopt and upgrade actions render as buttons in the ${theme} theme`, async ({
+    page,
+    ui,
+  }) => {
+    await page.route("**/api/config", (route) =>
+      route.fulfill({ json: { network: { subnet: "172.28.0.0/24" } } }),
+    );
+    await page.route("**/api/control/preview", (route) => route.fulfill({ json: PREVIEW }));
+    await mountAdopt(ui);
+    await applyTheme(page, theme);
+    const adopt = page.getByRole("button", { name: "Adopt this rig" });
+    await expectButton(adopt, accent);
+    const resting = await adopt.evaluate((el) => getComputedStyle(el).filter);
+    await adopt.hover();
+    await expect(adopt).not.toHaveCSS("filter", resting);
+
+    await page.getByLabel("token").fill(TOKEN);
+    await adopt.click();
+    await page.mouse.move(0, 0);
+    await expect(page.getByText(PREVIEW.changes[0].msg)).toBeVisible();
+    await expectButton(page.getByRole("button", { name: "Confirm" }), accent);
+    await expectButton(page.getByRole("button", { name: "Cancel" }), card);
+
+    await mountUpgrade(ui);
+    await applyTheme(page, theme);
+    const upgrade = page.getByRole("button", { name: "Upgrade rig…" });
+    await expectButton(upgrade, card);
+    await upgrade.click();
+    await page.mouse.move(0, 0);
+    await expectButton(page.getByRole("button", { name: "Confirm upgrade" }), accent);
+    await expectButton(page.getByRole("button", { name: "Cancel" }), card);
+  });
+}

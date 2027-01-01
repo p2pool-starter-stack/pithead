@@ -14,7 +14,10 @@ egress_direct_for() { # <p2pool|xmrig-proxy>
 egress_firewall_exempts() {
     case "$1" in
     p2pool) return 0 ;;
-    xmrig-proxy) [ "$(config_get .xvb.enabled)" = true ] ;;
+    xmrig-proxy)
+        { [ "$(config_get .xvb.enabled)" = true ] && [ "$(config_get .xvb.tor)" = false ]; } ||
+            { [ "$(config_get .donation.enabled)" = true ] && [ "$(config_get .donation.tor)" = false ]; }
+        ;;
     *) return 1 ;;
     esac
 }
@@ -39,6 +42,29 @@ describe_exposure_change() { # <key> <old> <new>; sets caller's flag/msg
             msg="⚠ XvB donation mining OFF Tor — xmrig-proxy dials the XvB pool directly and that route is open, so XvB sees this host's IP alongside the hashrate it donates."
         else
             msg="XvB donation mining back on Tor — the XvB pool sees a Tor exit, not this host's IP."
+        fi
+        ;;
+    DONATION_ENABLED)
+        flag=CONFIRM
+        msg="Project donation set to $new; enabling routes the configured percentage of mining work to the project when the donation feature is available."
+        if [ "$new" = true ] && [ "$(config_get .donation.tor)" = false ]; then
+            msg+=" Donation is set off Tor, so xmrig-proxy dials the project endpoint directly and that endpoint sees this host's IP."
+        fi
+        ;;
+    DONATION_PERCENT)
+        flag=CONFIRM
+        msg="Project donation percentage set to $new percent; this applies when donation mining is enabled and available."
+        ;;
+    DONATION_TOR_ENABLED)
+        flag=CONFIRM
+        if [ "$new" = false ] && [ "$(config_get .donation.enabled)" != true ]; then
+            msg="Project donation set off Tor while donation is disabled — there is no project dial now; enabling donation later opens a direct dial and exposes this host's IP to the project endpoint."
+        elif [ "$new" = false ]; then
+            msg="⚠ Project donation OFF Tor — xmrig-proxy dials the project endpoint directly and that route is open, so the project endpoint sees this host's IP alongside the hashrate it donates."
+            [ "${TOR_EGRESS_FIREWALL:-true}" = false ] ||
+                msg+=" The firewall exception is per container, so it also opens whatever else xmrig-proxy dials directly."
+        else
+            msg="Project donation back on Tor — the project endpoint sees a Tor exit, not this host's IP."
         fi
         ;;
     DASHBOARD_EXPOSE_PUBLIC_IP)

@@ -4,43 +4,34 @@ import time
 import requests
 
 from mining_dashboard.config.config import (
-    NOTIFY_TOR,
     NOTIFY_WEBHOOK_URLS,
     NTFY_TOKEN,
     NTFY_URL,
     TOR_SOCKS_PROXY,
 )
-from mining_dashboard.helper.http import raise_for_success, request_failure_class
+from mining_dashboard.helper.http import (
+    PROXY_PURPOSE_NOTIFY,
+    is_private_ip_literal_url,
+    purpose_proxy_map,
+    raise_for_success,
+    refuse_direct_public,
+    request_failure_class,
+)
 
 logger = logging.getLogger("NotifySinks")
 
 
 class _HttpSink:
-    """
-    Shared plumbing for the push-only HTTP alert sinks (#380). Copies
-    :class:`~mining_dashboard.service.notify.telegram_notifier.TelegramNotifier`'s discipline exactly:
-
-    - **Disabled unless configured.** A blank URL keeps the sink off; :meth:`send` is a silent
-      no-op, never an error.
-    - **Tor-routed by default.** POSTs ride the bridge Tor SOCKS proxy (``socks5h``, DNS included)
-      so the endpoint sees a Tor exit, not the host IP (#340 posture). ``notifications.tor: false``
-      passes an empty ``tor_proxy`` for LAN/self-hosted endpoints Tor can't reach.
-    - **Fail silent.** Any network error is swallowed and logged at debug — an alerter must never
-      crash the data loop or spam ERROR for the very condition it exists to report.
-    - **Never logs the URL.** Webhook query strings and ntfy topic URLs are capability secrets; a
-      ``requests`` error message can embed the full URL, so only the exception *type* is logged.
-
-    Sinks carry every event kind: ``event_enabled`` just mirrors ``enabled``, and the interface
-    leaves room for per-sink toggles later without redesign (per-event filtering stays a
-    Telegram-only feature for now).
-    """
-
     label = "sink"
 
     def __init__(self, url, tor_proxy=TOR_SOCKS_PROXY, timeout=10):
         self.url = (url or "").strip()
         self.timeout = timeout
-        self._proxies = {"http": tor_proxy, "https": tor_proxy} if tor_proxy else None
+        self._proxies = (
+            None
+            if is_private_ip_literal_url(self.url)
+            else purpose_proxy_map(tor_proxy, PROXY_PURPOSE_NOTIFY)
+        )
         self.enabled = bool(self.url)
         self.last_failure = ""
 
@@ -53,6 +44,8 @@ class _HttpSink:
         if not self.enabled:
             return False
         try:
+            if self._proxies is not None:
+                refuse_direct_public(self.url, self._proxies)
             with requests.post(
                 self.url,
                 timeout=self.timeout,
@@ -97,8 +90,7 @@ class NtfySink(_HttpSink):
 
 def config_sinks():
     """The webhook/ntfy sinks the process config enables — ``[]`` on a default stack."""
-    proxy = TOR_SOCKS_PROXY if NOTIFY_TOR else ""
-    sinks = [WebhookSink(u, tor_proxy=proxy) for u in NOTIFY_WEBHOOK_URLS]
+    sinks = [WebhookSink(u, tor_proxy=TOR_SOCKS_PROXY) for u in NOTIFY_WEBHOOK_URLS]
     if NTFY_URL:
-        sinks.append(NtfySink(NTFY_URL, token=NTFY_TOKEN, tor_proxy=proxy))
+        sinks.append(NtfySink(NTFY_URL, token=NTFY_TOKEN, tor_proxy=TOR_SOCKS_PROXY))
     return sinks

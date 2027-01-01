@@ -31,7 +31,6 @@ CONFIG = {
             "https://hooks.example/SECRET-HOOKB",
         ],
         "ntfy": {"url": "https://ntfy.example/SECRET-NTFYURL", "token": "SECRET-NTFYTOKEN"},
-        "tor": True,
     },
 }
 
@@ -79,9 +78,7 @@ class TestSecretMasking:
         # Each webhook sentinel carries its live slot, so the host can refuse a moved one (#2373).
         assert cfg["notifications"]["webhooks"][0] == {"__secret__": True, "slot": 0}
         assert cfg["notifications"]["webhooks"][2] == {"__secret__": True, "slot": 2}
-        # A blank webhook entry stays blank; the non-secret tor flag survives.
         assert cfg["notifications"]["webhooks"][1] == ""
-        assert cfg["notifications"]["tor"] is True
         # No raw notification secret survives anywhere in the served payload.
         assert "SECRET-HOOKA" not in json.dumps(cfg)
         assert "SECRET-HOOKB" not in json.dumps(cfg)
@@ -302,19 +299,24 @@ class TestCoreKeys:
 
 
 class TestEditableKeys:
-    """Policy metadata lets the Configuration view disable paths the host would refuse (#613)."""
+    def test_editable_keys_served_on_read_config(self, spool, tmp_path, monkeypatch):
+        from mining_dashboard.config.defaults import effective_defaults
 
-    def test_editable_keys_served_on_read_config(self, spool):
+        reference = tmp_path / "reference.json"
+        reference.write_text(json.dumps(effective_defaults()))
+        monkeypatch.setattr(control_service.config, "HOST_REFERENCE_PATH", str(reference))
         cfg = control_service.read_config()
         assert "p2pool.pool" in cfg["_editable_keys"]
         assert "xvb.donation_level" in cfg["_editable_keys"]
-        # 2026-08 audit reclassification: same risk class as their already-editable siblings.
-        assert "telegram.events.raffle_win" in cfg["_editable_keys"]
+        assert "telegram.level" in cfg["_editable_keys"]
         assert "monero.out_peers" in cfg["_confirm_keys"]
         assert "monero.out_peers" not in cfg["_editable_keys"]
         assert "proxy.donate_level" not in cfg["_editable_keys"]
+        for key in ("donation.enabled", "donation.percent", "donation.tor"):
+            assert key in cfg["_confirm_keys"]
+            assert key not in cfg["_editable_keys"]
         assert "telegram.commands.enabled" not in cfg["_editable_keys"]
-        assert cfg["_editable_keys"] == sorted(cfg["_editable_keys"])  # stable, deterministic order
+        assert cfg["_editable_keys"] == sorted(cfg["_editable_keys"])
 
     def test_config_only_ordinary_paths_are_editable(self, spool):
         cfg = control_service.read_config()
@@ -361,7 +363,7 @@ class TestConfirmKeys:
             "monero.out_peers",
         ):
             assert path in cfg["_confirm_keys"], path
-        assert cfg["_confirm_keys"] == sorted(cfg["_confirm_keys"])  # stable, deterministic order
+        assert cfg["_confirm_keys"] == sorted(cfg["_confirm_keys"])
 
     def test_perimeter_joins_confirm_while_physical_and_free_paths_do_not(self, spool, monkeypatch):
         reference = {

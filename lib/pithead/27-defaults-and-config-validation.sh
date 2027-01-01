@@ -11,9 +11,8 @@ apply_appliance_defaults() { # [config, default $CONFIG_FILE]
     local config="${1:-$CONFIG_FILE}" tmp
     [ -f "$config" ] || return 0
     tmp=$(mktemp) || return 1
-    if jq --argjson defaults "$(config_defaults new appliance)" '
-        if .tor.auto_heal == null then (.tor //= {}) | .tor.auto_heal = $defaults.tor.auto_heal else . end
-        | if .dashboard.control.enabled == null and ((.dashboard.auth.password // "") != "")
+    if jq --argjson defaults "$(config_defaults appliance)" '
+        if .dashboard.control.enabled == null and ((.dashboard.auth.password // "") != "")
           then (.dashboard //= {}) | (.dashboard.control //= {}) | .dashboard.control.enabled = $defaults.dashboard.control.enabled
           else . end' \
         "$config" >"$tmp" && mv "$tmp" "$config"; then
@@ -63,6 +62,8 @@ validate_worker_endpoints() {
                 then "workers.list[\(.name)].api_token needs an operator-set host and 1-128 printable non-space characters."
               elif has("watts") and ((.watts | type) != "number" or .watts <= 0 or .watts >= 1000000)
                 then "workers.list[\(.name)].watts must be a positive number of watts (a manual power-draw estimate for the energy calculator, #260)."
+              elif has("rig_id") and ((.rig_id | type) != "string" or (.rig_id | length) != 32 or (.rig_id | test("^[0-9a-f]{32}$") | not))
+                then "workers.list[\(.name)].rig_id must be a 32-character lowercase hex identity id (RigForge rig_id)."
               else empty end
           ] | first // empty end' "$CONFIG_FILE" 2>/dev/null)
     [ -z "$dw_err" ] || error "$dw_err"
@@ -198,6 +199,130 @@ migrate_removed_telegram_control() {
     else
         rm -f "$tmp"
         warn "Could not drop the removed telegram.control key from $CONFIG_FILE — it is no longer read, but the dashboard config editor will refuse commits until it is deleted by hand."
+    fi
+}
+
+TELEGRAM_LEVEL_MIGRATION_JQ='
+  def optional: ["node_down","node_recovered","container_unhealthy","db_unhealthy","disk_space","hashrate_loss",
+    "worker_offline","worker_recovered","sync_finished","db_reset","xvb_no_share","xvb_registration","hashrate_low",
+    "high_reject_rate","hugepages","low_ram","payout_found","payout_confirmed","raffle_win",
+    "worker_joined","worker_left","stack_online","daily_summary","block_found","new_release"];
+  def levels: [
+    {name:"off", set:[]},
+    {name:"critical", set:optional[0:6]},
+    {name:"important", set:optional[0:19]},
+    {name:"all", set:optional}];
+  (.telegram // {}) as $t
+  | (($t.events | if type == "object" then . else {} end)) as $ev
+  | ((($t.bot_token // "") | tostring | gsub("^\\s+|\\s+$"; "")) != "" and (($t.chat_id // "") | tostring | gsub("^\\s+|\\s+$"; "")) != "") as $creds
+  | ($creds and (($t.enabled // false) | tostring) == "true") as $sending
+  | (if $sending then [optional[] | select($ev[.] != false)] else [] end) as $old
+  | (reduce levels[] as $l ({best: null};
+      ([($l.set - $old)[], ($old - $l.set)[]] | length) as $d
+      | if .best == null or $d <= .best.d then .best = {d: $d, level: $l} else . end)
+    | .best.level) as $pick
+  | (if ($t.level // "") != "" then ($t.level | tostring) else $pick.name end) as $level
+  | (levels | map(select(.name == $level)) | first // levels[3]).set as $new
+  | (if $creds then ($new - $old) else [] end) as $started
+  | (if $creds then ($old - $new) else [] end) as $stopped
+  | (if $creds then [ ["wallet_changed", ($sending and $ev.wallet_changed != false)],
+      ["clearnet_exposed", ($sending and $ev.clearnet_exposed != false)],
+      ["payout_wallet_down", $sending] | select(.[1] | not) | .[0] ] else [] end) as $always
+  | {level: $level, started: $started, stopped: $stopped, always: $always,
+     tamper_off: ($ev.wallet_changed == false or $ev.clearnet_exposed == false),
+     commands_off: ($creds and ($sending | not) and ($t.commands.enabled == true))}'
+
+migrate_telegram_alert_level() {
+    local owner tmp="${CONFIG_FILE}.tmp" plan level msg
+    [ -f "$CONFIG_FILE" ] || return 0
+    jq -e '(.telegram // {}) | (type == "object") and (has("enabled") or has("events"))' "$CONFIG_FILE" >/dev/null 2>&1 || return 0
+    [ "$PITHEAD_DRY_RUN" -eq 1 ] && return 0
+    plan=$(jq -c "$TELEGRAM_LEVEL_MIGRATION_JQ" "$CONFIG_FILE" 2>/dev/null) || plan=""
+    if [ -z "$plan" ]; then
+        warn "Could not map the removed telegram.enabled and telegram.events keys in $CONFIG_FILE to telegram.level — leaving them in place; they are no longer read and the dashboard config editor will refuse commits until they are deleted."
+        return 0
+    fi
+    level=$(jq -r '.level' <<<"$plan")
+    owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
+    if (
+        umask 077
+        jq --arg level "$level" --argjson commands_off "$(jq '.commands_off' <<<"$plan")" '.telegram |= (del(.enabled, .events) | .level = $level | if $commands_off then .commands.enabled = false else . end)' "$CONFIG_FILE" >"$tmp" 2>/dev/null
+    ); then
+        mv "$tmp" "$CONFIG_FILE"
+        chmod 600 "$CONFIG_FILE"
+        if [ -n "$owner" ]; then chown "$owner" "$CONFIG_FILE" 2>/dev/null || true; fi
+    else
+        rm -f "$tmp"
+        warn "Could not write telegram.level to $CONFIG_FILE — the removed telegram.enabled and telegram.events keys are no longer read, and the dashboard config editor will refuse commits until they are deleted."
+        return 0
+    fi
+    if jq -e '(.started | length) + (.stopped | length) + (.always | length) > 0 or .tamper_off or .commands_off' <<<"$plan" >/dev/null; then
+        msg="Telegram alert level set to \"$level\" (telegram.enabled and telegram.events were removed)."
+        jq -e '.started | length > 0' <<<"$plan" >/dev/null && msg="$msg Alerts that start: $(jq -r '.started | join(", ")' <<<"$plan")."
+        jq -e '.stopped | length > 0' <<<"$plan" >/dev/null && msg="$msg Alerts that stop: $(jq -r '.stopped | join(", ")' <<<"$plan")."
+        jq -e '.always | length > 0' <<<"$plan" >/dev/null && msg="$msg Always-on alarms that start: $(jq -r '.always | join(", ")' <<<"$plan")."
+        jq -e '.tamper_off' <<<"$plan" >/dev/null && msg="$msg The wallet-change and clearnet-exposure tamper alarms are now always on."
+        jq -e '.commands_off' <<<"$plan" >/dev/null && msg="$msg telegram.commands.enabled was set to false because Telegram was disabled; set it to true to use the command bot."
+        warn "$msg"
+    fi
+}
+
+readonly REMOVED_CONFIG_KEYS=(
+    'notifications.tor|true|webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly|give a LAN webhook or ntfy target as an IP address instead of a hostname'
+)
+migrate_removed_config_keys() {
+    local entry key tor_only why instead path owner tmp note say
+    [ -f "$CONFIG_FILE" ] || return 0
+    for entry in "${REMOVED_CONFIG_KEYS[@]}"; do
+        IFS='|' read -r key tor_only why instead <<<"$entry"
+        path=$(jq -cn --arg k "$key" '$k | split(".")')
+        jq -e --argjson p "$path" 'any(paths; . == $p)' "$CONFIG_FILE" >/dev/null 2>&1 || continue
+        note="$key was removed ($why); dropped it from $CONFIG_FILE." say=log
+        if ! jq -e --argjson p "$path" --argjson v "$tor_only" 'getpath($p) == $v' "$CONFIG_FILE" >/dev/null 2>&1; then
+            [ "${PITHEAD_STRICT_REMOVED_KEYS:-0}" -eq 1 ] &&
+                error "$key was removed: $why. $CONFIG_FILE sets it to something other than $tor_only; delete the key, and $instead."
+            note="$key was removed: $why. $CONFIG_FILE set it to something other than $tor_only; dropped it, so $instead." say=warn
+        fi
+        [ "$PITHEAD_DRY_RUN" -eq 1 ] && continue
+        owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
+        tmp=$(umask 077 && mktemp "${CONFIG_FILE}.XXXXXX") || tmp=""
+        if [ -n "$tmp" ] &&
+            jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null &&
+            { [ -z "$owner" ] || chown "$owner" "$tmp" 2>/dev/null || true; } &&
+            mv "$tmp" "$CONFIG_FILE"; then
+            "$say" "$note"
+        else
+            [ -z "$tmp" ] || rm -f "$tmp"
+            warn "Could not drop the removed $key key from $CONFIG_FILE — delete it by hand; the dashboard config editor refuses commits until then."
+        fi
+    done
+}
+
+readonly XVB_NA_URL_JQ='(.xvb | objects | .url | strings) | test("^na\\.xmrvsbeast\\.com(:[0-9]+)?$"; "i")'
+migrate_xvb_na_endpoint() {
+    local owner tmp="${CONFIG_FILE}.tmp"
+    [ -f "$CONFIG_FILE" ] || return 0
+    jq -e "$XVB_NA_URL_JQ" "$CONFIG_FILE" >/dev/null 2>&1 || return 0
+    if [ "$PITHEAD_DRY_RUN" -eq 1 ]; then
+        log "xvb.url would move from na.xmrvsbeast.com to eu.xmrvsbeast.com on apply."
+        return 0
+    fi
+    if ! cp -p "$CONFIG_FILE" "${CONFIG_FILE}.bak-xvb-na" 2>/dev/null; then
+        warn "Could not back up $CONFIG_FILE before moving xvb.url off na.xmrvsbeast.com — leaving it; change it to eu.xmrvsbeast.com by hand."
+        return 0
+    fi
+    owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
+    if (
+        umask 077
+        jq 'if (.xvb | type) == "object" then .xvb.url |= sub("^na\\.xmrvsbeast\\.com"; "eu.xmrvsbeast.com"; "i") else . end' "$CONFIG_FILE" >"$tmp" 2>/dev/null
+    ); then
+        mv "$tmp" "$CONFIG_FILE"
+        chmod 600 "$CONFIG_FILE"
+        if [ -n "$owner" ]; then chown "$owner" "$CONFIG_FILE" 2>/dev/null || true; fi
+        log "XvB retired its NA servers: xvb.url moved to eu.xmrvsbeast.com (same port) — the old copy is at ${CONFIG_FILE}.bak-xvb-na."
+    else
+        rm -f "$tmp"
+        warn "Could not move xvb.url off na.xmrvsbeast.com in $CONFIG_FILE — change it to eu.xmrvsbeast.com by hand."
     fi
 }
 

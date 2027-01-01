@@ -31,7 +31,7 @@ export function stackStatus(state, connected) {
   if (state.syncing) {
     const gating = [state.sync?.monero];
     if (state.tari_gates_sync) gating.push(state.sync?.tari);
-    const pending = gating.filter((chain) => chain?.state !== "done");
+    const pending = gating.filter((chain) => !["done", "unavailable"].includes(chain?.state));
     const percent =
       pending.length &&
       pending.every((chain) => chain?.state !== "loading" && Number.isFinite(chain?.percent))

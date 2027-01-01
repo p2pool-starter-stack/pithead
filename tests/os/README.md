@@ -28,43 +28,142 @@ install-to-disk, the rig role, and the update → commit → rollback cycle that
 exit criterion.
 The stable `run.sh` entry point loads shared helpers from `lib/` and phase implementations from
 `phases/`; `selftest-run-modules.sh` checks the complete load order without starting a VM.
-`kvm-preflight.sh` owns the libvirt lifecycle helpers: `vm_state`, `vm_lease_ip`,
-`vm_list_running` and `vm_destroy`. Shared SSH diagnostics, DHCP polling and the
+`kvm-preflight.sh` owns the libvirt lifecycle helpers: `vm_state`, `vm_start`,
+`vm_stop_abrupt`, `vm_lease_ip`, `vm_list_running`, `vm_destroy` and `vm_create`.
+The start and abrupt-stop helpers operate on the current test VM and preserve
+the backend's output and exit status; `vm_state --reason` adds diagnostic detail.
+The fault phase uses these helpers for power cuts, restarts and state diagnostics.
+It retries an abrupt stop up to six times, ten seconds apart, and requires a
+successful state read of `shut off` before resetting the console or restarting.
+A failed or empty state read stops the leg without judging another boot.
+`selftest-fault-power-cut.sh` checks these contracts and the retry order;
+`selftest-fault-lifecycle.sh` checks the fault sequence and its refusal paths
+without a guest. Acceptance still requires a successful current-head `tier4-kvm`
+`fault` job covering A1/A2/A3, C, B, rollback, the subsequent update and D.
+Shared SSH diagnostics, DHCP polling and the
 stray-guest guard use those helpers. `selftest-vm-lifecycle.sh` checks their outputs,
-failure handling, teardown order and caller routing without a guest; the tier-1
-`make test-integration-selftest` target discovers it. Libvirt remains the only backend;
-the battery still requires the Linux bench and does not run on macOS.
+failure handling, teardown order and caller routing using a temporary `virsh` executable
+without a guest; the tier-1
+`make test-integration-selftest` target discovers it. The ordinary boot, Secure Boot and
+shared disk-boot paths call `vm_create DISK SERIAL SECURE_BOOT`, where `SECURE_BOOT`
+is `no` or `yes`. Callers retain disk preparation and the host memory preflight;
+the helper preserves the libvirt firmware, CPU, disk, network and serial settings.
+`selftest-boot-lifecycle.sh` checks those settings, caller routing, ordering and failure
+handling without a guest. Changes to these creation paths require a successful
+current-head `tier4-kvm` boot job before merging. Libvirt remains the only backend;
+the authoritative battery requires the Linux bench and does not run on macOS.
+No software-emulation smoke mode is supported by this harness.
+`selftest-eventual-core.sh` drives the real control-drain, SSH, new-boot, reboot,
+dashboard-marker, DHCP, setup-page and serial waits with delayed, never-ready and
+flapping responses. `selftest-eventual-approval.sh` exercises password commit
+polling through `pending`, `accepted`, `running` and `previewed`, including the
+140-poll timeout and its final-status diagnostic. Both use the integration
+harness's file-backed `fake_eventual` and run through the same selftest glob.
+`selftest-eventual-guest-waits.sh` extracts the XVB proxy, Tor and gate-release waits, the
+p2pool sync-gate hold, the wizard-state poll, the migration mining wait, the reset-slot wait,
+the unit-condition wait, the rig-adopt state wait and the rig-share window, and checks each passes on a late response and fails at its bound
+on a response that never arrives.
 
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
-no unexpected-abort message or debug advice. `selftest-tor-recovery-refusal.sh` exercises
+no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
+P2Pool stop, holds the host lock: the script retries only that exit, for up to 25 seconds, and a lock held longer
+still fails the row. A failed row reports the guest script's exit status (124 for a timeout) and a redacted
+five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
+
+The opt-in `p2pool-heal` phase (#4077) provisions a guest. When the guest P2Pool reports readable peerless stats, it
+observes the dashboard restart it (within 50 minutes), keep at least 20 minutes between restarts, stay within three
+and leave P2Pool running. A stock guest P2Pool reports no stats, so the phase instead runs the dashboard's healer
+inside the dashboard container against zero-peer stats and the real container control path, and requires the
+P2Pool container to restart and be running. Peer-loss detection itself is proved by the `fault-injection` e2e leg.
+`selftest-pool-heal.sh` exercises the phase wrapper without a guest.
+
+The opt-in `monerod-redial` phase (#4157) provisions a local-node guest and strands only that guest's monerod. It runs the
+dashboard's `MonerodRedial` restart in the dashboard container against the real container control path, strands monerod and restarts the Tor
+container outside the healer (the re-dial must record the `tor-start` reason within 15 minutes of Tor being healthy), then repeats a peerless strand until the three-restart daily budget is spent. A strand
+rejects monerod's SOCKS connections to Tor from inside monerod's own network namespace, so Tor stays healthy and the block
+disappears with the restarted container. It requires: a re-dial (log line, `monerod-redial` audit row, outgoing peers
+back) after the Tor restart; one restart per strand, audited and recovered; no restart inside the 30-minute cooldown
+while the verdict is peerless; a held fourth restart announced once; and an unchanged P2Pool start, `data.mdb` inode and
+payout address. A scratch guest cannot hold a synced chain, so recovery is judged on outgoing peers, not `synchronized`.
+Exit 77 (monerod never has peers) is a counted `missing` skip. The phase takes about two and a half hours, capped at 208 minutes after provisioning: submit it with `--timeout-minutes 240`.
+`selftest-monerod-redial.sh` exercises the wrapper and the guest's peer parsing without a guest.
 
 The opt-in `tor-heal` phase provisions a local-node guest and disables Tor networking
 through an unsaved control setting. It retains the production timers: 90 minutes with
 auto-heal disabled, then up to 110 minutes with it enabled. Submit this phase with the supported bench-ci
 `--timeout-minutes 240` budget so provisioning and both observation windows fit. The enabled
-window includes the two five-minute recovery-confirmation probes after the final restart;
+window includes the two five-minute recovery-confirmation probes after the reset;
 the production cadence and cooldown remain unchanged.
 Both legs use **No login**,
 with general dashboard control disabled. The disabled leg requires broken real egress,
 unchanged Tor and Monero start times read directly as Podman epoch seconds, and no
 applied healing actions. The enabled leg
 requires rejection of unrelated requests, two audited host-runner NEWNYM results, and
-the healer's final Tor and Monero restart. Only that restart lifts the enabled fault;
-the test requires restored SOCKS egress, healthy Monero with outgoing peers, a confirmed
-recovery notification, and unchanged onion keys. The loopback alert sink stays reachable
+one audited host state reset, which restarts Tor and Monero. Only that restart lifts the enabled fault;
+the test requires restored SOCKS egress, healthy Monero with outgoing peers, a circuit-state backup,
+one reset and one recovery notification, and unchanged onion keys. The loopback alert sink stays reachable
 from the host-network dashboard throughout the outage.
 
-This case proves ordinary egress recovery, not saturated-history recovery. Tor repairs
-the synthetic all-abandoned history before healing observations in the failed KVM jobs
-tracked by bench-ci#2148. Saturation, sustained evidence, locking, onion-key verification
-and the persistent six-hour recovery cooldown remain covered by the host fixtures.
-The guest restores its original config and restarts Tor on exit without rewriting its
+This case proves ordinary egress recovery, not saturated-history recovery; the
+`tor-heal-saturated` phase below proves that. The guest restores its original config and restarts Tor on exit without rewriting its
 history. A recovery failure captures individual predicate readings, the host Tor-action
 audit and filtered healer logs before cleanup. Failures report the current stage,
 bounded command logs and the restoration result separately from the test result. No shared Tor is faulted.
+
+The opt-in `tor-heal-saturated` phase provisions its own local-node guest and poisons Tor's state
+file with a saturated circuit-build history (every build abandoned, no completed observation). Tor
+0.4.9 repairs such a history when it loads it and rewrites the file on every clean exit (#4122), so
+the guest disables Tor's network and re-writes the history until it survives three checks. With
+auto-heal off, 90 minutes must pass with no state backup and no applied NEWNYM, guard rotation or
+state reset; the guest writes the history again whenever Tor rewrites it, so this leg does not show
+that the history survives on its own. With auto-heal on, the
+saturation alert must arrive within 25 minutes; after two applied NEWNYM or guard-rotation results
+the guest stops Tor, writes the history again and requires the host state reset, a backup holding
+the saturated history, a new state that is not saturated, unchanged onion keys, a healthy Tor and
+one saturation alert and one reset notice. It takes about three and a half hours: submit it with
+`--timeout-minutes 240`. `selftest-tor-heal-saturated.sh` exercises its wrapper, verdicts, poison
+loop and restore without a guest.
+
+The opt-in `tor-heal-exhausted` phase provisions its own local-node guest and proves the
+ladder's rejected-NEWNYM rung: with no saturated history, a host-rejected NEWNYM must advance
+to the host state reset and Tor must recover unattended (#4075). It is a separate phase because
+the `tor-heal` ladder alone consumes about three and a half hours of the 240-minute bench
+window, and both legs must run to their own bounded end. `selftest-tor-heal-exhausted.sh`
+exercises its wrapper without a guest.
+
+The opt-in `tor-heal-dropcells` phase provisions its own local-node guest and drops the Tor
+container's established-connection data packets with an `nft` forward rule (packets longer than
+400 bytes, so relay cells, circuit-create cells included, are lost while keep-alive acknowledgements
+still pass and the guard channel stays open) for 155 minutes (#4280). Every 20-second sample records
+Tor's own established outbound connections — sockets whose peer is not the stack bridge and whose
+local port is neither SOCKS nor the control port — and requires at least three consecutive sample
+pairs that hold a connection while the rule's drop counter climbs, so the channel is shown open
+while circuit-create cells are lost, not just once. It requires a NEWNYM round, and it counts every
+attempted disruptive rung — each observed Tor restart, plus each state-reset request row not
+explained by a nearby restart regardless of the host's verdict — requiring at least two of them with
+every pair 60 minutes or more apart, within five minutes, then Tor healthy within 30 minutes of
+lifting the rule. The rule and Tor state are
+restored on exit. Submit it with `--timeout-minutes 240`. `selftest-tor-heal-dropcells.sh`
+exercises its wrapper without a guest.
+
+The provision LAN-guard leg writes the three-switch `./pithead apply -y` output to `lan-guard-apply.log` in the guest's `/data/pithead` and, when the apply fails, prints its last 60 lines (redacted) with the exit code (#4281). `selftest-lan-guard-apply-output.sh` covers that branch without a guest.
+
+Submitting `tor-heal` to bench-ci needs `--timeout-minutes 240`: the ladder runs about three
+and a half hours after provisioning, and the tier's default run window ends the job after the
+second gate has passed but before the host recovery applies. The phase vocabulary of this
+harness is machine-read in two places: `run.sh` prints its `--phase` usage line for `--help`,
+and the bench-ci client derives the phases a tier4-kvm submission may name from that same line
+(`bench_ci/catalogue.py`, `_KVM_PHASE_RE`); a new phase must be added to both that line and
+the argument case or bench-ci rejects it as `not available at this commit`.
+
+Both heal phases reuse the initial-provision prelude but consume no reserved-node proof, so they
+declare themselves non-consumers and the prelude selects neither the reserved-node consumer legs
+nor the XvB routing leg (#4123); `selftest-provision-legs.sh` pins that selection. The full
+`provision` phase keeps running both legs and still fails them when the bench provides no
+reserved-node inputs.
 
 It needs a Linux host with KVM, libvirt and qemu, and root (the bench, not CI):
 
@@ -77,18 +176,19 @@ PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIG
     os/build-image.sh --ssh /tmp/pithead-os-test.pub # battery runs as root and uses root's key
 os/rauc/mkimage.sh --dev                      # bootable image -> os/rauc/build/system.img
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --image os/rauc/build/system.img
 ```
 
-`sudo` resets the environment (`env_reset`), so the override has to be passed THROUGH it — the phases carry those inputs through both `_build_image` and its static image verification, so an exported variable that sudo drops produces exactly the zero-container appliance this avoids.
+`sudo` resets the environment (`env_reset`), so the override, and both payout variables, have to be passed THROUGH it — the phases carry those inputs through both `_build_image` and its static image verification, so an exported variable that sudo drops produces exactly the zero-container appliance this avoids.
 
 `PITHEAD_REGISTRY` is not optional on a tree whose `VERSION` is unreleased, and that is the usual
-case here. Only the wizard's dashboard image is baked into the appliance, so at first boot every
-other service is a PULL of `pithead-<service>:v$(cat VERSION)` — tags that exist nowhere public
-until that version ships. Without the override the appliance provisions, publishes its dashboard
-credentials, and then runs ZERO containers; the legs that wait for a stack each take up to 25
-minutes to report it, and nothing in the battery's own output says the image was built wrong
-(#2043). `build-image.sh` now resolves those five refs up front and refuses a bench build that
+case here. `build-image.sh` bakes the always-on services (tor, monero, p2pool, xmrig-proxy,
+dashboard, caddy and the docker-socket-proxy) into the image from the registry at build time, and
+tags that exist nowhere public until that version ships cannot be baked (#2043, #978). The guest
+then loads the archives and never contacts the registry, which the provision leg proves by
+cutting the guest off from the test registry before the wizard submit and asserting that no packet
+reached it (`registry-cut-leg.sh`). `build-image.sh` now resolves those five refs up front and refuses a bench build that
 cannot pull them, so this is a fast error rather than a slow mystery — and
 `tests/os/zero-container-evidence.sh` dumps the guest's image lists at every such leg, where
 `comm -23 want have` separates a missing ref from a refusal with every ref present.
@@ -103,6 +203,8 @@ first thing to put build-log lines on the battery's stdout, so `PITHEAD_REGISTRY
 regex — the failing image ref survives, because which ref failed is the diagnostic and the bench
 host is not. Under `sed` the value's own characters were part of the program: a `|` dropped the
 whole tail, and a `\` or `[` leaked the raw host while still looking masked.
+A pull error also names the registry host without its port and resolved addresses, so the host alone
+is masked too, and every address after `dial`/`read`/`write` `tcp`/`udp` or `lookup ... on` becomes `<address>`.
 
 `tests/os/tor-health-evidence.sh` covers a third row the same way (#2359, a recurrence of #1945's
 unresolved half): the restore leg's source-provisioning machine can fail with tor never becoming
@@ -126,18 +228,43 @@ timeout to the root-run battery even when the guest is healthy.
 Every guest boot is preceded by a host pre-flight (`tests/os/kvm-preflight.sh`): under 20 GiB of
 `MemAvailable` the battery refuses to boot the 16 GiB guest rather than risk hanging the host that
 runs it (`PITHEAD_KVM_MIN_AVAIL_MB` sets the bar; the reading is printed at every boot either way).
+Guest teardown runs `virsh destroy`, `virsh undefine` and `virsh list` through the same timed
+wrapper: `timeout -k 10` with `PITHEAD_VM_TEARDOWN_TIMEOUT` seconds per call (default 60).
+All three hung calls take at most 3 × (bound + 10) seconds of timeout allowance: 210 seconds
+with the default settings, within the 300-second teardown ceiling. Each call logs its duration
+and return code to stderr, leaving list output available for the surviving-domain check.
+Both timeout exits, 124 (terminated) and 137 (killed after ignoring TERM), print the guest's qemu
+processes and the runner's remaining children. A surviving domain or failed list fails the run.
 
 The harness builds its own update bundles from the same tarball (`os/rauc/mkbundle.sh --dev`),
 signed with a throwaway development key. A release build names its key instead — see the custody
 runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
+
+Harness builds declare dashboard markers as a JSON array in `tests/os/dashboard-markers.json`. The runner publishes
+and signs each final marker image before invoking the appliance builder, then forwards
+`PITHEAD_TEST_MARKER_IMAGES` as version-1 JSON text bound to the candidate commit, never a file path.
+`PITHEAD_TEST_IMAGE_COMMIT` carries that source identity into exported fixture trees without Git metadata.
+The builder uses the selected immutable reference for both Compose pinning and the baked archive;
+it adds no image layer after signing. Missing markers, another commit or a reference outside
+the configured test registry fail before the image build. Release builds do not use this mapping.
+`selftest-marker-images.sh` checks selection, rejection and the pinned/archive source contract.
+
+NOTE: the OS-update test seam is gated on that marker. A root-owned `os-update-test-base` file
+beside the checkout redirects the release lookup and the bundle download to a bench-local URL and
+drops the Tor SOCKS, which cannot reach the bench; it is honoured only while `/etc/pithead-test-marker`
+exists. The file ships solely in harness-built images and `pithead-install` deletes it, so a release
+image — and any installed disk — ignores a planted seam file and keeps fetching over Tor. Bundle
+verification runs for real either way, so the seam can redirect where the bytes come from, never
+what installs. Tier-1 sandboxes pin the gate through `PITHEAD_TEST_MARKER_FILE`; they never read
+the host's `/etc`.
 
 ## Phases
 
 - **boot** — flash the image to a scratch disk, boot it under OVMF, assert the kernel/systemd
   banner reaches the serial console, the first-boot wizard announces its URL + one-time token,
   the console SHA-256 fingerprint matches the certificate served over TLS, and five wrong tokens
-  restart the wizard with a fresh console token. The old token is refused and the new token opens
-  authenticated wizard state. These checks run before the boot phase reboots the guest.
+  hold the correct console token at HTTP 429 for the 60-second cooldown, after which the same
+  token opens authenticated wizard state. These checks run before the boot phase reboots the guest.
   Assert serial getty is active on the guest's UART; give its installed
   condition a type-0 port for five minutes and require an inactive unit with no restarts or terminal
   errors, then restore the UART, require the unit active again and check a clean hangup respawns
@@ -154,7 +281,14 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   Also asserts `/data` grew to fill the disk, and that host identity (SSH host-key fingerprint,
   machine-id) survives the A/B swap (#894/#895) — both live on `/data`, untouched by the slot
   swap.
-- **install** — stage a chosen token and valid config on the ESP before the first removable-media
+- **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
+  from that disk alone. Poll for the same token in the installed rig and miner configurations,
+  an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.
+  The host must consume a pending rig submission before considering a bare keep reinstall;
+  `selftest-install-rig-dispatch.sh` checks card-before-erase, acknowledgement and bare-keep controls.
+  Keep the console capture mode 0600 and send the setup token to authentication through stdin.
+  This checks miner startup against the guest’s SSH listener, not an accepted share. Then
+  stage a chosen token and valid config on the ESP before the first removable-media
   boot, authenticate case and prefix variants, and check prefilled answers with no disk selected.
   Reboot with malformed JSON and require serial rejection with a blank form carrying the reference
   wallet placeholders. A rejected operator file skips previous-install prefilling; an absent file
@@ -182,10 +316,13 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
 - **setup-defaults** — a fresh 40 GiB guest accepts the wizard defaults without a Tari override; waits up to 900 seconds for provisioning to settle without failed setup before checking persisted choices and login; proves Tor sync, XvB off, persisted choices, a generated working dashboard login, and firstboot/system journals free of bcrypt credentials.
 - **provision** — submit a config through the wizard's real HTTP flow and require the STACK to
   come up: wizard accepted, setup ran, images pulled and verified, containers running, dashboard
-  served, generated login authenticating, firstboot and system journals free of bcrypt credentials,
+  served, generated login authenticating, the onion header state matching Tor and the rendered
+  environment, both client-key forms returned through control with an applied audit row and timed
+  host-result redaction, firstboot and system journals free of bcrypt credentials,
+  state-failure diagnostics limited to HTTP/curl status and agreement booleans,
   built-in miner up. Journal reads must succeed and contain entries; the check never prints matched hashes. The Tor-only egress enforcement backstop — a real clearnet dial from a
   mining container, which must be DROPPED while the same container still reaches clearnet through
-  Tor's SOCKS — runs on EVERY path through this phase, including the aborting ones, and reports RED
+  Tor's SOCKS (up to three attempts, with retries isolated by SOCKS username, [#2619](https://github.com/p2pool-starter-stack/pithead/issues/2619)) — runs on EVERY path through this phase, including the aborting ones, and reports RED
   when it could not be exercised on an otherwise-green phase. It used to sit at the tail of the
   successful path, so every battery to date skipped the product's stated security property silently
   ([#2059](https://github.com/p2pool-starter-stack/pithead/issues/2059)).
@@ -210,9 +347,15 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   The state, TCP and log diagnostics are read-only too. Without an applied reserved-node approval
   the leg does not run, and says so in one red row.
   Before the successful attempt, an
-  unreachable remote node must be refused by preflight with its safe form values retained; a
-  separate injected post-validation setup fault must open a recoverable failed page and retry
-  with those values. The successful wizard submission names the appliance `fixture-box`; the
+  unreachable remote node must be refused by preflight with its safe form values retained, and
+  a name resolving only to the bench's reserved node's private address must be accepted and
+  pinned to that resolved address, not the name (#2351; skipped, missing, without a reserved
+  node configured). Because a configuration preview lists only changed values, the later
+  reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
+  endpoint as shown when the preview lists it, or when the live config already uses that host and
+  the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable
+  failed page and retry with those values. The successful wizard submission names the appliance
+  `fixture-box`; the
   running kernel, rendered dashboard address, served certificate and active mDNS service must all
   agree on that identity. The guest carries an unrouted documentation-range global IPv6 address
   and a ULA before submit; after provisioning, the pinned site, LAN v4 and ULA binds/listeners,
@@ -286,16 +429,22 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   bundle stamped with a version no release carries. Its copied build tree opts into the
   harness-only synthetic compose path, names its compose file explicitly, uses the resolved
   signing material, and records the file hash in `COMPOSE_SOURCE`, so the build does not need a
-  git origin or a local dev-key directory. The
+  git origin or a local dev-key directory. Its stamped bundle, its build log and the stamped
+  `pithead-os-rootfs-<marker>` image tag its build creates live inside the leg's own temp
+  directory, and the leg removes them all when it ends — success or failure — because nothing
+  the leg writes on the host may outlive the job (#3299). The
   resulting slot cannot bring the stack up and falls back uncommitted: the
   previous slot's boot must put the `/data` floor back from the record the raise left, and the same
   fall-back with the record deleted must leave the floor alone and make `os-update` refuse with the
   failed-update premise. The power-cut leg (M10, #2067) then cuts power three times WHILE the
   provisioned stack is live — every earlier power cut in the battery landed on a bare guest
-  (`fault`) or was a clean reboot; this is the first that hits a provisioned one. After EVERY cut,
+  (`fault`) or was a clean reboot; this is the first that hits a provisioned one. Before each cut,
+  poll the monerod height up to 18 times, 10 seconds apart. An empty result fails the row and
+  returns before flushing or cutting power. A non-empty result that is not a non-negative
+  integer also fails before flushing or cutting power. After EVERY cut, the leg
   asserts every container returns and provisioning settles within 900 seconds without failed setup
   before recovery checks or the next cut, the image store stays runnable (the #1029 class — present, digest-matched
-  and unrunnable — checked the same way the product's own `repair_broken_image_store` checks it),
+  and unrunnable — checked for the zero-length layer metadata `repair_broken_image_store` looks for),
   monerod stays readable at or above the height read and flushed to disk just before that cut
   (its default db-sync-mode does not fsync each block (batched flushes), so an unflushed height
   is not owed back; #2557), and the miner and the boot-gated slot commit both survive. A KVM
@@ -346,21 +495,48 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   discards the hosts overlay, matching the appliance boot contract.
   `selftest-rig-share-power-cut.sh` exercises recovery polling, worker identity, credential
   transport, cleanup and the real harness’s PASS/FAIL accounting without guests.
+  After the address arm the leg asserts the M11 hashrate floor (#3996): the rig's own
+  RigForge feed must report a nonzero hashrate (`rig_share_hashrate_wait`). The M12 adopt leg
+  (#3069) runs after the power cut (`tests/os/rig-adopt-leg.sh`): it enables the
+  coordinator's control channel, previews and commits an adoption with typed `APPLY`, polls
+  until the worker reads adopted with a reachable API, pushes one reversible `watchdog_interval_min`
+  change to `applied` by its exact `change_id` — never `DONATION`: the rig mines to the
+  coordinator's stratum during this leg, and the only probe from a fleet-standard `DONATION` 0 is
+  upward, which donates the dev fee to XMRig (#4184) —, checks the pools sha256 unchanged, restores the
+  original value, and proves the unpinned bench host still cannot reach the control port;
+  `selftest-rig-adopt.sh` covers those paths without a guest.
   A bench with no reserved remote Monero node counts the share and power-cut checks as `missing` leg skips, using
   the same inputs as the `stack` phase. The final "Set up again" leg submits
   `role=pithead` to select the coordinator without a local miner, then requires the
   `pithead` role marker, coordinator config creation and removal of rig data.
   `selftest-setup-again-coordinator.sh` exercises that POST and rejects a `both`
   marker with fake transport; the real transition runs in the `rig` phase.
+  The rig-update leg (`tests/os/rig-update-leg.sh`) also drives RigForge's `POST /update-check`
+  (rigforge#700) twice: against the bench-local release seam, and over Tor against the real release
+  channel, after which no Tor may be left running. An image whose RigForge does not ship the route
+  records one `by-design` skip per call. An image that ships it without the unit on the rig, or a
+  rig the probe cannot read, fails the leg (`selftest-rig-update-route.sh`).
 - **rigmedia** — M14, #1829/#2069: the other rig a user can have. Boots the image as removable
   media beside a blank internal disk (the install phase's own boot shape, USB bus,
   `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
   stick, no containers, volatile journald, an unaided reboot returns it mining, and the blank
   disk stays byte-for-byte untouched. Reaching the wizard again from a stick-run rig needs the
-  bootloader path (#1318) and is not this leg's job.
+  bootloader path (#1318) and is not this leg's job. Its update leg (#4543,
+  `rigmedia-update-leg.sh`) runs `pithead rig-update check` and `install` against the bench-local
+  release seam with the running version aged: Tor is asserted idle before and after the check and
+  after the update, the other slot boots and self-commits, the rig mines through a second boot,
+  and role, `rig.json`, both tokens and the minted `rig_id` in RigForge's config are unchanged
+  (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
+  seam reads the real release channel over Tor, retrying an HTTP 403 or 429 answer on the same
+  bound as the disk rig's check (`rig-update-channel-check.sh`), and requires Tor stopped
+  afterwards. The two
+  rig-id rows require the 32-hex `rig_id` read before the update to be the one read after it and
+  on the second boot.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a separate settings stick carrying a changed `config.json` and
-  reboots. Asserts the exact diff appears on the console (the changed wallet address in full, read
+  reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
+  never-fundable key the v1.20.0 restore fixture derives from its public seed, because the stick
+  needs a second primary address; the starting payouts are the wallets from the environment. Asserts the exact diff appears on the console (the changed wallet address in full, read
   directly from the serial file so an early match cannot be lost to a broken pipe, a changed secret
   only named, never shown). The countdown applies the change, settings the minimal stick did not
   name are preserved, and the applied file is consumed. A second reboot proves pulling the stick
@@ -383,8 +559,40 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   write a real USB stick produces, on a disk this harness can actually destroy mid-write. The bar
   is the same as #1029 itself: the next boot either repairs the image store or refuses with a
   legible console message, never silence, and the wizard must still serve afterwards.
-- **reset** — the shell-less box's last resort, never before run against a real disk. Leg 0 runs
-  the cheap tier first, on the same provisioned guest: `pithead config-reset -y` must clear
+  Fault E (#4038) runs `recovery-bundle` on the fault guest with no container running and a
+  deliberately failed pithead unit and a dummy unit installed at run time; the archive is a zip taken with
+  `--since` and `--until`, mode 600 under `/data/pithead/support-bundles`, and must hold the failed unit's
+  journal line with its seeded `--rpc-login` redacted and no copy of the value anywhere in the archive, the dummy unit's file, the whole-journal, kernel and boot-list files and a manifest with
+  the journal facts; its path must appear on the serial console, which also records how many quadlet
+  container units carried journal lines.
+- **reset** — first, boot the real **Set up again** menu entry on a provisioned coordinator
+  with local chains and the non-default nano pool. Each setup-again session separately checks
+  the current boot journal for a minted token, the new-boot serial slice and tty1 text from
+  `/dev/vcs1`. `wizard-console-leg.sh` restarts both gettys during a paused direct announcement
+  and requires the current URL and token before releasing it; disabling issue publication is
+  its negative control. Bounded console captures and getty properties are retained between `BEGIN setup-console`
+  and `END setup-console` markers in the collected rig log.
+  `selftest-wizard-console.sh` checks publication, replacement, cleanup and failed verdicts.
+  The authenticated wizard must name the saved
+  coordinator role (`pithead`, or `both` for an appliance whose own miner the 2.1.0 defaults enable)
+  and prefill its answers with secrets blank; the on-disk role marker must equal the named role.
+  POST **Keep it** through the wizard;
+  require the original dashboard login, unchanged configuration and host identity, both chain
+  sentinels, resumed Monero height and the same onion address. Boot the entry again and submit
+  the served config; require the credentials card's login and the same chains and identity.
+  Both returns poll for successful setup completion, HTTP 200 with the dashboard's
+  `sync.monero` state object, and resumed height. A timeout reports the stage, height verdict,
+  HTTP status, curl exit and setup verdict without response bodies or credentials.
+  `coordinator-setup-again-leg.sh` implements this leg; `selftest-coordinator-setup-again.sh`
+  uses the generated dashboard response fixture and drives failure controls without a guest.
+  `selftest-confirmed-setup.sh` drives the real installed wizard and setup functions with host
+  effects stubbed: accepted forms re-provision, Keep it and rejected forms do not, provisioning
+  errors reach the retry path, restored browser submissions skip the new-node preflight,
+  and direct headless setup still refuses a deployed machine.
+  Saved-answer comparisons exclude the read-only `config_version` host stamp, which the wizard
+  omits. The selftest runs the sanitizing query against a stamped config with populated secrets;
+  a prefill failure reports only fixed shape verdicts and a changed-answer count.
+  Leg 0 then runs the cheap reset tier on the same provisioned guest: `pithead config-reset -y` must clear
   `config.json`/`.env`/`Caddyfile` and the Tor-only egress firewall, re-arm the first-boot wizard
   while `pithead-boot` stands down (the two systemd conditions come out opposite), and keep every
   data directory — asserted by resubmitting the same config through the wizard's real HTTP flow
@@ -405,7 +613,11 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   it comes back to the wizard with the provisioned config and old container images gone, the
   seeded dirs back, and a FRESH host identity (SSH host-key fingerprint, machine-id) — the deep
   tier keeps nothing of the old owner's. Leg 2 corrupts the data partition's ext4 magic and
-  asserts the wedged-`/data` recovery reformats it rather than bricking.
+  requires repair with the survival sentinel intact and no additional ESP wipe record.
+  It polls `vm_state` before touching the stopped disk and calls `vm_start` only after
+  detaching the loop device. `selftest-reset-lifecycle.sh` checks lifecycle routing,
+  operation order and failure handling without a guest. A successful current-head
+  `tier4-kvm` reset job remains required to prove the boot and persisted-state paths.
 - **image-upgrade** — boot the submitted appliance image, create a sparse loop-mounted XFS with
   reflinks under the disposable guest's writable data partition, verify and install the published
   v2.0.0 bundle without modifying it, then invoke the existing image-upgrade harness against the
@@ -427,11 +639,38 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   mountpoint or loop-mount half of reflink setup) and integer exit status; command output, tokens,
   keys, signature material, and topology stay hidden. Its EXIT trap stops the stack, unmounts the
   XFS, and removes the sparse file.
+- **realupgrade** — opt-in, not run by `all` (#4193). Fetches the newest published appliance image
+  older than the tree's `VERSION` (override: `PITHEAD_REALUPGRADE_OLD_TAG`), verifies its `.sha256`
+  asset (the release publishes no signature for the image) and records the digest. A release image
+  trusts only its baked RAUC keyring, so a scratch copy in the job workspace is patched offline
+  with `losetup -Pf`: the dev signing certificate is appended to `/etc/rauc/keyring.pem` beside the
+  release certificate, `/etc/pithead-variant` is set to `debug` (the dev-chain candidate is a debug build, and the dashboard refuses a variant change), and a oneshot unit seeds the update-seam base URL and the chain-data
+  sentinels once the stack checkout exists on `/data`. The planted paths and the certificate counts before and after go
+  into the evidence file; the keyring is the only trust anchor the update path checks (it has no
+  separate cosign key). If the copy will not mount or boot, the phase fails and reports; it never
+  falls back to a nightly image. The release image has no SSH, so the guest is provisioned through
+  the wizard and aged through the dashboard API (pinned host name, non-default stratum port,
+  changed password) with a bench-side stratum client attached. The candidate is built from this
+  tree with the dev chain through the existing `_build_bundle` path, and the update runs through
+  the dashboard (check, download, verify, install, ordered reboot). The commit must arrive inside
+  the boot-gate timeout plus 50% with no reboot offered while the new slot verifies. A 10-minute
+  soak with one extra reboot then checks doctor, failed units, slot state, config, login, wallets,
+  sentinels, TLS fingerprint and SANs, mDNS and the stratum client. The negative control hard-resets
+  the uncommitted slot until RAUC falls back and requires a `rolled_back` verdict and a still-saveable configuration. From v2.0.3 (the first build carrying the #3909/#3910 fixes) the verdict must also be flagged `interrupted` with a blocking list naming
+  "interrupted before the update was verified"; on older N-2 images the cause row is a counted `missing` leg skip ("the N-2 image predates v2.0.3, the first build with the #3909/#3910 fixes (#4338)") and the leg passes on `rolled_back` alone. A head-built old slot cannot stand in: with the candidate's VERSION it records `updated` after a hard reset, and with a lowered baked VERSION the first-boot wizard asks the staging registry for images tagged with that lower version, which it does not hold (#4338). The stratum row asserts only that the port accepted a connection after the extra reboot; accepted shares need a synced chain and are not covered. The typed `REBOOT`
+  confirmation is a dashboard UI gate with no API surface, so the phase posts the reboot action and
+  the Playwright suite owns the typing. Every leg logs a timestamped `realupgrade-leg` line.
+  `--phase realupgrade-main` runs the upgrade and soak legs and `--phase realupgrade-negctl` the
+  negative control, each on its own fresh guest, so the 240-minute cap can be met by two jobs;
+  `PITHEAD_REALUPGRADE_LEGS` (comma list of `upgrade`, `soak`, `negctl`) selects legs for a local run.
+  On failure the job keeps the pithead-boot journal, verdict JSON, grubenv and doctor output in
+  `pithead-os-serial.log.realupgrade-<leg function>` (for example `realupgrade-_ru_upgrade_and_soak`). Guest-less logic is covered by
+  `tests/os/selftest-realupgrade.sh`.
 - **stack** — one stack suite, two channel harnesses (#2062, `docs/dev/testing-strategy.md` § J):
   provisions a guest in remote-node mode from the first wizard submit (`monero.mode=remote` at an
   already-synced bench node; `tari.mode=remote`, or `off` per #1855 when no reserved Tari node is
   set) so the sync gate clears in minutes instead of never, then runs `tests/integration/run.sh` —
-  the DIY gate that `release-gate.yml` runs and that has never once driven the appliance runtime
+  the DIY gate, which has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
   --auth-fail-closed` against the `remote-main-secure-tari` scenario, then
@@ -460,11 +699,15 @@ runbook in [`docs/dev/release-server.md`](../../docs/dev/release-server.md).
   (#2443, needs a seeded chain) and `--xvb-routing-smoke` (#2444, its probe discards its own
   diagnostics, so the red is unreadable).
 
-`--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|stack|tor-heal|all`
+`--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-saturated|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all`
 scopes the run. A failed assertion is recorded and the run carries on, so one bench boot collects
-the whole battery; the run exits non-zero if anything failed. `all` means every phase except
-crossupdate and tor-heal, including image-upgrade, fault, reset and stack, and the full run is required once for
-every RC candidate.
+the whole battery; the run exits non-zero if anything failed. Standalone `all` means every phase
+except crossupdate, the realupgrade phases and the opt-in heal and re-dial phases, including image-upgrade, fault, reset and stack.
+
+Every RC candidate needs the full battery, but not as one bench-ci `phases: ["all"]` job: that
+exceeds the 240-minute cap, and bench-ci refuses it before job creation. Submit the phase groups in
+[the release procedure](../../docs/dev/releasing.md#which-gates-are-automated-and-which-are-not).
+Completed rows stay valid when a later phase fails or times out.
 
 Every phase is called through `_run_phase` (#2356), the one place `run.sh` invokes them from: if a
 phase call adds nothing to the pass/fail count or any skip bucket — the shape a required input
@@ -482,31 +725,64 @@ gives the guest only the first IPv4 address; a host with no IPv4 address fails a
 `monero-node-address` or `tari-node-address` input failure that does not print the host. The guest
 script prints `stage=<name> passed` or `stage=<name> failed` (with `primitive=tcp zmq` or
 `primitive=rpc http` for the remote-node probe) to its serial console and the harness log. These
-lines never include a host or port. Local-chain directory
-continuity is outside this lean-storage gate and tracked by
-[#2176](https://github.com/p2pool-starter-stack/pithead/issues/2176).
+lines never include a host or port. During the gate the script runs the shipped
+`pithead-miner-recovery` agent every 30 seconds against the install directory (`current`), because the guest has
+no `/data/pithead` for the appliance timer, and prints `miner recovery agent restarts during the gate: N`
+(#4783). Local-chain directory
+continuity runs as the phase's last leg (#2225) when `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench
+directory holding `chain.img` (a prepared Monero chain filesystem image) and a writable `copies/`
+directory. The leg clones `chain.img` into `copies/` with `cp --reflink=always`, attaches the clone
+to a fresh guest, runs the gate in local-Monero mode and removes the clone when the run ends. An
+aborted run removes it in the EXIT cleanup after the guest is destroyed, and a `--keep` run leaves it
+for the kept guest. Each run first deletes `gate-*.img` clones older than 12 hours from `copies/`,
+which bounds what a killed run or a host reboot leaves behind, and a `--keep` clone goes the same way once it is that old. The source image is never written;
+the leg fails if its size, mtime or inode changes. The root path may use only letters, digits and `/ . _ -`. With the variable unset the leg
+records one counted `by-design` skip.
 
 The final summary carries the same missing/by-design/covered skip vocabulary as the integration
 harness (`tests/integration/lib/skip-accounting.sh`, #1083/#1444), sourced rather than
 re-implemented so the two tier-4 summaries read the same way (#2064). It prints the three buckets
 separately — scenarios, phases, legs — and the class breakdown under them in the integration
-summary's own wording, so the two can be compared line for line. A green `--phase all` ends with
-its five skip rows accounted like this:
+summary's own wording, so the two can be compared line for line. For a run with no other skips,
+the rig and update phases contribute six skip rows:
 
 ```
 os harness: <N> passed, 0 failed
-skipped: 0 scenarios, 0 phases, 5 legs
-  of which: 3 missing (an input would have run it), 1 by-design (this run's mode excludes it), 1 covered elsewhere
+skipped: 0 scenarios, 0 phases, 6 legs
+  of which: 2 missing (an input would have run it), 3 by-design (this run's mode excludes it), 1 covered elsewhere
 ```
 
-The pass total is the part that tracks the run; the five skip rows are what `--phase all` always
-enumerates — the rig phase's one by-design row, the update phase's three missing rows, and leg 4's
-covered row. A bench whose reserved Monero node requires an RPC login adds a sixth, the provision
-phase's reserved-node commit (`6 legs`, `4 missing, 1 by-design, 1 covered`; see the remote-node
-row below). Narrower invocations print a subset and nothing else: `--phase update` drops the
-by-design row (`4 legs`, `3 missing, 0 by-design, 1 covered`), which is the rig phase's,
-`--phase rig` prints that row alone, and `--phase provision` prints only the reserved-node row,
-and only on a credentialed bench.
+These six rows are the rig phase's three by-design rows, the update phase's two missing rows,
+and leg 4's covered row. Two of the rig phase's rows are the RigForge `POST /update-check` calls,
+skipped while the pinned RigForge does not ship that route; a RigForge that ships it runs both,
+which leaves four rows with one by-design. `--phase update` contributes three rows (`2 missing,
+0 by-design, 1 covered`), and `--phase rig` contributes its three by-design rows. These counts
+assume update leg 4 reaches its commit verdict; otherwise its covered row becomes missing.
+
+Conditional skips add to these counts. An unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the
+image-upgrade phase's by-design row, and a reserved Tari node that is unset or given as an IPv4
+address adds the provision phase's missing accepted-by-name row (#2351). Without Node.js on the
+harness host, the rig phase adds one missing leg for the card's rendered text (#1867). Without
+reserved Monero-node inputs, it adds two missing legs for coordinator mining (#2063) and recovery
+after a coordinator power cut. Other phases also count their unavailable-fixture skips. The provision
+phase's reserved-node row is a mandatory assertion, including when the node requires an RPC login;
+missing required inputs fail rather than add a skip.
+
+A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
+(#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own
+summary line is replayed, so an earlier diagnostic that carries the same words is ignored, and every line of the block is kept even when its class is unknown or its reason spans lines.
+Terminal controls are stripped and the text is redacted. The per-skip warnings and bullets that the
+`(#1397)` row selector would otherwise forward a second time are dropped on a pass. The gate's
+capture is still deleted afterwards, and a failing channel still prints the whole capture.
+
+`--require-complete` (#3996) turns `missing` into failure material: the release rig/rigmedia/media
+split is submitted with it (`docs/dev/releasing.md`; the flag goes to each phase of that split), and the run then prints a failed row and exits non-zero when
+any row skipped for a missing input, so the accepted-share row can never pass as a skip on the job
+that gates a release. Until bench-ci#2480 puts `node` on the tier4-kvm harness host, the rig
+phase's #1867 card-render row is itself one of those missing skips, so that split fails closed on
+it by design. `by-design` and `covered` skips stay accepted — the flag asks one question: did the
+job get every input it said it would run with? The verdict is the pure `require_complete_verdict`
+in `tests/os/require-complete-verdict.sh`, covered by `selftest-require-complete.sh`.
 
 A row that cannot apply to the guest under test is a named, counted skip, not a silently absent
 row or a folded-in early return. Which class it takes is decided by one question, and the answer
@@ -516,25 +792,47 @@ box have covered it?**
 - `by-design` — no. A rig guest has no dashboard, control API or compose stack, so the
   dashboard-scoped legs cannot apply to it under any phase. Recorded at phase entry, before the
   first fallible step, because a fact known before anything runs must not be reported only by the
-  runs that get far enough to reach it.
+  runs that get far enough to reach it. A RigForge that predates `POST /update-check` is the same
+  class: the pin fixes what the image ships, so a release run cannot supply the route. That is read
+  from the rig, so it is recorded where the leg runs.
 - `covered` — it was proven elsewhere in THIS run, and the reason says where. The update phase's
   legs 1-3 never provision, so nothing pithead-boot owns runs there; leg 4 provisions the same
   guest and asserts the commit verdict, so the row is recorded **after** leg 4, classed on what
   leg 4 actually did. A leg 4 that returned early downgrades it to `missing` — a skip that claims
   cover on a run where nothing covered it is worse than no skip at all.
-- `missing` — yes, and this is the only class that is a gap. The held-chain release, the
-  boot-menu version repair and the /data-floor restore (#2055 G1) are all pithead-boot's, all
-  unreachable from `--phase update`, and all proven by `--phase provision` or `--phase all`.
-  Calling them `by-design` would book a real, reachable gap as accepted.
+- `missing` — yes, and this is the only class that is a gap. The held-chain release and the
+  /data-floor restore (#2055 G1) belong to pithead-boot, remain unexercised by `--phase update`,
+  and are proven by `--phase provision` or `--phase all`. Calling them `by-design` would book
+  a real, reachable gap as accepted.
+
+Boot-menu version repair runs through `pithead-boot-version.service` on provisioned and
+unprovisioned guests, once the ESP is mounted. The update phase replaces the initial slot's
+version metadata with the plain version, restarts that service, and requires the build label
+restored in grubenv. It also checks both slot titles in the serial menu after the committed
+update. This repair is an assertion, not a missing skip.
 
 This is distinct from the remote-node row below, where a missing input stays a counted
 **failure**: the classes are for rows the configuration excludes, never for inputs the bench
 forgot.
 
+The battery has no wallet defaults. `PITHEAD_OS_PAYOUT_MONERO` and `PITHEAD_OS_PAYOUT_TARI` are
+required on every run and every phase; the test host passes in the owner's addresses. When either
+is unset or empty, `run.sh` exits non-zero before `require_host`, before any guest exists, naming the
+missing variable and never a value. Every guest the battery configures pays those wallets,
+including the media sticks, whose guest never reaches a chain node. GitHub-hosted checks run no
+battery, so they need neither variable.
+The v1.20.0 restore fixture (`tests/os/fixtures/v1.20.0`) deliberately restores a
+throwaway identity and a fixture donor id on a guest whose node hosts are the unreachable fixture
+address, so it never mines; the restore leg asserts that host is unchanged after the restore. XvB keeps its default
+`xvb.donor_id` of `auto`, the first 8 characters of that Monero address, so XvB hash is the
+owner's; `selftest-owner-payouts.sh` fails if any guest config sets the donor id explicitly.
+
 The provision phase's remote-node consumer row is mandatory and takes reserved, reachable test
 nodes from `PITHEAD_OS_MONERO_NODE_HOST`, `PITHEAD_OS_MONERO_RPC_PORT`,
 `PITHEAD_OS_MONERO_ZMQ_PORT`, `PITHEAD_OS_TARI_NODE_HOST`, and
-`PITHEAD_OS_TARI_GRPC_PORT`. `PITHEAD_OS_MONERO_NODE_USERNAME` and
+`PITHEAD_OS_TARI_GRPC_PORT`. Like image-upgrade, the provision, stack and rig phases resolve the
+Monero node host on the test host and give the guest its first IPv4 address, because Pithead
+refuses a name there. `PITHEAD_OS_MONERO_NODE_USERNAME` and
 `PITHEAD_OS_MONERO_NODE_PASSWORD` may be empty when the test node allows it; when supplied they
 must be disposable test-only credentials, never an operator credential. Supply these to the
 root-run battery without overriding `HOME`. The login is a Monero-node credential, not endpoint
@@ -557,6 +855,15 @@ On a failed current-startup Tari round trip, the row first searches the full cur
 runtime predicate as a bounded reason, and allowlisted Monero/Tari RPC and sync fields from the
 guest's existing authenticated dashboard clients. Those readiness fields are diagnostic only: the
 current-process `uses chain_id` handshake remains the pass assertion.
+
+The `stack` phase's lifecycle reset-restore leg also restores while firstboot is starting.
+After the ordinary open-page restore, it resets again and restarts the guest's firstboot
+service with a temporary test wrapper. The wrapper pauses console announcement after the
+entry check and before round opening; the real encrypted CLI restore lands configuration
+before startup resumes. The leg requires successful firstboot exit, removal of the wizard,
+free HTTP/HTTPS ports before `up`, a stable Caddy and a dashboard response. It removes the
+runtime service override afterwards. `selftest-wizard-startup.sh` covers startup, round
+preparation, retained retry configuration and installer behavior without a guest.
 
 ## Static verification
 
@@ -652,4 +959,25 @@ uses canned readings, pure instrument parsers and stubbed SSH to prove these con
 including clock-advanced missing-day recovery, failed SSH recovery, refusal to start with
 a sync exemption and retention of mismatch evidence. Linux CI runs it through the
 shell suite; the Shell workflow also runs it on `macos-latest` with system Bash 3.2
-and Homebrew Bash, keeping GNU utilities off PATH.
+and Homebrew Bash in one job, keeping GNU utilities off PATH. The macOS job is
+requested only when the probe, its libraries, the dashboard HTTP helper the
+self-test loads or the workflow change (or on a push),
+and an always-reporting check passes when it is skipped.
+
+## Focused two-slot config-reset recovery
+
+Run `--phase recovery`; the phase is not part of `--phase all`. It downloads the latest
+published appliance image, verifies its `.sha256`, and gives a scratch copy the candidate's
+test signing certificate, the harness SSH key and the `debug` variant stamp. It provisions
+that release in slot A, installs the candidate into B with `os-update` and waits for B to commit itself, then runs
+`config-reset -y` and wizard setup. The reset runs through `reset-config-probe.sh` with its
+unmount retry off, so Compose shutdown must exit 0 on its first attempt. It records every
+project container ID, including stopped instances, and requires each of them to be gone
+before provisioning, after setup and after the extra reboots. The first readable census decides;
+an engine that stays unreadable fails.
+
+Monero and Tari chain sentinels, the machine identity and the Tor hidden-service keys must
+survive. The dashboard must own the web ports, B must remain committed, and A must still
+hold the previous release. Factory reset, archive restore and Set up again are not covered.
+`selftest-recovery.sh` and `selftest-recovery-flows.sh` are the tier-1 controls, run by
+`make test-os-selftest`.

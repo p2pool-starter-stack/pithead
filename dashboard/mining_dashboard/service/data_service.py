@@ -22,6 +22,7 @@ from mining_dashboard.collector.system import (
     get_cpu_avx2,
     get_cpu_usage,
     get_disk_usage,
+    get_host_resource_samples,
     get_hugepages_status,
     get_load_average,
     get_memory_usage,
@@ -75,7 +76,7 @@ from mining_dashboard.service.data_xvb_sync import (
 )
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.notify.telegram_commands import format_daily_summary
-from mining_dashboard.service.workers import worker_refresh
+from mining_dashboard.service.workers import worker_identity, worker_identity_poll, worker_refresh
 
 logger = logging.getLogger("DataService")
 
@@ -175,8 +176,8 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     # 3. Augment with Direct Worker Stats (Uptime, Hashrate) via Local API
                     worker_results = await self._prober.probe(worker_client, proxy_workers)
 
-                    # Reconcile pending rig edits and flag out-of-band edits using this poll.
                     await self._reconcile_worker_config(proxy_workers, worker_results)
+                    await worker_identity_poll.observe_poll(self, proxy_workers, worker_results)
 
                     # 3a-2. Out-of-band audit (#530): a config.json change not made through the
                     # control channel, plus mirroring the #33 log into the durable audit_events
@@ -191,9 +192,8 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     final_workers = _merge_direct_stats(
                         proxy_workers, worker_results, active_pool_port
                     )
-                    # 3b. Track per-worker connection lifecycle: fill true uptime for online workers
-                    # (#169) and drop stale offline rows past the fall-off window (#182).
                     final_workers = self._lifecycle.update(final_workers, time.time())
+                    worker_identity.mark_duplicates(self, final_workers)
 
                     total_hr, total_h10 = _aggregate_hashrate(final_workers)
 
@@ -236,21 +236,12 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
 
                     monero_sync = await get_monero_sync_status()
                     tari_sync = await tari_client.get_sync_status()
+                    tari_sync.update(tari_client.sync_probe)
 
-                    # Raw per-node "fully synced" signals for the sync gate (Issue #35),
-                    # captured BEFORE the network-height UI override below. `chain_synced`
-                    # counts only an explicit reachable, not-syncing reading, so an unreachable
-                    # node or an empty result is never mistaken for synced (#31, #2472). Reading
-                    # the raw signal also avoids a deadlock: the height override is fed by
-                    # p2pool's stats file, which reads 0 while p2pool is held — falsely
-                    # "syncing" forever.
                     monero_synced = chain_synced(monero_sync)
                     tari_synced = chain_synced(tari_sync)
+                    worker_monero_down = await self._worker_monero_down(monero_sync, False)
 
-                    # Auto-transition a clearnet initial-sync node back to Tor once it's synced
-                    # (#234). Reuses the synced signals above; the supervisor writes a persistent
-                    # marker + restarts the daemon (which then comes up Tor-only). Returns whether
-                    # each chain is still EXPOSED on clearnet, for the UI banner.
                     monero_clearnet_exposed = await self.clearnet_supervisor.maybe_transition(
                         "monero", "monerod", MONERO_CLEARNET_SYNC, monero_synced
                     )
@@ -270,13 +261,9 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         self._last_monero_sync = {
                             k: monero_sync[k] for k in ("percent", "current", "target")
                         }
-                    if network_stats.get("height", 0) == 0:
+                    if network_stats.get("height", 0) == 0 and not monero_sync.get("refused"):
                         monero_sync["is_syncing"] = True
                         if "percent" not in monero_sync:
-                            # An RPC blip mid-sync must not reset the card: monerod grinding
-                            # at 99% flashed "Synced 0 / 1" whenever a poll came back empty
-                            # (bench-reported). Hold the last real figures; the bare
-                            # placeholder is only for a machine that has never reported any.
                             monero_sync.update(
                                 self._last_monero_sync or {"percent": 0, "current": 0, "target": 1}
                             )
@@ -293,7 +280,11 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     tari_syncing_passive = is_tari_syncing and not global_sync
 
                     if global_sync:
-                        if not is_monero_syncing and "percent" not in monero_sync:
+                        if (
+                            not is_monero_syncing
+                            and "percent" not in monero_sync
+                            and not monero_sync.get("refused")
+                        ):
                             h = network_stats.get("height", 1)
                             monero_sync.update({"percent": 100, "current": h, "target": h})
                         if not is_tari_syncing and "percent" not in tari_sync:
@@ -320,27 +311,18 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     monero_sync["stale"] = monero_stale
                     self._observe_monero(monero_sync)
 
-                    # 4. Sync gate (Issue #35): hold p2pool + xmrig-proxy until the required
-                    # chain(s) first sync, then release. monerod must be synced; Tari must be
-                    # synced too unless it's non-blocking. #31's runtime failover only applies
-                    # once released — before that there are no workers to fail over, and it
-                    # keeps the two features from both driving xmrig-proxy.
                     await self._apply_sync_gate(
                         monero_synced
                         and (tari_synced or not TARI_REQUIRED or self.sync_gate_monero_only)
                     )
                     if self.miner_released:
-                        await self._apply_worker_rejection(monero_down, tari_down)
+                        await self._update_mining_guard(monero_sync, p2pool_stats)
+                        await self._apply_worker_rejection(
+                            worker_monero_down if self.monero_backups.nodes else monero_down,
+                            tari_down,
+                        )
 
-                    # 5. Operator alerts (Issues #121/#45): push debounced node/worker/sync/host
-                    # edges to Telegram. Consumes the flags computed above; worker presence is only
-                    # tracked while the proxy is actually serving (miner released and not rejected) —
-                    # its intentional absence otherwise must not read as offline. Disk usage is read
-                    # once here and reused in the snapshot below. No-op unless Telegram is configured;
-                    # never raises.
                     disk_usage = get_disk_usage()
-                    # Host-perf snapshot (#104), read once and reused for both the alerts and the
-                    # system panel below. Cheap /proc reads.
                     hugepages = get_hugepages_status()
                     memory = get_memory_usage()
                     avx2 = get_cpu_avx2()
@@ -482,11 +464,14 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             "pool": p2pool_stats,
                             "network": network_stats,
                             "tari": tari_stats,
+                            "sync_status": self.sync_status.observe(self, monero_sync, tari_sync),
                             "monero_sync": monero_sync,
                             "tari_sync": tari_sync,
                             "global_sync": global_sync,
                             "tari_syncing_passive": tari_syncing_passive,
                             "workers_rejected": self.workers_rejected,
+                            "stratum_closed": self.workers_rejected,
+                            "mining_pause": self.mining_guard.pause,
                             "miner_released": self.miner_released,
                             "sync_gate_monero_only": self.sync_gate_monero_only,
                             "miner_held": self.miner_held,
@@ -499,12 +484,13 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                                 "avx2": avx2,
                                 "load": get_load_average(),
                                 "cpu_percent": get_cpu_usage(),
+                                "host_resources": get_host_resource_samples(),
                             },
                             "stratum": stratum_raw,
+                            "tor_health": container_states.get("tor"),
                             "timestamp": time.time(),
                         }
                     )
-
                     is_xvb = "XVB" in current_mode
                     p2pool_hr = 0 if is_xvb else total_hr
                     xvb_hr = total_hr if is_xvb else 0
@@ -576,20 +562,9 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             )
                         self._last_worker_capture = now_ts
 
-                    # 6b. Healthchecks.io dead-man's switch (Issue #79). Ping each cycle so the
-                    # external monitor alerts on the *absence* of a ping if the host ever dies
-                    # (power loss, crash, NIC death) — a pure "is the stack alive" liveness signal.
-                    # Node-health alerting (a node down while the box is up) is out of scope here;
-                    # that's the Telegram alerter's job (#121). The client throttles and fails
-                    # silently; `enabled` is just "a ping URL is set", so an unconfigured stack
-                    # never pings.
-                    if self.healthchecks.enabled:
-                        await asyncio.to_thread(self.healthchecks.ping)
-
-                    # 6c. Tor guard self-heal (#424): when opted in, probe Tor clearnet egress
-                    # (self-throttled) and restart tor if it's stuck on a failing guard —
-                    # bounded, cooled-down, loud. Off (the default) this is a plain no-op.
                     await self.tor_healer.check()
+                    await self.p2pool_healer.check(p2pool_stats)
+                    await self.monerod_redial.check(monero_sync.get("health"))
 
                     # 7. External XvB stats sync over Tor (#163), throttled to every 10th iteration,
                     # and ONLY when XvB is enabled — disabling XvB must stop the egress entirely.
@@ -634,15 +609,10 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         self.rigforge_update_checker.latest_release_cached, time.time()
                     )
 
-                    # 9. Live XMR/XTM prices over Tor (#520) — ONLY when dashboard.energy.price_feed
-                    # is set (default off, so the appliance never dials CoinGecko unbidden). The
-                    # feed self-throttles (15 min) and keeps the last good prices on failure;
-                    # surfaced as state.energy price fields via build_energy.
                     await self._sync_prices()
+                    self.poll_clock.completed()
                 except Exception as e:
                     logger.error(f"Data Collection Error: {e}")
                 finally:
-                    # #1637 — the `% 10 == 0` gates above must advance even when the body raised.
-                    # A frozen counter reruns the failing step EVERY poll instead of one in ten.
                     iteration_count += 1
                 await asyncio.sleep(UPDATE_INTERVAL)

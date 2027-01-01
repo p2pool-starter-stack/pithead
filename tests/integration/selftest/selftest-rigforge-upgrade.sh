@@ -52,7 +52,9 @@ POSTQ="$(mktemp)"  # answers to successive worker-upgrade POSTs
 RESQ="$(mktemp)"   # successive /api/control/result statuses
 FLIP_F="$(mktemp)" # version the rig starts reporting once an upgrade is POSTed ("" = never)
 POST_LOG="$(mktemp)"
-trap 'rm -f "$VER_F" "$UPD_F" "$POSTQ" "$RESQ" "$FLIP_F" "$POST_LOG"' EXIT
+FLEET_PLAN_F="$(mktemp)" # "behind" makes the update-all plan list the rig and accept a start
+OUT_F="$(mktemp)"
+trap 'rm -f "$VER_F" "$UPD_F" "$POSTQ" "$RESQ" "$FLIP_F" "$POST_LOG" "$FLEET_PLAN_F" "$OUT_F"' EXIT
 
 rig_reports() { printf '%s' "$1" >"$VER_F"; }
 offers() { printf '%s' "$1" >"$UPD_F"; }
@@ -74,6 +76,13 @@ rx() {
         printf '{"workers":[{"name":"rig1","rigforge":{"version":"%s"},"rigforge_update":%s}]}' \
             "$(cat "$VER_F")" "$(cat "$UPD_F")"
         ;;
+    *"worker-upgrade-all"*)
+        if [ "$(cat "$FLEET_PLAN_F")" = "behind" ]; then
+            case "$1" in *"-X POST"*) printf '202' ;; *) printf '{"eligible":[{"name":"rig1"}]}' ;; esac
+        else
+            case "$1" in *"-X POST"*) printf '409' ;; *) printf '{"eligible":[]}' ;; esac
+        fi
+        ;;
     *"worker-upgrade"*)
         # Record the payload so "which version was proposed" is a fact about the wire rather than
         # something inferred from the leg passing.
@@ -88,7 +97,11 @@ rx() {
     *"control/result"*)
         local next
         next="$(_dequeue "$RESQ")"
-        [ -n "$next" ] && printf '{"status":"%s"}' "$next"
+        case "$next" in
+        "{"*) printf '%s' "$next" ;;
+        "") ;;
+        *) printf '{"status":"%s"}' "$next" ;;
+        esac
         ;;
     *) ;;
     esac
@@ -169,8 +182,6 @@ check_no_posts "and it POSTed nothing"
 
 echo "== the real upgrade leg (#1237) =="
 
-# The happy path: 202+id, applied terminal, the rig comes back on the new version, then the noop
-# follow-on on a precondition this run established. 3 passes + 2 = 5.
 snap
 rig_reports "1.15.1"
 offers "$UPD_AVAIL"
@@ -178,7 +189,7 @@ answers "$PENDING" "$SYNC_NOOP"
 queue_results applied
 comes_back_on "1.16.0"
 run_rigforge_upgrade rig1 >/dev/null 2>&1
-want "behind latest -> real upgrade + version readback + noop follow-on" 5 0 0 0 0
+want "behind latest -> real upgrade + version readback + noop follow-on + update-all nothing-behind" 7 0 0 0 0
 printf '%s' "$(posts)" | grep -q 'version.*v1[.]16[.]0'
 check "and it proposed the dashboard's latest, not the rig's own version" $?
 
@@ -207,15 +218,13 @@ queue_results throttled
 run_rigforge_upgrade rig1 >/dev/null 2>&1
 want "rig throttled -> by-design skip after the hand-off pass" 1 0 1 0 1
 
-# KILLS: collapsing the host's 90s poll cap into a failure. "accepted" means still running; the
-# rig's own report is the confirmation of record, so it promotes to applied once the rig settles.
 snap
 rig_reports "1.15.1"
 answers "$PENDING" "$SYNC_NOOP"
 queue_results accepted
 comes_back_on "1.16.0"
 run_rigforge_upgrade rig1 >/dev/null 2>&1
-want "accepted (host poll cap) settles to applied against the rig" 5 0 0 0 0
+want "accepted (host poll cap) settles to applied against the rig" 7 0 0 0 0
 
 # KILLS: treating any terminal as success, and KILLS double-counting one cause: a refusal reds
 # ONCE, it does not also red the version readback it made impossible.
@@ -225,6 +234,31 @@ answers "$PENDING"
 queue_results rejected
 run_rigforge_upgrade rig1 >/dev/null 2>&1
 want "rejected terminal -> exactly one FAIL" 1 1 0 0 0
+
+snap
+rig_reports "1.15.1"
+answers "$PENDING"
+queue_results '{"status":"rejected","error":"rig busy: upgrade in progress TOKEN=abc123","reason":"anti-beacon"}'
+run_rigforge_upgrade rig1 >"$OUT_F" 2>&1
+out="$(cat "$OUT_F")"
+case "$out" in *"expected applied, got [rejected]"*"error [rig busy: upgrade in progress TOKEN=<redacted>]; reason [anti-beacon]"*) check "rejected result: failure line carries masked error and reason (#4305)" 0 ;; *) check "rejected result: failure line carries masked error and reason (#4305)" 1 ;; esac
+want "rejected with error text -> still exactly one FAIL" 1 1 0 0 0
+
+snap
+rig_reports "1.15.1"
+answers "$PENDING"
+queue_results '{"status":"failed"}'
+run_rigforge_upgrade rig1 >"$OUT_F" 2>&1
+out="$(cat "$OUT_F")"
+case "$out" in *"got [failed]"*"no error text in the result"*) check "no error field -> explicit no-error-text message (#4305)" 0 ;; *) check "no error field -> explicit no-error-text message (#4305)" 1 ;; esac
+
+snap
+rig_reports "1.15.1"
+answers "$PENDING"
+queue_results "{\"status\":\"rejected\",\"error\":\"$(printf 'xy %.0s' $(seq 1 700))\"}"
+run_rigforge_upgrade rig1 >"$OUT_F" 2>&1
+out="$(cat "$OUT_F")"
+if [ "${#out}" -lt 1200 ] && [[ "$out" == *"error [xy xy"* ]]; then check "long error text is length-bounded (#4305)" 0; else check "long error text is length-bounded (#4305)" 1; fi
 
 # KILLS: asserting the terminal without asserting the rig came back — #1237's own complaint. The
 # host says applied; the rig never reports the new version.
@@ -258,6 +292,17 @@ snap
 answers '{"status":"pending","id":"q-1"}'
 _rigforge_upgrade_noop_leg rig1 v1.16.0 >/dev/null 2>&1
 want "a non-noop answer to a repeat click -> FAIL" 0 2 0 0 0
+
+echo "== update all rigs (#3823) =="
+
+snap
+printf 'behind' >"$FLEET_PLAN_F"
+_rigforge_fleet_nothing_behind_leg rig1 v1.16.0 >/dev/null 2>&1
+want "update-all listing the current rig and accepting a start -> two FAILs" 0 2 0 0 0
+snap
+: >"$FLEET_PLAN_F"
+_rigforge_fleet_nothing_behind_leg rig1 v1.16.0 >/dev/null 2>&1
+want "update-all with nothing behind -> listed none, start refused" 2 0 0 0 0
 
 echo "== explicit no-feed bootstrap =="
 snap

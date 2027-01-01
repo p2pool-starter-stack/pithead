@@ -12,8 +12,6 @@
 #   2. a wallet address in JSON (`"wallet": "4…"`). Same reason — `"key": "value"` has no `=`.
 #
 # Both are live in `capture_artifacts`' bundle: the p2pool container logs its own argv, and
-# `cat config.json` is captured verbatim. That bundle is what release-gate.yml uploads under
-# the step name "Upload artifacts (redacted)".
 #
 # What makes this worth a file rather than a line: the artifact LOOKED redacted. The onion in
 # that same argv line does get replaced, so a reader sees redaction visibly happening and reads
@@ -200,23 +198,22 @@ MUST_SURVIVE="xvb.url workers.api_auth telegram.chat_id"
 # alternations reaches it without touching `xvb.url`, the MUST_SURVIVE neighbour that made the
 # same move unsafe for the bare word `url`. Moved to MUST_REDACT above.
 KNOWN_GAP="notifications.ntfy.url notifications.webhooks[]"
-# Arrays OF OBJECTS: not a gap in redact() but in what an EMPTY value document can say about a
-# schema. Their `.token` and `.api_token` entries are masked by render_masked_config and covered at tier 1
-# in tests/stack/test-worker-config.sh; populate them and both names return to the name rule through
-# the screen above. The deprecated dashboard.workers[] twin went with the alias in 2.0.0 (#1832).
-ELEMENT_SHAPE_UNKNOWN="workers.list[]"
+ELEMENT_SHAPE_UNKNOWN="workers.list[] monero.backup_nodes[]"
 
-SENTINEL="S3nt1nelVALUE" # short, alphanumeric: reachable by the NAME rule and by no other
+SENTINEL="S3nt1nelVALUE"
+OUT="$(printf '{"monero":{"backup_nodes":[{"host":"backup.example","rpc_port":18081,"zmq_port":18083,"rpc_login":"backup:%s"}]}}\n' "$SENTINEL" | redact)"
+case "$OUT" in
+*"$SENTINEL"*) it_fail "populated backup node credential is redacted" "credential survived" ;;
+*) it_pass "populated backup node credential is redacted" ;;
+esac
+assert_contains "populated backup node endpoint survives" "$OUT" '"host":"backup.example"'
+assert_contains "populated backup node ports survive" "$OUT" '"rpc_port":18081,"zmq_port":18083'
+
 SCREENED="$(
     python3 - "$REF" "$HERE/../lib.sh" <<'PY'
 import json, re, sys
 
-# INVARIANT: this screen must be a SUPERSET of redact()'s JSON name list, or a field carrying
-# that suffix is never classified and the drift alarm above cannot fire for it. `wallet` is here
-# for exactly that reason — it is in redact() and is reachable by no other alternative.
-# `source` is here for xvb.standby.source, which CONTROL_SECRET_PATHS masks and no other
-# alternative reaches — found by cross-checking that list against this one (#1723).
-SCREEN = re.compile(r"(password|passwd|secret|token|login|username|user|key|wallet|address"
+SCREEN = re.compile(r"(password|passwd|secret|tokens?|login|username|user|key|wallet|address"
                     r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|auth|_id|source)$")
 
 
@@ -317,14 +314,10 @@ for field in $SCREENED; do
         assert_contains "KNOWN GAP ($gap_ref) — $field is NOT redacted by the STREAM filter" "$out" "$SENTINEL"
         continue
     fi
-    # No assertion is possible against an EMPTY object array, and a passing row here would read as
-    # coverage it does not have. That emptiness is the bucket's whole premise, so it is READ from
-    # the schema (#1748): asserted, the row went on printing it over a reference that had gained
-    # an element, and an element named outside the screen's vocabulary reds nothing else either.
     if in_list "$field" "$ELEMENT_SHAPE_UNKNOWN"; then
         elems="$(printf '%s\n' "$ARRAY_LEN" | awk -v f="$field" '$1 == f { print $2; exit }')"
         if [ "$elems" = "0" ]; then
-            it_warn "NOT MEASURED (#1723): $field is an array of objects and the reference carries 0 elements, read from the schema — its .token and .api_token entries are covered by render_masked_config and by tier 1, not by this filter."
+            it_warn "NOT MEASURED (#1723): $field is an array of objects and the reference carries 0 elements, read from the schema — its credential entries need populated fixtures in addition to this schema inventory."
         else
             it_fail "$field is in ELEMENT_SHAPE_UNKNOWN and the reference carries no element" \
                 "the reference carries ${elems:-no measured count} — this bucket asserts nothing BECAUSE there was no element to probe, so reclassify $field against what its element actually holds"
@@ -394,6 +387,11 @@ assert_contains "KNOWN GAP (#1590) — JSON escaped inside a log string is NOT r
 OUT="$(printf '{"api_token":12345678,"password":null}\n' | redact)"
 assert_contains "KNOWN GAP (#1590) — a non-string secret value is NOT reached" "$OUT" "12345678"
 it_warn "KNOWN GAPS (#1590): escaped-JSON and non-string values are unreachable by the name rule — measured absent from every captured artifact, not fixed"
+
+for _line in "WORKER_API_TOKENS=$SENTINEL,$SENTINEL" "{\"worker_api_tokens\":\"$SENTINEL\"}"; do
+    OUT="$(printf '%s\n' "$_line" | redact)"
+    assert_eq "a TOKENS name is redacted in both vocabularies" "${OUT//$SENTINEL/LEAK}" "${OUT}"
+done
 
 echo "selftest-redact: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
