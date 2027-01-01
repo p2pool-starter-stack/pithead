@@ -7,10 +7,12 @@ SERIAL=$(mktemp)
 source "$HERE/lib/core.sh"
 # shellcheck source=tests/os/host-egress-audit-boot-verdict.sh
 source "$HERE/host-egress-audit-boot-verdict.sh"
+# shellcheck source=tests/os/provisioning-settled.sh
+source "$HERE/provisioning-settled.sh"
 # shellcheck source=tests/os/rig-egress-audit-leg.sh
 source "$HERE/rig-egress-audit-leg.sh"
 TRACE=$(mktemp)
-trap 'rm -f "$SERIAL" "$SERIAL.failed" "$TRACE" "$TRACE.pass"' EXIT
+trap 'rm -f "$SERIAL" "$SERIAL.failed" "$TRACE" "$TRACE.pass" "$TRACE.polled" "$TRACE.first"' EXIT
 LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — outbound flows are counted and logged, none dropped.'
 (
     info() { :; }
@@ -55,8 +57,17 @@ LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — ou
     rig_egress_audit_unit_check() { :; }
     _ssh() {
         case "$1" in
+        *pithead-firstboot.service*)
+            if [ -e "$TRACE.polled" ]; then
+                : >"$TRACE.first"
+                printf 'inactive\ninactive\nyes\nno\n'
+            else
+                : >"$TRACE.polled"
+                printf 'activating\ninactive\nyes\nno\n'
+            fi
+            ;;
         "nft -a list table"*)
-            if [ -e "$TRACE.pass" ]; then h=$EA_HANDLE; else h=16; fi
+            if [ -e "$TRACE.pass" ]; then h=$EA_HANDLE; elif [ -e "$TRACE.first" ]; then h=16; else h=15; fi
             printf 'table inet pithead_egress_audit { # handle %s\n' "$h"
             ;;
         "nft list table"*)
@@ -70,12 +81,13 @@ LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — ou
             ;;
         esac
     }
+    PROVISIONING_POLL_S=0
     MINING='The rig is mining: rig -> pool.'
     LOADED='Host egress audit table already loaded (inet pithead_egress_audit) — unchanged.'
     run() {
         EA_LOADER=$1 EA_PASS=$2 EA_HANDLE=${3:-16} EA_DROPS=${4:-3}
         : >"$TRACE"
-        rm -f "$TRACE.pass"
+        rm -f "$TRACE.pass" "$TRACE.polled" "$TRACE.first"
         rig_egress_audit_leg
     }
     run absent "$MINING"
@@ -99,6 +111,11 @@ LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — ou
 $MINING"
     grep -q '^ok a second setup pass leaves the live audit table alone' "$TRACE" || exit 1
     ! grep -q '^bad ' "$TRACE" || exit 1
+    provisioning_settled() { return 1; }
+    run present "$LOADED
+$MINING"
+    grep -q "^bad the rig's first setup pass did not finish" "$TRACE" || exit 1
+    ! grep -Eq '^ok |second setup pass (kept|replaced)' "$TRACE" || exit 1
 ) || {
     cat "$TRACE"
     exit 1

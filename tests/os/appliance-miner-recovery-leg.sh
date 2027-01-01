@@ -21,6 +21,12 @@ for row in body["workers"]:
 print(json.dumps(body["workers"]))
 PY
 }
+miner_rig() {
+    local rows
+    [ -n "$1" ] || return 0
+    rows=$(miner_workers) || return 2
+    jq -e --arg rig "$1" 'any(.[]; .[0] == $rig and .[2] >= 1)' <<<"$rows" >/dev/null
+}
 miner_counts() {
     miner_workers | jq -ce --arg name "$(miner_local)" '[.[] | select(.[0] == $name)] | [([.[].[2]] | add // 0), ([.[].[3]] | add // 0)]'
 }
@@ -170,7 +176,6 @@ miner_arm() {
         printf '%s\n' 'set -euo pipefail' 'T3375=/run/pithead-t3375'
         declare -f miner_workers miner_tuples miner_stranded miner_delete_table miner_watch miner_watch_restore
         printf '%s\n' 'case "$1" in restore) miner_watch_restore ;; watch) miner_watch "$@" ;; esac'
-
     } >"$T3375/leg.sh"
     chmod 700 "$T3375/leg.sh"
     miner_tuples "$port" "$(systemctl show xmrig -p MainPID --value)" >"$T3375/before-tuples" || true
@@ -190,7 +195,6 @@ add rule ip pithead_t3375 output ip daddr 127.0.0.1 tcp dport $port dnat to 127.
 NFT
     touch "$T3375/armed"
     trap - EXIT
-
 }
 miner_read_accepted() {
     local end=$((SECONDS + $1)) counts
@@ -285,7 +289,7 @@ miner_watchdog_receipt() {
     fi
 }
 miner_verdict() {
-    local before=$1 end=$((SECONDS + BOUND_STRAND)) counts='' connected=0
+    local before=$1 end=$((SECONDS + BOUND_STRAND)) counts='' connected=0 rc
     MINER_FAILURE=incomplete
     MINER_BACKUP_APPLIED=no
     trap miner_guest_exit EXIT
@@ -319,13 +323,7 @@ miner_verdict() {
     end=$((SECONDS + BOUND_RECONNECT))
     while [ "$SECONDS" -lt "$end" ]; do
         counts=$(miner_counts) || counts=''
-        if [ -n "${2:-}" ]; then
-            miner_workers | jq -e --arg rig "$2" 'any(.[]; .[0] == $rig and .[2] >= 1)' >/dev/null || {
-                miner_failure rig-disconnected
-                return 1
-            }
-        fi
-        if [ -n "$counts" ] && [ "$(jq -r '.[0]' <<<"$counts")" -ge 1 ]; then
+        if [ -n "$counts" ] && [ "$(jq -r '.[0]' <<<"$counts")" -ge 1 ] && miner_rig "${2:-}"; then
             connected=1
             break
         fi
@@ -336,7 +334,9 @@ miner_verdict() {
         return 1
     }
     [ "$connected" = 1 ] || {
-        miner_failure reconnect-timeout
+        rc=reconnect-timeout
+        [ "$(jq -r '.[0]' <<<"$counts")" -lt 1 ] || rc=rig-disconnected
+        miner_failure "$rc"
         return 1
     }
     printf '%s\n' 'pithead-t3375: local_reconnection=observed'
@@ -347,13 +347,13 @@ miner_verdict() {
     end=$((SECONDS + BOUND_SHARE))
     while [ "$SECONDS" -lt "$end" ]; do
         counts=$(miner_counts) || counts=''
-        if [ -n "${2:-}" ]; then
-            miner_workers | jq -e --arg rig "$2" 'any(.[]; .[0] == $rig and .[2] >= 1)' >/dev/null || {
-                miner_failure rig-disconnected
-                return 1
-            }
-        fi
-        if jq -e '.[0] >= 1 and .[1] >= 1' <<<"$counts" >/dev/null; then
+        rc=0
+        miner_rig "${2:-}" || rc=$?
+        [ "$rc" != 1 ] || {
+            miner_failure rig-disconnected
+            return 1
+        }
+        if [ "$rc" = 0 ] && jq -e '.[0] >= 1 and .[1] >= 1' <<<"$counts" >/dev/null; then
             MINER_FAILURE=passed
             printf '%s\n' 'pithead-t3375: accepted_share=observed'
             return 0

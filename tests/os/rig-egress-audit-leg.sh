@@ -25,6 +25,11 @@ rig_egress_audit_handle() {
 
 rig_egress_audit_leg() {
     local ea_tbl ea_h0 ea_h1 ea_wd0 ea_wd1 ea_again ea_loader
+    # The rig mines before its first setup pass ends, and that pass may still load the audit table.
+    provisioning_settled 900 || {
+        bad "the rig's first setup pass did not finish within 900 s, so no audit table reading would be stable ($(provisioning_state))"
+        return
+    }
     ea_tbl=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null | tr -d '\r') || ea_tbl=""
     case "$ea_tbl" in
     *"hook output priority"*'comment "would_drop"'*) ok "the rig boot loaded the log-only host egress audit table (hooked output, would_drop counter)" ;;

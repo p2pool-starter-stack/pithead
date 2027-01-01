@@ -73,13 +73,24 @@ miner_counts() {
     case "$trial" in
     workers-unreadable) return 1 ;;
     share-timeout) echo '[1,0]' ;;
-    passed | rig-disconnected) echo '[1,1]' ;;
+    passed | rig-*) echo '[1,1]' ;;
+    local-and-rig-down) echo '[0,0]' ;;
     *) echo '[0,0]' ;;
     esac
 }
-miner_workers() { echo '[]'; }
+miner_workers() {
+    local n up='[["fixture-rig",0,1,0]]'
+    n=$(($(cat "$work/polls") + 1))
+    echo "$n" >"$work/polls"
+    case "$trial:$n" in
+    rig-late:[12] | rig-disconnected:* | rig-dropped:[2-9] | local-and-rig-down:*) echo '[]' ;;
+    rig-blink:2 | rig-unreadable:[2-9] | rig-unreadable:[1-9][0-9]) return 1 ;;
+    *) echo "$up" ;;
+    esac
+}
 sleep() { SECONDS=$((SECONDS + 10)); }
-for trial in backup-not-applied control-unreadable strand-timeout proxy-identity-changed proxy-not-restarted reconnect-timeout share-timeout cleanup-failed passed rig-disconnected workers-unreadable; do
+for trial in backup-not-applied control-unreadable strand-timeout proxy-identity-changed proxy-not-restarted reconnect-timeout share-timeout cleanup-failed passed rig-disconnected workers-unreadable rig-late rig-blink rig-dropped rig-unreadable local-and-rig-down; do
+    echo 0 >"$work/polls"
     mkdir -p "$T3375"
     touch "$T3375/strand" "$T3375/backup-applied"
     echo fixture-proxy >"$T3375/proxy-id"
@@ -89,19 +100,31 @@ for trial in backup-not-applied control-unreadable strand-timeout proxy-identity
     proxy-identity-changed) echo other-proxy >"$T3375/proxy-id" ;;
     esac
     rig=
-    [ "$trial" != rig-disconnected ] || rig=fixture-rig
+    case "$trial" in *rig-*) rig=fixture-rig ;; esac
     rc=0
-    (BOUND_STRAND=0 BOUND_RECONNECT=1 BOUND_SHARE=1 miner_guest_dispatch verdict old "$rig") >"$work/$trial.log" 2>&1 || rc=$?
-    if [ "$trial" = passed ]; then
+    (BOUND_STRAND=0 BOUND_RECONNECT=50 BOUND_SHARE=50 miner_guest_dispatch verdict old "$rig") >"$work/$trial.log" 2>&1 || rc=$?
+    case "$trial" in
+    passed | rig-late | rig-blink)
         [ "$rc" = 0 ]
         grep -Fx 'pithead-t3375: accepted_share=observed' "$work/$trial.log" >/dev/null
-    else
-        [ "$rc" = 1 ]
-    fi
+        ;;
+    *) [ "$rc" = 1 ] ;;
+    esac
+    reason=$trial
     case "$trial" in
+    rig-unreadable) reason=share-timeout ;;
+    local-and-rig-down) reason=reconnect-timeout ;;
+    rig-dropped) reason='rig-disconnected' ;;
+    esac
+    case "$reason" in
+    rig-disconnected)
+        grep -Fx "pithead-t3375: failure_reason=$reason" "$work/$trial.log" >/dev/null
+        ;;
+    esac
+    case "$reason" in
     reconnect-timeout | share-timeout)
-        grep -Fx "pithead-t3375: failure_reason=$trial" "$work/$trial.log" >/dev/null
-        grep -Fx "pithead-t3375: verdict=$trial cleanup=verified recovery_failure=yes" "$work/$trial.log" >/dev/null
+        grep -Fx "pithead-t3375: failure_reason=$reason" "$work/$trial.log" >/dev/null
+        grep -Fx "pithead-t3375: verdict=$reason cleanup=verified recovery_failure=yes" "$work/$trial.log" >/dev/null
         ;;
     *)
         if grep -Fq 'recovery_failure=yes' "$work/$trial.log"; then
