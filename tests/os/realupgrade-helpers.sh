@@ -9,6 +9,8 @@ REALUPGRADE_ROLLBACK_CAUSE="interrupted before the update was verified"
 REALUPGRADE_CAUSE_FIX_VERSION=2.0.3
 REALUPGRADE_CAUSE_SKIP_REASON="the N-2 image predates v2.0.3, the first build with the #3909/#3910 fixes (#4338)"
 REALUPGRADE_SEED_UNIT="pithead-realupgrade-seed.service"
+REALUPGRADE_HOST_NAME="realupgrade-box"
+REALUPGRADE_LATE_ULA="fd00:2463::1"
 
 realupgrade_old_tag() {
     local ver="$1" t best=""
@@ -70,11 +72,15 @@ realupgrade_sans_same() {
     [ -n "$1" ] && [ "$(printf '%s\n' "$1" | tr ',' '\n' | sort)" = "$(printf '%s\n' "$2" | tr ',' '\n' | sort)" ]
 }
 
+realupgrade_sans_have_late_ula() {
+    printf '%s' "$1" | grep -qi 'FD00:2463:0:0:0:0:0:1'
+}
+
 realupgrade_seed_script() {
+    printf '#!/bin/sh\nset -eu\nD=/data/pithead\nHOST=%s\nULA=%s\n' "$REALUPGRADE_HOST_NAME" "$REALUPGRADE_LATE_ULA"
     cat <<'SEED'
-#!/bin/sh
-set -eu
-D=/data/pithead
+T=$D/data/tor/cached-microdesc-consensus
+[ ! -s "$T" ] || echo "realupgrade-seed: tor directory present at boot"
 i=0
 while [ ! -x "$D/pithead" ] && [ "$i" -lt 3600 ]; do
     sleep 5
@@ -90,11 +96,31 @@ done
     "$(sha256sum "$D/data/tari/realupgrade-sentinel" | cut -d' ' -f1)" >"$D/data/realupgrade-seed.json"
 [ -s "$D/os-update-test-base" ] || printf '%s' "$(cat /etc/pithead-realupgrade-base)" >"$D/os-update-test-base"
 chown root:root "$D/os-update-test-base"
+i=0
+while [ ! -s "$T" ] && [ "$i" -lt 360 ]; do
+    sleep 5
+    i=$((i + 1))
+done
+[ ! -s "$T" ] || echo "realupgrade-seed: tor consensus cached"
+# The address must arrive after the harness has renamed the box, so the certificate gains it late.
+i=0
+while [ "$(jq -r '.dashboard.host // empty' "$D/config.json" 2>/dev/null)" != "$HOST" ] && [ "$i" -lt 720 ]; do
+    sleep 5
+    i=$((i + 1))
+done
+i=0
+until openssl x509 -in "$D/data/tls/wizard.crt" -noout -ext subjectAltName 2>/dev/null | grep -qi 'FD00:2463' || [ "$i" -ge 120 ]; do
+    iface=$(ip -4 route show default | awk '{for (i=1; i<=NF; i++) if ($i == "dev") {print $(i+1); exit}}')
+    [ -z "$iface" ] || ip -6 address replace "$ULA/128" dev "$iface" || true
+    systemctl start pithead-address-watch.service || true
+    sleep 5
+    i=$((i + 1))
+done
 SEED
 }
 
 realupgrade_seed_unit() {
-    printf '[Unit]\nDescription=realupgrade harness seed\nAfter=data.mount\nRequiresMountsFor=/data\n\n[Service]\nType=simple\nExecStart=/usr/local/sbin/pithead-realupgrade-seed\n\n[Install]\nWantedBy=multi-user.target\n'
+    printf '[Unit]\nDescription=realupgrade harness seed\nAfter=data.mount\nRequiresMountsFor=/data\n\n[Service]\nType=simple\nExecStart=/usr/local/sbin/pithead-realupgrade-seed\nStandardOutput=journal+console\n\n[Install]\nWantedBy=multi-user.target\n'
 }
 
 realupgrade_patch_root() {

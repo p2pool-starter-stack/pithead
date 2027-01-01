@@ -7,7 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../realupgrade-helpers.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../realupgrade-legs.sh"
 
 RU_PORT=8932
-RU_HOST_NAME="realupgrade-box"
+RU_HOST_NAME="$REALUPGRADE_HOST_NAME"
 RU_STRATUM_PORT=3344
 RU_NEW_PASS="Realupgrade-$(printf '%s' "$$$RANDOM" | sha256sum | cut -c1-16)"
 RU_WORK=""
@@ -257,6 +257,10 @@ _ru_order_reboot() {
 _ru_upgrade_leg() {
     local os_json t_commit budget deadline verifying_samples=0
     realupgrade_stamp upgrade start
+    _ru_age_guest || {
+        _ru_save_failure upgrade
+        return 1
+    }
     _ru_install_candidate upgrade || {
         _ru_save_failure upgrade
         return 1

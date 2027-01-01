@@ -656,7 +656,10 @@ the host's `/etc`.
   separate cosign key). If the copy will not mount or boot, the phase fails and reports; it never
   falls back to a nightly image. The release image has no SSH, so the guest is provisioned through
   the wizard and aged through the dashboard API (pinned host name, non-default stratum port,
-  changed password) with a bench-side stratum client attached. The candidate is built from this
+  changed password) with a bench-side stratum client attached. Before the update the upgrade leg ages
+  the guest (#4899): the seed unit reports Tor's cached consensus on the serial console and, once the
+  box carries its pinned name, adds a late ULA so the old version's code re-mints the certificate with
+  it; the guest is then shut down and started once, and must boot on that Tor directory. The candidate is built from this
   tree with the dev chain through the existing `_build_bundle` path, and the update runs through
   the dashboard (check, download, verify, install, ordered reboot). The commit must arrive inside
   the boot-gate timeout plus 50% with no reboot offered while the new slot verifies. A 10-minute

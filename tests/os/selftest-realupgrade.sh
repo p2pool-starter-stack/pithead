@@ -77,8 +77,31 @@ refuses "an unread fingerprint fails" realupgrade_fingerprint_same "" ""
 check "SANs compare order-insensitively" realupgrade_sans_same "DNS:a,IP:1.2.3.4,IP:fd00::1" "IP:fd00::1,DNS:a,IP:1.2.3.4"
 refuses "a dropped late ULA SAN fails" realupgrade_sans_same "DNS:a,IP:fd00::1" "DNS:a"
 
+check "the late ULA is found in a served SAN list" realupgrade_sans_have_late_ula "DNS:a,IPAddress:FD00:2463:0:0:0:0:0:1"
+refuses "a SAN list without the late ULA fails" realupgrade_sans_have_late_ula "DNS:a,IPAddress:192.0.2.1"
+
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+G="$TMP/guest"
+mkdir -p "$G/bin" "$G/data/tor" "$G/data/tls"
+: >"$G/pithead"
+chmod +x "$G/pithead"
+printf 'consensus\n' >"$G/data/tor/cached-microdesc-consensus"
+printf '{"dashboard":{"host":"%s"}}\n' "$REALUPGRADE_HOST_NAME" >"$G/config.json"
+printf '#!/bin/sh\n' >"$G/bin/chown"
+printf '#!/bin/sh\n' >"$G/bin/sleep"
+printf '#!/bin/sh\n[ "$1" = -4 ] && { echo "default via 192.0.2.254 dev eth7"; exit; }\necho "$@" >>"%s/ip.log"\n' "$G" >"$G/bin/ip"
+printf '#!/bin/sh\n: >"%s/watched"\n' "$G" >"$G/bin/systemctl"
+printf '#!/bin/sh\n[ ! -e "%s/watched" ] || echo "IP Address:FD00:2463:0:0:0:0:0:1"\n' "$G" >"$G/bin/openssl"
+chmod +x "$G/bin/"*
+realupgrade_seed_script | sed -e "s#^D=/data/pithead\$#D=$G#" -e "s#/etc/pithead-realupgrade-base#$G/base#" >"$G/seed"
+printf 'http://192.0.2.1:8932' >"$G/base"
+seeded=$(PATH="$G/bin:$PATH" sh "$G/seed" 2>&1)
+eq "the seed reports the warm Tor directory it booted with and the cached consensus" "realupgrade-seed: tor directory present at boot
+realupgrade-seed: tor consensus cached" "$seeded"
+eq "the seed adds the late ULA on the default interface once the box is renamed" "-6 address replace $REALUPGRADE_LATE_ULA/128 dev eth7" "$(cat "$G/ip.log" 2>/dev/null)"
+check "the seed unit prints to the serial console" grep -q 'StandardOutput=journal+console' <(realupgrade_seed_unit)
+check "the upgrade leg ages the guest before it installs the candidate" bash -c 'sed -n "/^_ru_upgrade_leg()/,/^}/p" "$1" | grep -n "_ru_age_guest\|_ru_install_candidate" | head -n1 | grep -q _ru_age_guest' _ "$HERE/phases/realupgrade.sh"
 mkroot() {
     mkdir -p "$1/etc/rauc" "$1/etc/systemd/system"
     openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TMP/k.pem" -out "$1/etc/rauc/keyring.pem" -days 2 -subj "/CN=release" 2>/dev/null
