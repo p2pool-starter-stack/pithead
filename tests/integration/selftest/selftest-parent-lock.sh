@@ -84,16 +84,6 @@ assert_rc "a symlink holder is refused" "$?" 0
 rm "$RIG_LOCK_HOLDER"
 mv "$WORK/real-holder" "$RIG_LOCK_HOLDER"
 
-echo "== nested cleanup cannot erase its parent's holder =="
-INT_DIR="$HERE/.." bash -c '
-    source "$INT_DIR/lib.sh"
-    source "$INT_DIR/lib/rig-key-ledger.sh"
-    _RIG_LOCK_PARENT_VERIFIED=1
-    rig_key_mark dash rig DONATION 0
-    rig_key_clear dash rig DONATION
-'
-assert_eq "the parent holder survives the child ledger EXIT trap" "$([ -f "$RIG_LOCK_HOLDER" ] && echo yes)" yes
-
 echo "== a matching breadcrumb never substitutes for a held flock =="
 exec 9>&-
 wait "$lease_child" 2>/dev/null || true

@@ -32,7 +32,6 @@ REASONS = {
     "archive",
     "pair",
     "busy",
-    "lock",
     "import",
     "startup",
     "readiness",
@@ -62,17 +61,14 @@ class ProofFailure(Exception):
 
 def recovery_environment(scratch):
     env = dict(os.environ)
-    if env.get("RIG_LOCK_PARENT_ACTOR") or env.get("RIG_LOCK_PARENT_NONCE"):
-        fd = env.get("RIG_LOCK_PARENT_FD", "")
-        return env, (int(fd),) if fd.isdigit() and int(fd) > 2 else ()
     # The harness already holds the rig lock, so the recovery locks a private file instead.
     env["PITHEAD_E2E_LOCK_FILE"] = str(scratch / "recovery.lock")
-    return env, ()
+    return env
 
 
 def run_recovery(baseline, snapshot, job, raw, scratch, timeout, log):
     """Run the documented operator entry point; return its exit code and stdout."""
-    env, pass_fds = recovery_environment(scratch)
+    env = recovery_environment(scratch)
     command = [  # noqa: S607 -- the documented operator command, resolved on the bench.
         "python3",
         str(LIB / "wallet_fixture_recovery.py"),
@@ -87,7 +83,6 @@ def run_recovery(baseline, snapshot, job, raw, scratch, timeout, log):
             stdout=subprocess.PIPE,
             stderr=stderr,
             env=env,
-            pass_fds=pass_fds,
         )
         try:
             out, _ = process.communicate(raw, timeout=timeout)

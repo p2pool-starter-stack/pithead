@@ -132,7 +132,7 @@ class SuccessTest(ProofBase):
         )
         self.assertEqual({p.name for p in first["snapshot"].iterdir()}, {"state.json"})
         self.assertEqual(Path(context["log"]).read_text(), "recovery stderr\n")
-        self.assertEqual(self.steps.calls[:4], ["lock", "start", "ready", "lock"])
+        self.assertEqual(self.steps.calls[:2], ["start", "ready"])
         self.assertEqual(self.docker.contents, existing.archive())
         self.assertNotIn(str(self.root), json.dumps(result))
 

@@ -38,9 +38,6 @@ class Steps:
         if name in self.fail:
             raise self.fail[name]
 
-    def lock_check(self):
-        self.step("lock")
-
     def start(self):
         self.step("start")
 
@@ -150,7 +147,7 @@ class RecoveryTest(RecoveryBase):
     def test_success_restores_proves_and_verifies(self):
         self.prepare()
         verdict = self.recover()
-        self.assertEqual(self.steps.calls, ["lock", "start", "ready", "lock"])
+        self.assertEqual(self.steps.calls, ["start", "ready"])
         self.assertEqual(self.receipt(), b"VERIFIED\n")
         self.assertEqual(self.docker.contents, self.original)
         self.assertEqual({p.name for p in self.directory.iterdir()}, {"state.json"})
@@ -214,7 +211,7 @@ class RecoveryTest(RecoveryBase):
         self.assertEqual(self.receipt(), b"ARMED\n")
         self.assertTrue((self.directory / "wallet.tar").exists())
         self.assertTrue((self.directory / "image.tar").exists())
-        self.assertEqual(self.steps.calls, ["lock"])
+        self.assertEqual(self.steps.calls, [])
         names = [c[-1] for c in self.docker.calls if c[0] == "ps" and "name=" in c[-1]]
         self.assertTrue(any(name.endswith("-import$") for name in names))
         self.live.import_error = None
@@ -324,11 +321,6 @@ class RecoveryTest(RecoveryBase):
         self.steps.fail["start"] = InterruptedError("signal")
         self.refused("interrupted")
         self.assertEqual(self.receipt(), b"ARMED\n")
-        self.steps.fail.clear()
-        self.steps.fail["lock"] = subprocess.CalledProcessError(1, "lock-verify")
-        self.refused("lock")
-        self.assertEqual(self.receipt(), b"ARMED\n")
-        self.assertEqual(self.steps.calls[-1], "lock")
 
     def test_a_failure_after_ready_resumes_and_still_ends_verified(self):
         self.prepare()
@@ -378,7 +370,7 @@ class RecoveryTest(RecoveryBase):
         self.prepare()
         with patch.object(recovery, "validate_verdict", side_effect=ValueError("schema")):
             self.refused("verdict")
-        self.assertEqual(self.steps.calls, ["lock", "start", "ready", "lock"])
+        self.assertEqual(self.steps.calls, ["start", "ready"])
         self.assertEqual(self.receipt(), b"ARMED\n")
         self.assertTrue((self.directory / "wallet.tar").exists())
 

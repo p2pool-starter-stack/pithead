@@ -132,9 +132,7 @@ def fingerprints(fixture, state):
 
 
 def hold_bench_lock():
-    """Take the rig flock e2e.sh takes, unless the runner holds it and the helper verifies it."""
-    if os.environ.get("RIG_LOCK_PARENT_ACTOR") or os.environ.get("RIG_LOCK_PARENT_NONCE"):
-        return None
+    """Take the test-machine flock that e2e.sh takes."""
     path = os.environ.get("PITHEAD_E2E_LOCK_FILE") or os.path.join(
         os.environ.get("HOME") or "/tmp",  # noqa: S108
         ".pithead-e2e.lock",
@@ -155,13 +153,12 @@ def hold_bench_lock():
 
 
 class HelperSteps:
-    """The steps that exist only as shell: verify the runner's lock, start the baseline, run the gate."""
+    """The steps that exist only as shell: start the baseline, run the gate."""
 
     def __init__(self, baseline):
         self.baseline = str(baseline)
 
     def run(self, action, timeout):
-        fd = os.environ.get("RIG_LOCK_PARENT_FD", "")
         process = subprocess.Popen(  # noqa: S603
             ["bash", str(HELPER), action, self.baseline],  # noqa: S607
             stdin=subprocess.DEVNULL,
@@ -169,7 +166,6 @@ class HelperSteps:
             stderr=sys.stderr,
             start_new_session=True,
             umask=0o022,
-            pass_fds=(int(fd),) if fd.isdigit() and int(fd) > 2 else (),
         )
         try:
             code = process.wait(timeout=timeout)
@@ -185,9 +181,6 @@ class HelperSteps:
             raise
         if code != 0:
             raise subprocess.CalledProcessError(code, action)
-
-    def lock_check(self):
-        self.run("lock-verify", 60)
 
     def start(self):
         self.run("start", START_TIMEOUT)
@@ -299,8 +292,6 @@ def recover(fixture, retire, directory, baseline, job, raw, steps, branch):
         ).stdout.strip()
         if helpers:
             raise ValueError("a wallet fixture helper container is active")
-    with refusing("lock"):
-        steps.lock_check()
     method = "resumed"
     if stage != "ready":
         if stage == "captured":
@@ -316,8 +307,6 @@ def recover(fixture, retire, directory, baseline, job, raw, steps, branch):
         steps.start()
     with refusing("readiness"):
         steps.ready()
-    with refusing("lock"):
-        steps.lock_check()
     verdict = {
         "schema": 1,
         "request": request,

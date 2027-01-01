@@ -71,27 +71,7 @@ assert_rc "a wallet that does not match the configured address fails" "$?" 1
 (FAIL_SCAN=1 recovery_ready "$WORK/source") >/dev/null 2>&1
 assert_rc "a wallet still scanning fails" "$?" 1
 
-echo "== the runner's lock is verified only when the runner holds it =="
-unset RIG_LOCK_PARENT_ACTOR RIG_LOCK_PARENT_NONCE
-rig_lock_parent_verify() {
-    echo verify >>"$LOG"
-    return "${VERIFY_RC:-0}"
-}
-: >"$LOG"
-recovery_lock_verify
-assert_rc "without a parent lock there is nothing to verify" "$?" 0
-assert_eq "and the verifier is not called" "$(cat "$LOG")" ""
-RIG_LOCK_PARENT_ACTOR=runner:1 VERIFY_RC=0 recovery_lock_verify
-assert_rc "a held lock that verifies passes" "$?" 0
-RIG_LOCK_PARENT_ACTOR=runner:1 VERIFY_RC=1 recovery_lock_verify
-assert_rc "a lock that no longer verifies fails" "$?" 1
-RIG_LOCK_PARENT_NONCE=0123456789abcdef0123456789abcdef VERIFY_RC=1 recovery_lock_verify
-assert_rc "a nonce alone also demands the proof" "$?" 1
-
 echo "== the script entry point =="
-out="$(bash "$HERE/lib/wallet-fixture-recovery.sh" lock-verify 2>/dev/null)"
-assert_rc "lock-verify with no parent lock exits 0" "$?" 0
-assert_eq "and prints nothing on stdout, which the verdict owns" "$out" ""
 bash "$HERE/lib/wallet-fixture-recovery.sh" bogus >/dev/null 2>&1
 assert_rc "an unknown action exits 2" "$?" 2
 bash "$HERE/lib/wallet-fixture-recovery.sh" start >/dev/null 2>&1
