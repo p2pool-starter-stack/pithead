@@ -1,20 +1,20 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 
-_proof_env_onions() { # <service>...
+_proof_env_onions() {
     local s out=""
     for s in "$@"; do out+="$s=$(env_on_box "${s^^}_ONION_ADDRESS") "; done
     printf '%s' "$out"
 }
 
-_proof_served_onions() { # <tor data dir> <service>...
+_proof_served_onions() {
     local dir="$1" s out=""
     shift
     for s in "$@"; do out+="$s=$(rx "sudo -n cat $(quote_arg "$dir/$s/hostname")" 2>/dev/null) "; done
     printf '%s' "$out"
 }
 
-_proof_pithead() { # <log name> <pithead args>...
+_proof_pithead() {
     local log="$OUT_DIR/$1"
     shift
     pithead "$@" 2>&1 | redact >"$log"
@@ -26,7 +26,7 @@ _proof_settle() {
     wait_status_ok 600 || true
 }
 
-_proof_lan_fixture() { # arm|clear
+_proof_lan_fixture() {
     local dir=/run/systemd/system/pithead-lan-check.service.d
     if [ "$1" = clear ]; then
         rx "sudo chattr -i data/lan-guard && sudo rm -rf -- $dir && sudo systemctl daemon-reload && sudo systemctl stop itest-lan-unmark.timer && sudo systemctl start pithead-lan.timer"

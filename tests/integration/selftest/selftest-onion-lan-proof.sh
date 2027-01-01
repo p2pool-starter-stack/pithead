@@ -9,7 +9,7 @@ source "$HERE/../lib/onion-lan-proof.sh"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
-drive() { # <proof function> <defect>
+drive() {
     (
         # shellcheck disable=SC2034
         OUT_DIR="$T/$2" BASELINE_CONFIG=base
