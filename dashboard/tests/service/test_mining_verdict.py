@@ -87,6 +87,13 @@ class TestMiningVerdict:
             "pool": None,
         }
 
+    def test_disconnected_local_miner_is_not_connected(self):
+        payload = _probe("127.0.0.1:3333", uptime=0, local_miner=True)
+        assert mv.mining_verdict(payload, HOSTS, PORT) == {
+            "state": "not_connected",
+            "pool": None,
+        }
+
     def test_failed_local_probe_is_not_local_at_verdict_level(self):
         assert mv.mining_verdict({"api_ok": False, "local_miner": True}, HOSTS, PORT) == {
             "state": "unknown",
@@ -205,6 +212,12 @@ class TestMergeAndCounters:
         assert _aggregate_hashrate([w]) == (1000, 1000)
         rows = build_workers([w])
         assert rows[0]["h60"] == 7
+
+    def test_merged_disconnected_local_miner_leaves_the_totals(self, local_pithead):
+        probe = _probe("127.0.0.1:3333", uptime=0, local_miner=True)
+        [w] = _merge_direct_stats([_row("pithead")], [probe], "3333")
+        assert w["mining"] == {"state": "not_connected", "pool": None}
+        assert _aggregate_hashrate([w]) == (0, 0)
 
     def test_paused_badge_counts_merged_backup_rows(self, local_pithead, monkeypatch):
         monkeypatch.setattr(paused_badge, "monero_is_local", lambda: True)

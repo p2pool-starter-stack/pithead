@@ -122,6 +122,12 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
       local_miner: true,
       mining: { state: "local", pool: "10.0.0.2:3333" },
     }),
+    row("pithead-idle", "this machine", {
+      status: "offline",
+      local_miner: true,
+      mining: { state: "local", pool: "127.0.0.1:3333" },
+      telemetry_h60: 3100,
+    }),
     row("rig-tele", "10.0.0.5", {
       status: "offline",
       mining: { state: "mining_here", pool: null },
@@ -147,8 +153,11 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
   await expect(table).not.toContainText("Rig telemetry");
   await expect(rowOf("rig-dark")).toContainText("not connected to this Pithead");
   await expect(rowOf("rig-unk")).toContainText("mining location unknown");
-  await expect(rowOf("pithead")).toContainText("this machine");
-  await expect(rowOf("pithead")).not.toContainText("mining location unknown");
+  for (const name of ["pithead", "pithead-idle"]) {
+    const nameCell = rowOf(name).locator("td").first();
+    await expect(nameCell.getByText("this machine", { exact: true })).toHaveCount(1);
+    await expect(nameCell.locator(".mining-note")).toHaveCount(0);
+  }
   await expect(rowOf("pithead")).toHaveClass("status-ok");
   await expect(rowOf("rig-tele")).toContainText("telemetry only — not this Pithead");
   await expect(rowOf("rig-here")).not.toContainText("on backup pool");

@@ -47,14 +47,16 @@ def mining_verdict(payload, local_hosts, stratum_port):
     unknown = {"state": UNKNOWN, "pool": None}
     if not isinstance(payload, dict) or not payload.get("api_ok"):
         return unknown
+    conn = payload.get("connection")
     if payload.get("local_miner"):
-        conn = payload.get("connection")
-        pool = conn.get("pool") if isinstance(conn, dict) else None
+        live = conn if isinstance(conn, dict) else {}
+        uptime, pool = live.get("uptime"), live.get("pool")
+        if _is_number(uptime) and uptime <= 0:
+            return {"state": NOT_CONNECTED, "pool": None}
         return {
             "state": LOCAL,
             "pool": pool.strip() if isinstance(pool, str) and pool.strip() else None,
         }
-    conn = payload.get("connection")
     if not isinstance(conn, dict):
         return unknown
     uptime, pool = conn.get("uptime"), conn.get("pool")

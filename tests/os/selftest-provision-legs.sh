@@ -96,7 +96,7 @@ lm_run() {
     : >"$work/calls"
     LM_PROBE_TRIES=2 LM_PROBE_PAUSE=0 _phase_provision_local_miner_api
 }
-GOOD_ROW='{"expected":["rig"],"proxy":[{"name":"rig","status":"online"}],"row": {"name":"rig","ip":"this machine","api_ok":true,"state":"mining_here","pool":"p","hashrate_10s":1.5}}'
+GOOD_ROW='{"expected":["rig"],"proxy":[{"name":"rig","status":"online"}],"row": {"name":"rig","ip":"this machine","api_ok":true,"state":"local","pool":"p","hashrate_10s":1.5}}'
 LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_OUT="$GOOD_ROW" lm_run
 [ ! -s "$work/fail" ]
 [ "$(wc -l <"$work/pass" | tr -d ' ')" = 8 ]
