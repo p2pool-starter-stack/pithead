@@ -1,10 +1,10 @@
 parse_and_validate_config() {
     log "Parsing configuration..."
     validate_config_document
-    local _migrate_xtrace=0
-    [[ $- != *x* ]] || { _migrate_xtrace=1; set +x; }
+    local _migrate_shell_flags=$-
+    set +x
     migrate_config_to_2_1
-    [ "$_migrate_xtrace" -eq 0 ] || set -x
+    [[ $_migrate_shell_flags != *x* ]] || set -x
     validate_webhook_config
     case "$(profile_name)" in
     performance | balance | privacy) ;;

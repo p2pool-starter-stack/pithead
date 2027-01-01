@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:?}/pithead-profiles.XXXXXX")
 export PITHEAD_CONFIG_FILE="$WORK/config.json" PITHEAD_ENV_FILE="$WORK/.env"
+# shellcheck source=/dev/null
 source "$ROOT/pithead"
 cd "$WORK"
 cp "$ROOT/VERSION" VERSION

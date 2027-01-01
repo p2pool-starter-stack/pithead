@@ -26,6 +26,7 @@ assert_contains "login: basic credentials are checked by the dashboard, which co
 assert_contains "login: the basic-auth actor comes back from that check" "$caddy_on" "            copy_headers X-Auth-User"
 assert_not_contains "login: the gate itself checks no basic credentials" "${caddy_on%%http://127.0.0.1:8001*}" "basic_auth"
 assert_contains "login: client-supplied actor header is stripped first" "$caddy_on" "request_header -X-Auth-User"
+assert_contains "login: the access log names the signed-in user" "$caddy_on" "log_append pithead_user {http.request.header.X-Auth-User}"
 assert_contains "login: the sign-in endpoints skip the gate" "$caddy_on" "@pithead_public path /login /api/auth/login /api/auth/logout"
 public_line=$(printf '%s\n' "$caddy_on" | grep -F "@pithead_public path")
 assert_eq "login: the public list is the sign-in paths and static assets only, so every export route sits behind the gate" \
