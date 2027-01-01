@@ -65,5 +65,7 @@ reject_case "$before" "$(jq -c '.rig_json_id = ""' <<<"$after")" rig-json-id-los
 reject_case "$before" "$(jq -c '.rig_json_id = "other-rig-02"' <<<"$after")" rig-json-id-drifted
 reject_case "$before" "$(jq -c 'del(.rig_json_id)' <<<"$after")" rig-json-id-deleted-after
 reject_case "$(jq -c '.rig_json_id = "other-rig-02"' <<<"$before")" "$after" rig-json-id-before-mismatch
+reject_case "$(jq -c 'del(.rig_id) | del(.rig_json_id)' <<<"$before")" "$(jq -c '.rig_id = "rig-id-after-01" | .rig_json_id = "rig-id-after-02"' <<<"$after")" rig-id-reads-disagree-after
+reject_case "$(jq -c '.rig_id = ""' <<<"$before")" "$after" rig-json-id-before-without-rig-id
 [ "$cases" -ge 30 ] || fail "expected at least 30 cases, ran $cases"
 printf 'rigkeep identity verdict self-test: PASS (%d cases)\n' "$cases"

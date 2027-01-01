@@ -544,7 +544,6 @@ the host's `/etc`.
   pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
   the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
   runs last and re-keys the throwaway rig, so it restores nothing.
-  on the second boot.
 - **rigkeep** — M13 Keep everything over an installed rig's `/data`, #3995. Runs the install
   phase's own rig-to-disk leg as setup (the same submit, card and boot-from-disk assertions),
   then — when the bench carries a reserved remote node — boots the share leg's coordinator
