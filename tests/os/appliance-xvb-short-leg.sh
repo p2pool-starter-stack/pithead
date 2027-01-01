@@ -5,7 +5,7 @@ _XVB_SHORT_OFF='P2POOL (XvB Disabled)'
 _XVB_SHORT_ROUTED=0
 
 _xvb_short_state() {
-    _ssh 'curl -fsS --max-time 10 http://127.0.0.1:8000/api/state' 2>/dev/null |
+    _ssh 'sed -n "s/^DASHBOARD_PROXY_SECRET=/X-Pithead-Proxy-Secret: /p" /data/pithead/.env | curl -fsS --max-time 10 --header @- http://127.0.0.1:8000/api/state' 2>/dev/null |
         jq -r '[(.hashrate.mode_name // ""), (.hashrate.xvb_fail_count // 0)] | @tsv' 2>/dev/null
 }
 

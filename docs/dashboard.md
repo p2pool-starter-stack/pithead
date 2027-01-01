@@ -1869,7 +1869,8 @@ the host, with no SSH:
    after that check passes, so an aborted upgrade leaves the previous install's units serving the
    restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
    started a newer Tari major restarts nothing, because that would interrupt Tari's
-   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   [one-way database migration](operations.md#updating-the-stack); an upgrade that cannot check whether
+   it has — for example because Docker does not answer — restarts nothing either, and says why. It leaves the new stack as it is, and
    the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
    symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
    upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
@@ -1912,7 +1913,7 @@ install updates with `git pull`. If the upgrade fails, the result says so in the
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
 unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
-major has started. In place, the
+major has started or whether one has started could not be checked. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
 reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
@@ -1926,7 +1927,9 @@ the restart of the previous stack is attempted automatically; when the log says 
 also says that Tari payout confirmation is stopped, run `docker stop tari-wallet` right after it: the
 previous wallet must not work on a database a newer one has changed. After an
 upgrade that started a newer Tari major there is no such restart, because it would interrupt the
-[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+[Tari database migration](operations.md#updating-the-stack): the log says so. The same applies
+when the check itself fails, for example because Docker does not answer: the previous stack is
+left down on purpose, and the upgrade is finished from the host once Docker responds. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
 before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
 host result names the restore point
