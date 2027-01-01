@@ -152,8 +152,8 @@ test("a poll answered after Start does not drop the started run", async () => {
   let release;
   const slow = new Promise((resolve) => (release = resolve));
   const net = fakeFetch((method) => (method === "POST" ? reply(202, { rigs: ["rig-a"] }) : slow));
+  const fleet = new Seeded({ controlEnabled: true, writable: true, seed: { plan, open: true } });
   try {
-    const fleet = new Seeded({ controlEnabled: true, writable: true, seed: { plan, open: true } });
     const poll = fleet.refresh();
     await fleet.start();
     const timer = fleet.timer;
@@ -162,16 +162,16 @@ test("a poll answered after Start does not drop the started run", async () => {
     assert.equal(fleet.state.run.status, "running");
     assert.equal(fleet.timer, timer);
     assert.doesNotMatch(renderToString(fleet.render(fleet.props, fleet.state)), /Update all rigs to/);
-    clearTimeout(fleet.timer);
   } finally {
+    fleet.componentWillUnmount();
     net.restore();
   }
 });
 
 test("with the editor off nothing is requested, and turning it on starts the poll", async () => {
   const net = fakeFetch(() => reply(200, { ...plan, run: null }));
+  const fleet = new Seeded({ controlEnabled: false, writable: true, seed: {} });
   try {
-    const fleet = new Seeded({ controlEnabled: false, writable: true, seed: {} });
     fleet.componentDidMount();
     assert.equal(net.calls.length, 0);
     assert.equal(fleet.timer, undefined);
@@ -179,10 +179,10 @@ test("with the editor off nothing is requested, and turning it on starts the pol
     fleet.props = { controlEnabled: true, writable: true };
     fleet.componentDidUpdate({ controlEnabled: false });
     await new Promise((resolve) => setImmediate(resolve));
-    clearTimeout(fleet.timer);
     assert.equal(net.calls.length, 1);
     assert.equal(fleet.state.plan.version, "v1.15.0");
   } finally {
+    fleet.componentWillUnmount();
     net.restore();
   }
 });
