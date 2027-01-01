@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from mining_dashboard.config.defaults import default_of
 from tests.web._wizard_support import *  # noqa: F403
 
 
@@ -340,13 +341,10 @@ async def test_fresh_disk_with_default_wipe_keep_is_a_normal_install(client, ins
 
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures/wizard-parity"
+WANT = json.loads((GOLDEN / "three-answers.golden.json").read_text())
 THREE_ANSWERS = {
-    "monero_wallet": json.loads((GOLDEN / "three-answers.golden.json").read_text())["monero"][
-        "wallet_address"
-    ],
-    "tari_wallet": json.loads((GOLDEN / "three-answers.golden.json").read_text())["tari"][
-        "wallet_address"
-    ],
+    "monero_wallet": WANT["monero"]["wallet_address"],
+    "tari_wallet": WANT["tari"]["wallet_address"],
     "profile": "balance",
 }
 
@@ -360,23 +358,25 @@ def _without_generated(cfg):
     return {k: v for k, v in cfg.items() if v != {}}
 
 
+def _leaves(cfg, prefix=""):
+    if not isinstance(cfg, dict):
+        return {prefix[:-1]: cfg}
+    return {k: v for key, sub in cfg.items() for k, v in _leaves(sub, f"{prefix}{key}.").items()}
+
+
 def test_the_three_answers_build_the_cli_golden_config():
-    golden = json.loads((GOLDEN / "three-answers.golden.json").read_text())
-    built = wizard.build_config(THREE_ANSWERS, platform="diy")
-    assert _without_generated(built) == golden
+    assert _without_generated(wizard.build_config(THREE_ANSWERS, platform="diy")) == WANT
 
 
 async def test_submitting_only_the_three_answers_provisions_the_golden_defaults(client, seeded):
     await _auth(client)
     r = await client.post("/submit", data=THREE_ANSWERS)
     assert r.status == 200
-    written = json.loads((seeded / "config.json").read_text())
-    assert written["profile"] == "balance"
-    assert written["tari"] == {
-        "mode": "local",
-        "wallet_address": THREE_ANSWERS["tari_wallet"],
-    }
-    assert written["monero"]["wallet_address"] == THREE_ANSWERS["monero_wallet"]
+    written = _leaves(_without_generated(json.loads((seeded / "config.json").read_text())))
+    golden = _leaves(WANT)
+    assert set(written) <= set(golden)
+    for path, value in golden.items():
+        assert (written[path] if path in written else default_of(path)) == value, path
 
 
 def test_a_blank_tari_wallet_is_off_and_a_filled_one_is_the_bundled_node():

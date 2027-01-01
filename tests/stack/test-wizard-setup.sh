@@ -1,13 +1,19 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?source through tests/stack/run.sh}"
-wizard_prompts() {
-    awk '/^(wizard_ask_core|wizard_ask_tari|wizard_ask_profile)\(\) \{/,/^\}/' "$STACK" |
-        sed -n 's/^[[:space:]]*read -r\( -s\)\? -p "\([^"]*\)".*/\2/p'
+setup_prompts() {
+    (cd "$ROOT/lib/pithead" && cat "$@") |
+        grep -oE 'read( +-[a-z]+( +[0-9]+)?)* +-[a-z]*p +("[^"]*"|'\''[^'\'']*'\'')' | sed 's/^[^"'\'']*//'
 }
-expected_prompts='Enter Monero Wallet Address (primary — starts with 4): 
-Enter Tari Wallet Address (Enter to skip and mine Monero only): 
-Profile [2]: '
-assert_eq "setup asks exactly the Monero wallet, the Tari wallet and the profile, in that order" "$(wizard_prompts)" "$expected_prompts"
+expected_prompts='"Enter Monero Wallet Address (primary — starts with 4): "
+"Enter Tari Wallet Address (Enter to skip and mine Monero only): "
+"Profile [2]: "'
+assert_eq "setup asks exactly the Monero wallet, the Tari wallet and the profile, in that order" "$(setup_prompts 24-config-wizard.sh)" "$expected_prompts"
+expected_consents='"Install them now with apt? (Y/n): "
+"Machine name [$default_host]: "
+"Modify GRUB for persistent HugePages now? (y/N): "
+"Start Pithead now? (Y/n): "
+"Re-run setup (re-provisions Tor and may modify GRUB)? (y/N): "'
+assert_eq "setup's only other prompts are the consents and the appliance machine name" "$(setup_prompts 23-setup-and-credentials.sh 31-directories-and-dashboard-state.sh 37-kernel-tuning-and-preflight.sh 38-setup-command.sh)" "$expected_consents"
 assert_eq "the profile question is the only choice and runs last" "$(awk '/^ensure_config_exists\(\) \{/,/^\}/' "$STACK" | grep -o 'wizard_ask_[a-z]*' | tr '\n' ' ')" "wizard_ask_core wizard_ask_profile "
 W1="$SANDBOX/wizard-defaults"
 mkdir -p "$W1"
@@ -51,6 +57,11 @@ W3="$SANDBOX/wizard-privacy"
 mkdir -p "$W3"
 printf '%s\n\nprivacy\n' "$CFG_VECTOR_XMR" | run_sourced "$W3" run_wizard >/dev/null 2>&1
 assert_eq "answering privacy records Privacy" "$(jq -r '.profile' "$W3/config.json")" privacy
+W5="$SANDBOX/wizard-appliance-performance"
+mkdir -p "$W5"
+printf '%s\n\n1\n' "$CFG_VECTOR_XMR" | PITHEAD_APPLIANCE=1 run_sourced "$W5" run_wizard >"$W5/output" 2>&1
+assert_eq "an appliance answering 1 records Balance" "$(jq -r '.profile' "$W5/config.json")" balance
+assert_not_contains "an appliance does not offer Performance" "$(cat "$W5/output")" "1) Performance"
 W4="$SANDBOX/wizard-bad-profile"
 mkdir -p "$W4"
 printf '%s\n\nbanana\n' "$CFG_VECTOR_XMR" | run_sourced "$W4" run_wizard >/dev/null 2>&1
@@ -189,7 +200,8 @@ assert_rc "setup with stratum_tls exits 0" "$?" "0"
 assert_contains "setup announces the fingerprint for rig pinning" "$sut_out" "Stratum TLS is ON"
 unset SUT sut_out
 
-unset w1_cfg w2_cfg pointer_out expected_prompts
+unset w1_cfg w2_cfg pointer_out expected_prompts expected_consents
+unset -f setup_prompts
 
 echo "== unit: a failed setup keeps the machine's configuration (#1059) =="
 WKF="$SANDBOX/wizard-keep-failed"

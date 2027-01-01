@@ -191,7 +191,8 @@ Setup walks through five stages. It's interactive on the first run and safe to r
    3. **Profile.** `1` Performance, `2` Balance (Enter) or `3` Privacy. Performance keeps the
       Monero and Tari nodes and P2Pool on clearnet, so your IP address is visible to those
       networks for as long as the profile is selected. Balance sends their traffic through Tor.
-      Privacy adds onion-only P2Pool peers and a generated rig password and worker token. See
+      Privacy adds onion-only P2Pool peers and a generated rig password and worker token. An
+      appliance does not offer Performance. See
       [Profiles](configuration.md#profiles).
 
    The stack runs its own Monero node and generates its RPC credentials. Setup inherits the
@@ -208,7 +209,7 @@ Setup walks through five stages. It's interactive on the first run and safe to r
    alerts, mining on this machine, a stratum password or XvB. They keep their documented
    defaults; set them in `config.json` or the Configuration view, then run `./pithead apply`.
    See [Remote Tari node](configuration.md#remote-tari-node) for a Tari node you already run.
-   On an appliance, the browser wizard also asks this machine's name; see
+   On an appliance, setup also asks this machine's name; see
    [Appliance name](appliance-hostname.md). The wizard prints a pointer to `config.json` and
    [Configuration](configuration.md) at the end.
 

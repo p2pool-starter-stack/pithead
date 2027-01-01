@@ -67,12 +67,19 @@ wizard_ask_tari() {
 wizard_ask_profile() {
     echo ""
     echo "--- Profile ---"
-    echo "  1) Performance — fastest sync and best yield. Monero, Tari and P2Pool traffic leaves without Tor, so those networks see your IP address."
+    is_appliance || echo "  1) Performance — fastest sync and best yield. Monero, Tari and P2Pool traffic leaves without Tor, so those networks see your IP address."
     echo "  2) Balance — everything leaves through Tor. This is the default."
     echo "  3) Privacy — Balance, plus P2Pool peers only over onion connections and a generated rig password and worker token."
     read -r -p "Profile [2]: " IN_PROFILE || true
     case "$(printf '%s' "$IN_PROFILE" | tr 'A-Z' 'a-z')" in
-    1 | performance) WIZ_PROFILE=performance ;;
+    1 | performance)
+        if is_appliance; then
+            echo "  An appliance does not offer Performance — taking Balance." >&2
+            WIZ_PROFILE=balance
+        else
+            WIZ_PROFILE=performance
+        fi
+        ;;
     "" | 2 | balance) WIZ_PROFILE=balance ;;
     3 | privacy) WIZ_PROFILE=privacy ;;
     *)
