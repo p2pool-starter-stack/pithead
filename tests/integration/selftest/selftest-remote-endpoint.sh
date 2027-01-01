@@ -339,6 +339,9 @@ case "$out" in
 *other-secret-value* | *supplied-secret-value*) it_fail "the verdict never prints either password" "a value reached the output" ;;
 *) it_pass "the verdict never prints either password" ;;
 esac
+export IT_REMOTE_MONERO_USERNAME=other-user IT_REMOTE_MONERO_PASSWORD=other-secret-value
+out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered remote-main-secure-tari 2>&1)"
+assert_contains "a different username is reported" "$out" "username=differs password=matches"
 out="$(
     export IT_REMOTE_MONERO_USERNAME=rpcuser IT_REMOTE_MONERO_PASSWORD=long-random-secret
     IT_CURRENT_SCENARIO=remote-main-secure-tari REMOTE_LOGIN_SCENARIO=""

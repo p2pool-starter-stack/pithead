@@ -178,9 +178,9 @@ assert_eq "every re-arm attempt waits for the borrowed rig by name" "$(
     ) | tr '\n' ' '
 )" "rig7 2 "
 assert_eq "another online worker does not satisfy the named-rig gate" \
-    "$(worker_gate '[{"name":"other","status":"online"}]' pithead-e2e)" 1
+    "$(worker_gate '[{"name":"other","status":"online","mining":{"state":"mining_here"}}]' pithead-e2e)" 1
 assert_eq "an offline worker of the borrowed name does not satisfy the gate" \
-    "$(worker_gate '[{"name":"pithead-e2e","status":"offline"}]' pithead-e2e)" 1
+    "$(worker_gate '[{"name":"pithead-e2e","status":"offline","mining":{"state":"mining_here"}}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online with unknown mining state and no new share does not satisfy the gate" \
     "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online","accepted":7}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online with unknown mining state and a new share satisfies the gate" \
@@ -261,13 +261,16 @@ borrow_timeout() {
             exit 1
         }
         repoint_miner() { return 0; }
-        wait_workers() { return "$GATE_RC"; }
+        wait_workers() {
+            echo "$3"
+            return "$GATE_RC"
+        }
         borrow_miner
         echo CONTINUED
     )
 }
-assert_eq "a timeout waiting for the borrowed rig refuses the worker-dependent phases" "$(GATE_RC=1 borrow_timeout | tr '\n' ' ')" "DIED "
-assert_eq "a borrowed rig that reaches the bench lets the phases continue" "$(GATE_RC=0 borrow_timeout | tr '\n' ' ')" "CONTINUED "
+assert_eq "a timeout waiting for the borrowed rig refuses the worker-dependent phases" "$(GATE_RC=1 borrow_timeout | tr '\n' ' ')" "rig7 DIED "
+assert_eq "a borrowed rig that reaches the bench lets the phases continue" "$(GATE_RC=0 borrow_timeout | tr '\n' ' ')" "rig7 CONTINUED "
 
 echo "selftest-borrow-reload: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
