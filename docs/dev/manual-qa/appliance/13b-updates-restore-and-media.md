@@ -395,7 +395,7 @@ The remote Monero node change is 13.15.
 ### M17 — clean shutdown and physical-button restart
 
 1. Open the lean UI preview and choose **Advanced > Maintenance > Power off**.
-2. Type `POWEROFF`, confirm, and wait until the appliance powers off on its own.
+2. Type `SHUTDOWN`, confirm, and wait until the appliance powers off on its own.
 3. Press the physical power button. Confirm the dashboard returns and mining resumes unaided.
 
 KVM checks the shutdown boot's stack journal using its 32-character boot ID, then proves restart

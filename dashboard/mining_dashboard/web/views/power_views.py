@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 CONTROL_HEADER = "X-Pithead-Control"
 
-POWER_ACTIONS = frozenset({"reboot", "poweroff"})
+POWER_ACTIONS = frozenset({"reboot", "shutdown"})
 
 
 async def handle_control_power(request):
@@ -25,8 +25,13 @@ async def handle_control_power(request):
         raise web.HTTPBadRequest(
             text="'action' must be one of: " + ", ".join(sorted(POWER_ACTIONS))
         )
+    confirm = body.get("confirm")
+    if not isinstance(confirm, str):
+        raise web.HTTPBadRequest(text="'confirm' must be the typed confirmation word.")
     try:
-        rid = control_service.submit(f"sys-{action}", actor=request.headers.get("X-Auth-User", ""))
+        rid = control_service.submit(
+            f"power-{action}", actor=request.headers.get("X-Auth-User", ""), confirm=confirm
+        )
     except Exception:
         logger.exception("Error submitting power request")
         return web.json_response({"error": "Failed to submit the power request."}, status=500)

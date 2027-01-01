@@ -90,8 +90,8 @@ five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
 
-The opt-in `power` phase (#4084) provisions a guest, then sends the host `power-reboot` and `power-shutdown` verbs
-through the control spool: a wrong word is rejected, the reboot gives a new boot id, the shutdown leaves the domain
+The opt-in `power` phase (#4084) provisions a guest, then sends the host `power-reboot` through the dashboard's
+`/api/control/power` route and `power-shutdown` through the control spool: a wrong word is rejected, the reboot gives a new boot id, the shutdown leaves the domain
 shut off until the harness starts it, and each leaves its audit line and a stack-stop line in the control journal.
 A second `power-shutdown`, written inside the guest as soon as the first is accepted, must be rejected before the power-off
 and must not be left queued for the next boot.

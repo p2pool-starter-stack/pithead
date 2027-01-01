@@ -21,10 +21,10 @@ for (const theme of ["light", "dark"])
     await power.getByRole("button", { name: "Power off", exact: true }).click();
     const submit = power.getByRole("button", { name: "Power off now", exact: true });
     await expect(submit).toBeDisabled();
-    await power.getByRole("textbox", { name: "Type POWEROFF to confirm" }).fill("POWEROFF");
+    await power.getByRole("textbox", { name: "Type SHUTDOWN to confirm" }).fill("SHUTDOWN");
     await submit.click();
     await expect(power.getByRole("status")).toContainText("will not reconnect");
-    expect(posted).toEqual({ action: "poweroff" });
+    expect(posted).toEqual({ action: "shutdown", confirm: "SHUTDOWN" });
     expect(await drawer.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath(`drawer-power-${theme}.png`) });
   });

@@ -37,9 +37,10 @@ the remaining Settings bodies are still being built. The preview does not
 announce a cutover from the legacy UI. The
 drawer supplies its container and Appearance controls. Advanced > Maintenance offers **Reboot**
 and **Power off** on an appliance with dashboard control enabled; these controls are absent on DIY.
-Type `REBOOT` or `POWEROFF` to confirm. Reboot pauses mining and reconnects this page; power-off
-stops the appliance until someone presses its physical power button. The host accepts one power
-request per drain and refuses the same action for five minutes, including across reboots.
+Type `REBOOT` or `SHUTDOWN` to confirm. Reboot pauses mining and reconnects this page; power-off
+stops the appliance until someone presses its physical power button. The host refuses a power action
+during an OS update and for five minutes after an accepted one; see
+[Rebooting and shutting down the appliance](#rebooting-and-shutting-down-the-appliance).
 If it cannot persist the cooldown, it refuses the request without ordering a restart or shutdown.
 Other Maintenance and Inspect controls belong to
 [#2540](https://github.com/p2pool-starter-stack/pithead/issues/2540).
@@ -2407,9 +2408,8 @@ so a missing or wrong word is rejected whatever the page sent. A shutdown leaves
 until someone presses its power button; there is no Wake-on-LAN. Mining and payouts stop while it
 is off.
 
-The lean preview's **Reboot** and **Power off** buttons send `sys-reboot` and `sys-poweroff`
-instead. For these the host checks that the install is an appliance and applies the one-per-drain
-and five-minute limits, but not the update-step, in-flight or host-lock refusals below.
+The lean preview's **Reboot** and **Power off** buttons send these two actions, and show the host's
+reason when it refuses.
 
 For `power-reboot` and `power-shutdown` the host refuses, with a reason in the result and a line in the control log, when:
 

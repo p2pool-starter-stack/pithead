@@ -31,13 +31,13 @@ phase_provision_power_regressions() {
         bad "could not read the boot id before the dashboard-ordered reboot"
         return 1
     }
-    result=$(dashboard_control_request power '{"action":"reboot"}' 30) || true
+    result=$(dashboard_control_request power '{"action":"reboot","confirm":"REBOOT"}' 30) || true
     if power_verdict "$result" rejected; then
-        bad "sys-reboot was refused through the control channel ($(control_result_payload "$result"))"
+        bad "power-reboot was refused through the control channel ($(control_result_payload "$result"))"
         return 1
     fi
     if [ -n "$before" ] && _wait_new_boot "$before" 300; then
-        ok "sys-reboot was ordered through the dashboard control channel and the guest returned unaided"
+        ok "power-reboot was ordered through the dashboard control channel and the guest returned unaided"
     else
         # shellcheck disable=SC2154 # $ip is shared through the assembled runner scope.
         bad "the guest never came back after a dashboard-ordered reboot ($(_ssh_unreachable_reason "$ip"))"
@@ -73,13 +73,17 @@ phase_provision_power_regressions() {
     fi
 
     shutdown_boot=$(_boot_id) || return 1
-    result=$(dashboard_control_request power '{"action":"poweroff"}' 30) || true
+    _ssh "rm -f /data/pithead/data/control/power-cooldown" || {
+        bad "could not clear the power cooldown before the dashboard-ordered shutdown"
+        return 1
+    }
+    result=$(dashboard_control_request power '{"action":"shutdown","confirm":"SHUTDOWN"}' 30) || true
     if power_verdict "$result" rejected; then
-        bad "sys-poweroff was refused through the control channel ($(control_result_payload "$result"))"
+        bad "power-shutdown was refused through the control channel ($(control_result_payload "$result"))"
         return 1
     fi
-    if _shutoff_wait 180; then
-        ok "sys-poweroff was ordered through the dashboard control channel and the guest reached 'shut off' on its own"
+    if _shutoff_wait 300; then
+        ok "power-shutdown was ordered through the dashboard control channel and the guest reached 'shut off' on its own"
     else
         bad "the guest never reached 'shut off' after the dashboard-ordered poweroff"
         return 1
