@@ -47,6 +47,16 @@ with tempfile.TemporaryDirectory() as directory:
         return SimpleNamespace(returncode=0, stdout="fixture-container\n")
     with patch.object(engine.subprocess, "run", side_effect=run):
         engine.run_manifest(manifest, "fixture-project", "fixture-compose", "fixture-container")
+    def refuse(argv, **kwargs):
+        return SimpleNamespace(returncode=125, stdout="")
+    manifest.write_text(json.dumps([{"args": ["ps", "--filter", "status=restarting"]}]))
+    with patch.object(engine.subprocess, "run", side_effect=refuse):
+        try:
+            engine.run_manifest(manifest, "fixture-project", "fixture-compose", "fixture-container")
+        except ValueError as error:
+            assert re.search("status=restarting.*exit 125", str(error)), error
+        else:
+            raise AssertionError("refused engine form passed")
 for value in ("running healthy", "exited none"):
     engine.check_shape(["inspect", "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}"], value)
 try:
@@ -85,7 +95,15 @@ except ValueError as error:
 else:
     raise AssertionError("invalid running state passed")
 root = Path(os.environ["ENGINE_CONTRACT_SCRIPT"]).parents[2] / "lib/pithead"
-for row in engine.extract(root):
+rows = engine.extract(root)
+for args in (
+    ["compose", "ps", "--all", "--format", "{{.Name}}"],
+    ["compose", "ps", "--all"],
+    ["ps", "-a", "--format", "{{.Names}}"],
+):
+    assert {"args": args} in rows, args
+assert any("exit_code={{.ExitCode}}" in row["args"][-1] for row in rows)
+for row in rows:
     try:
         engine.check_shape(row["args"], "")
     except ValueError as error:
@@ -93,10 +111,9 @@ for row in engine.extract(root):
 # A command form the extractor cannot see would never run on the guest.
 loose = re.compile(r"""(?<![\'"-])(docker|"\$engine")\s+(ps|inspect|compose\s+ps)\b""")
 for file in root.glob("*.sh"):
-    if "support-bundle" in file.name:
-        continue
     for line in file.read_text().replace("\\\n", " ").splitlines():
         if not line.lstrip().startswith("#"):
-            assert len(loose.findall(line)) <= len(engine.COMMAND.findall(line)), (file.name, line)
+            seen = len(engine.COMMAND.findall(line)) + sum(line.count(form) for form, _ in engine.LISTED)
+            assert len(loose.findall(line)) <= seen, (file.name, line)
 print("engine contract selftest: PASS")
 PY

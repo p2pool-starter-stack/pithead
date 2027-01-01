@@ -7,7 +7,7 @@ appliance_engine_contract_leg() {
         bad "engine contract could not allocate staging"
         return 1
     }
-    if baseline=$(git -C "$SCRIPT_DIR/../.." rev-parse '723b1d7^{commit}') &&
+    if baseline=$(git -C "$SCRIPT_DIR/../.." rev-parse '723b1d7200543c09ac8ad1201b213a4625ba66ec^{commit}') &&
         git -C "$SCRIPT_DIR/../.." archive "$baseline" lib/pithead | tar -x -C "$stage" &&
         python3 "$SCRIPT_DIR/engine-contract.py" extract "$stage/lib/pithead" >"$stage/rc3.json" &&
         python3 "$SCRIPT_DIR/engine-contract.py" extract "$SCRIPT_DIR/../../lib/pithead" >"$stage/current.json" &&

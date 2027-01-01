@@ -10,6 +10,18 @@ from pathlib import Path
 COMMAND = re.compile(
     r'(?:^|\$\(|[;(])\s*(?:if\s+)?!?\s*(docker|"\$engine")\s+(ps\b|inspect\b|compose\s+ps\b)'
 )
+LISTED = (
+    (
+        """"$engine" compose ps --all --format '{{.Name}}'""",
+        ["compose", "ps", "--all", "--format", "{{.Name}}"],
+    ),
+    ('"$engine" compose ps --all </dev/null', ["compose", "ps", "--all"]),
+    (""""$engine" ps -a --format '{{.Names}}'""", ["ps", "-a", "--format", "{{.Names}}"]),
+    (
+        '"$engine" ps -a --no-trunc --format "$nfmt"',
+        ["ps", "-a", "--no-trunc", "--format", "$nfmt"],
+    ),
+)
 OPERANDS = {
     "c",
     "svcs[$i]",
@@ -119,6 +131,11 @@ def extract(directory):
     owner = ""
     for file in sorted(Path(directory).glob("*.sh")):
         text = file.read_text().replace("\\\n", " ")
+        for form, args in LISTED:
+            if form in text:
+                if "$nfmt" in args:
+                    args = [*args[:-1], re.search(r"nfmt='([^']*)'", text)[1]]
+                rows.append({"args": args})
         for line in text.splitlines():
             function = re.match(r"^(\w+)\(\)\s*\{", line)
             if function:
@@ -183,6 +200,7 @@ def check_shape(args, output):
         "{{.Image}}": r"(?:sha256:)?[0-9a-f]+",
         "{{.Config.Image}}": r"[^ ]+",
         "{{.HostConfig.RestartPolicy.Name}}": r"no|always|unless-stopped|on-failure|",
+        "{{.Name}}": r"[^ ]+",
         "{{.Names}}": r"[^ ]+",
         "{{.Service}}": r"[^ ]+",
         "{{.State}} {{.ID}}": r"[a-z]+ [0-9a-f]+",
@@ -205,12 +223,15 @@ def check_shape(args, output):
         "{{else}}0 0 0{{end}}"
     )
     known = set(scalar) | {restart, table, state_health, startup, "{{json .State.Health}}", ""}
-    if template not in known:
+    listing = template.startswith("{{.Names}} state=")
+    if template not in known and not listing:
         raise ValueError(f"unclassified output template: {template}")
     if args[0] == "inspect" and template != PORTS and not output.strip():
         raise ValueError("inspect produced no output")
     for line in output.splitlines():
-        if template in scalar:
+        if listing:
+            valid = re.fullmatch(r"[^ ]+ state=.+", line)
+        elif template in scalar:
             valid = re.fullmatch(scalar[template], line)
         elif template == state_health:
             valid = re.fullmatch(r"[a-z]+ (?:healthy|unhealthy|starting|none)", line)
