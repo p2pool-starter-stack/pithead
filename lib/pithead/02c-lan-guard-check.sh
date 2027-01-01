@@ -57,6 +57,7 @@ lan_guard_record() {
 }
 lan_guard_forget() { rm -f "$@" 2>/dev/null || sudo -n rm -f "$@" 2>/dev/null; }
 lan_guard_node_record() { printf '%s/%s-%s' "${LAN_GUARD_MARKER%/*}" "$1" "$2"; }
+lan_guard_forget_crashes() { lan_guard_forget "${LAN_GUARD_MARKER%/*}"/crashed-* || true; }
 lan_guard_stop_identity() { docker inspect -f '{{.Id}} {{.State.FinishedAt}}' "$1" 2>/dev/null; }
 
 lan_guard_note_stop() {
