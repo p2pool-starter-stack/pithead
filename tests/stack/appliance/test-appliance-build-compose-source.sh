@@ -336,7 +336,7 @@ assert_contains "rootfs images link back to the public source package" "$(cat "$
 CS_BI="$(cat "$ROOT/os/build-image.sh")"
 
 echo "== unit: build-image refuses a bench build whose services cannot be pulled (#2043) =="
-rp_run() { # <present-refs-space-separated> -> "<stderr>" then rc=N
+rp_run() {
     (
         RP_PRESENT=" $1 "
         export PITHEAD_BUILD_IMAGE_TEST=1
