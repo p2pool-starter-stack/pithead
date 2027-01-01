@@ -34,6 +34,7 @@ class RestoreStateProbeTests(unittest.TestCase):
         (self.root / "VERSION").write_text("2.1.0-rc1\n")
         (self.root / ".env").write_text(
             f"TOR_DATA_DIR={self.root}/tor\nDASHBOARD_DATA_DIR={self.root}/dashboard\n"
+            "DASHBOARD_PROXY_SECRET=archived\n"
         )
         (self.root / "Caddyfile").write_text("fixture route\n")
         self.db = self.root / "dashboard/mining_data.db"
@@ -110,6 +111,21 @@ class RestoreStateProbeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.verify()
                 target.write_bytes(original)
+
+    def test_only_the_proxy_secret_may_differ_in_env(self):
+        env = self.root / ".env"
+        original = env.read_text()
+        env.write_text(original.replace("SECRET=archived", "SECRET=rotated"))
+        self.verify()
+        for label, changed in (
+            ("empty", original.replace("SECRET=archived", "SECRET=")),
+            ("missing", original.replace("DASHBOARD_PROXY_SECRET=archived\n", "")),
+            ("another line", original.replace("SECRET=archived", "SECRET=rotated") + "X=1\n"),
+        ):
+            with self.subTest(label):
+                env.write_text(changed)
+                with self.assertRaisesRegex(ValueError, "differs from archive: .env"):
+                    self.verify()
 
     def test_lost_rows_fail_exact_count_compare(self):
         expected = PROBE.database_counts(self.db)

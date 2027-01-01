@@ -84,7 +84,15 @@ drive_reset_restore() (
         [ "$fault" != verification ] || return 1
         [ "$1" = verify ] && [ -e "$OUT_DIR/restored" ] && [ ! -e "$OUT_DIR/up" ]
     }
-    reset_restore_refusals() { [ "$fault" != refusals ]; }
+    reset_restore_refusals() {
+        [ "$fault" != refusals ] && [ ! -e "$OUT_DIR/restored" ] || {
+            it_fail "restore refusals"
+            return 1
+        }
+        it_pass wrong-passphrase
+        it_pass truncated
+        it_pass newer-config
+    }
 
     rx() {
         case "$1" in
@@ -205,11 +213,11 @@ drive_reset_restore() (
 )
 PROBE_COPY=$(mktemp -t reset-restore-probe.XXXXXX) || exit 1
 trap 'rm -f "$PROBE_COPY"' EXIT
-assert_eq "healthy reset recovery proves every leg" "$(drive_reset_restore none)" '0|0|14'
-assert_eq "appliance recovery proves the setup-page trigger and web ownership" "$(drive_reset_restore none appliance)" '0|0|15'
-assert_eq "custom HTTPS port is used by both URL and resolve" "$(drive_reset_restore custom-port)" '0|0|14'
-assert_eq "custom HTTP port is used by both URL and resolve" "$(drive_reset_restore custom-http)" '0|0|14'
-assert_eq "DIY without auth expects HTTP 200" "$(drive_reset_restore noauth)" '0|0|14'
+assert_eq "healthy reset recovery proves every leg" "$(drive_reset_restore none)" '0|0|17'
+assert_eq "appliance recovery proves the setup-page trigger and web ownership" "$(drive_reset_restore none appliance)" '0|0|18'
+assert_eq "custom HTTPS port is used by both URL and resolve" "$(drive_reset_restore custom-port)" '0|0|17'
+assert_eq "custom HTTP port is used by both URL and resolve" "$(drive_reset_restore custom-http)" '0|0|17'
+assert_eq "DIY without auth expects HTTP 200" "$(drive_reset_restore noauth)" '0|0|17'
 for fault in page wizard restart started id starting body zero curl code noauth wizard-start channel env-HOST_PORT env-DASHBOARD_SECURE env-DASHBOARD_AUTH_HASH_B64; do
     verdict=$(drive_reset_restore "$fault" appliance)
     if [[ "$verdict" == 1\|1\|* ]]; then
@@ -283,7 +291,7 @@ fi
     rx() { printf boot-a; }
     reset_restore_wait_reboot boot-a 60
 ) && it_fail "reboot wait gives up when the boot id never changes" "returned success" || it_pass "reboot wait gives up when the boot id never changes"
-for fault in snapshot backup archive active reset absent down prompt restore up health config secrets cleanup warning old-warning residue census verification; do
+for fault in snapshot backup archive active reset absent down prompt restore up health config secrets cleanup warning old-warning residue census verification refusals; do
     verdict=$(drive_reset_restore "$fault")
     if [[ "$verdict" == 1\|1\|* ]]; then
         it_pass "reset recovery refuses $fault failure"

@@ -109,6 +109,19 @@ def database_counts(path):
         }
 
 
+def matches_but_proxy_secret(archived, restored):
+    # config-reset drops .env, so restore writes a new proxy secret.
+    key = b"DASHBOARD_PROXY_SECRET="
+    lines = restored.splitlines(keepends=True)
+    secrets = [line[len(key) :].strip() for line in lines if line.startswith(key)]
+    return (
+        len(secrets) == 1
+        and bool(secrets[0])
+        and [line for line in archived.splitlines(keepends=True) if not line.startswith(key)]
+        == [line for line in lines if not line.startswith(key)]
+    )
+
+
 def verify(archive, scratch):
     print("restore check: database copies", file=sys.stderr)
     root, tor, db = archive_paths(archive)
@@ -139,7 +152,13 @@ def verify(archive, scratch):
         destination = Path("/") / member.name
         if destination == circuit_state:
             continue
-        if file_digest(destination) != digest(archive.extractfile(member)):
+        if destination == root / ".env" and destination.is_file() and not destination.is_symlink():
+            same = matches_but_proxy_secret(
+                archive.extractfile(member).read(), destination.read_bytes()
+            )
+        else:
+            same = file_digest(destination) == digest(archive.extractfile(member))
+        if not same:
             category = "archived data"
             if destination in (root / "config.json", root / ".env", root / "Caddyfile"):
                 category = destination.name
