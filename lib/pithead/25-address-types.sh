@@ -1,24 +1,94 @@
-# Classify a Monero MAINNET address:
-#   primary/standard  "4…" 95   — the ONLY kind p2pool can pay (coinbase) and XvB credits by.
-#   integrated        "4…" 106  — embeds a payment id; p2pool rejects it.
-#   subaddress        "8…" 95   — p2pool cannot pay a subaddress.
-# Echoes: primary | integrated | subaddress | checksum | invalid  (#250, #829)
-#
-# Shape (prefix + length) alone is not enough: a well-shaped address with one mistyped character
-# passes it, and p2pool then dies on the address at startup (SIGABRT/SIGSEGV) — a crash-looping
-# stack that looks healthy from outside (#829). So after the shape gate, verify the address the
-# way a wallet does: block-wise base58 decode, the network byte, and the 4-byte checksum — the
-# first 4 bytes of the LEGACY Keccak-256 of the payload (Monero predates NIST SHA3; the padding
-# differs, so sha3 tools give wrong digests and the hash is vendored below). "checksum" means
-# exactly one thing: a character in the address is wrong.
-#
-# python3 does the math (bash has no 64-bit rotate worth writing): baked into the appliance
-# rootfs, present on effectively every host that can run docker. Without it the shape verdict
-# stands alone — the pre-#829 behaviour, degraded, not broken. Every config path routes through
-# here (setup/apply, the appliance wizard spool, the dashboard control runner), so this is the
-# one checksum gate for all of them.
+_payout_keys_go_selected() {
+    declare -F _pithead_impl_selected >/dev/null && _pithead_impl_selected payout-keys
+}
+
+_payout_keys_go_python_live() {
+    local probe
+    probe=$(python3 -c 'print("ready")' 2>/dev/null && printf '.')
+    [ "$probe" = $'ready\n.' ]
+}
+
+_payout_keys_go_bin() {
+    local candidate
+    if [ -n "${PITHEAD_GO_BINARY:-}" ]; then
+        candidate="$PITHEAD_GO_BINARY"
+    elif [ -n "${SCRIPT_DIR:-}" ]; then
+        candidate="$SCRIPT_DIR/go/bin/pithead"
+    else
+        candidate="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/go/bin/pithead"
+    fi
+    [ -f "$candidate" ] && [ -x "$candidate" ] || return 1
+    _payout_keys_go_python_live || return 1
+    printf '%s\n' "$candidate"
+}
+
+_payout_keys_go_classify() {
+    local chain="$1" address="$2" binary verdict helper_rc extra key_only=0
+    case "$chain" in
+    monero) [ "${MONERO_ADDRESS_KEY_ONLY:-}" != 1 ] || key_only=1 ;;
+    tari) [ "${TARI_ADDRESS_KEY_ONLY:-}" != 1 ] || key_only=1 ;;
+    *) return 125 ;;
+    esac
+    [ "${#address}" -le 4096 ] || return 125
+    binary=$(_payout_keys_go_bin) || return 125
+    {
+        IFS= read -r -d '' verdict && IFS= read -r -d '' helper_rc && [ "$helper_rc" = 0 ] &&
+            { ! IFS= read -r -d '' extra && [ -z "$extra" ]; }
+    } < <(
+        {
+            rc=0
+            {
+                printf '%s\0%s\0%s\0' "$chain" "$key_only" "$address"
+            } | PITHEAD_GO_HELPER=payout-keys-address PITHEAD_IMPL_LAUNCHED=1 "$binary" 2>/dev/null ||
+                rc=$?
+            printf '%d\0' "$rc"
+        } 2>/dev/null
+    ) || return 125
+    case "$chain:$key_only" in
+    monero:0)
+        case "$verdict" in
+        primary | integrated | subaddress | checksum | invalid) ;;
+        *) return 125 ;;
+        esac
+        ;;
+    monero:1)
+        case "$verdict" in
+        checksum | invalid) ;;
+        *)
+            [ "${#verdict}" -eq 64 ] || return 125
+            case "$verdict" in *[!0-9a-f]*) return 125 ;; esac
+            ;;
+        esac
+        ;;
+    tari:0)
+        case "$verdict" in
+        ok | checksum | network | invalid) ;;
+        *) return 125 ;;
+        esac
+        ;;
+    tari:1)
+        case "$verdict" in
+        checksum | network | invalid) ;;
+        *)
+            case "${#verdict}" in
+            66 | 130) ;;
+            *) return 125 ;;
+            esac
+            case "$verdict" in *[!0-9a-f]*) return 125 ;; esac
+            ;;
+        esac
+        ;;
+    esac
+    printf '%s\n' "$verdict"
+}
+
 monero_address_type() {
-    local shape
+    local shape verdict
+    if _payout_keys_go_selected &&
+        verdict=$(_payout_keys_go_classify monero "$1"); then
+        printf '%s\n' "$verdict"
+        return
+    fi
     case "$1" in
     4*) case "${#1}" in 95) shape=primary ;; 106) shape=integrated ;; *) shape=invalid ;; esac ;;
     8*) case "${#1}" in 95) shape=subaddress ;; *) shape=invalid ;; esac ;;
@@ -133,15 +203,13 @@ print(body[33:65].hex() if os.environ.get("MONERO_ADDRESS_KEY_ONLY") == "1" else
 PYEOF
 }
 
-# Tari payout-address verdict: ok | checksum | network | invalid | unchecked. Tari addresses come
-# in base58 AND emoji forms, single or dual, with an optional embedded payment id (RFC-0155) —
-# but every form carries a 1-byte DammSum checksum, so a mistyped character is detectable here
-# instead of at the Tari node at merge-mine time, or never visibly at all (#845). The decode and
-# the check order (length, checksum, network byte, feature bits) mirror tari's own from_bytes.
-#
-# python3 does the math, same as the Monero gate above. Without it the address is "unchecked" —
-# accepted, the pre-gate behaviour, degraded, never a false reject.
 tari_address_type() {
+    local verdict
+    if _payout_keys_go_selected &&
+        verdict=$(_payout_keys_go_classify tari "$1"); then
+        printf '%s\n' "$verdict"
+        return
+    fi
     command -v python3 >/dev/null 2>&1 || {
         echo "unchecked"
         return

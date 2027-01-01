@@ -40,9 +40,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/docker-registry-mirror
       - name: Build the generated CLI
-        # run.sh sources the generated root `pithead` (git-ignored). Until #2048 split `lint-sh`
-        # off, the build came in free as that target's prerequisite.
         run: make pithead
+      - uses: ./.github/actions/go-helper
       - name: Hold the default stratum port
         run: |
           nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("0.0.0.0",3333)); s.listen(1); time.sleep(3600)' >"$RUNNER_TEMP/hold-3333.log" 2>&1 &
@@ -214,9 +213,10 @@ jobs:
       - name: Run directory line-break regression
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_directory_linebreaks.sh
-      - name: Run per-piece implementation launcher suite
+      - uses: ./.github/actions/go-helper
+      - name: Run per-piece implementation launcher and Go helper suites
         if: matrix.shard == 'recovery-contracts'
-        run: bash tests/stack/standalone/test_impl_launcher.sh
+        run: bash tests/stack/standalone/test_impl_launcher.sh && make test-go test-go-payout-keys-parity
       - name: Run OS-update recovery suite
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_os_update_recovery.sh

@@ -14,6 +14,7 @@ Caddyfile.pithead.*
 config.json
 config.json.bak-control
 /pithead
+/go/bin/
 /.pithead.bundle.*
 /data/*
 !/data/egress-map.tsv

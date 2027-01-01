@@ -104,7 +104,11 @@ EXPECTED_STEPS = [
     ),
     ("recovery-contracts", "bash tests/stack/standalone/test_data_reset.sh"),
     ("recovery-contracts", "bash tests/stack/standalone/test_directory_linebreaks.sh"),
-    ("recovery-contracts", "bash tests/stack/standalone/test_impl_launcher.sh"),
+    (
+        "recovery-contracts",
+        "bash tests/stack/standalone/test_impl_launcher.sh"
+        " && make test-go test-go-payout-keys-parity",
+    ),
     ("recovery-contracts", "bash tests/stack/standalone/test_os_update_recovery.sh"),
     ("recovery-contracts", "bash tests/stack/standalone/test_firstboot_journal.sh"),
     ("recovery-contracts", "bash tests/stack/standalone/test_appliance_hugepages.sh"),

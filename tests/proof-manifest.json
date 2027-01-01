@@ -11081,7 +11081,10 @@
       "id": "shell/shell-standalone-shard",
       "job": "shell-standalone-shard",
       "make_targets": [
+        "go-build",
         "pithead",
+        "test-go",
+        "test-go-payout-keys-parity",
         "test-integration-harness-selftest",
         "test-os-selftest",
         "test-tools"
@@ -11470,6 +11473,7 @@
         "tests/stack/standalone/test_directory_linebreaks.sh",
         "tests/stack/standalone/test_donation_destination.py",
         "tests/stack/standalone/test_firstboot_journal.sh",
+        "tests/stack/standalone/test_go_payout_keys_parity.sh",
         "tests/stack/standalone/test_grub_hugepages_real.sh",
         "tests/stack/standalone/test_impl_launcher.sh",
         "tests/stack/standalone/test_monero_backups.py",

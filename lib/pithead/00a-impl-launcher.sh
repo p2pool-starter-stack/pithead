@@ -178,6 +178,7 @@ _pithead_impl_launch() {
     fi
     export PITHEAD_GO_REFERENCE="$PITHEAD_SELF"
     export PITHEAD_IMPL_LAUNCHED=1
+    unset PITHEAD_GO_HELPER
     if shopt -q execfail; then had_execfail=1; fi
     shopt -s execfail
     if ! exec "$go_binary" "$@"; then
