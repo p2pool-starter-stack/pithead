@@ -6,6 +6,7 @@ if ! docker info >/dev/null 2>&1; then
     [ -z "${CI:-}" ]
     exit
 fi
+echo "== the socket proxies accept only what the shipped rules allow =="
 # Without interpolation, so variables other services require need no fixture values.
 CONFIG=$(docker compose -f "$ROOT/docker-compose.yml" config --no-interpolate --format json)
 IMAGE=${SOCKET_PROXY_IMAGE:-$(jq -r '.services["docker-proxy"].image' <<<"$CONFIG")}
