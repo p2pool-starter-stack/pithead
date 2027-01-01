@@ -20,7 +20,8 @@ export class FleetUpgrade extends Component {
   }
   async refresh() {
     if (!this.props.controlEnabled) return;
-    const seq = (this.seq = (this.seq || 0) + 1);
+    this.seq = (this.seq || 0) + 1;
+    const seq = this.seq;
     const stale = () => this.gone || seq !== this.seq;
     try {
       const response = await fetch(PATH, { cache: "no-store" });

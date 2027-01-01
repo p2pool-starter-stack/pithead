@@ -63,7 +63,10 @@ for (const theme of ["light", "dark"]) {
     await expect(rows.first()).toHaveClass(/rig-attention/);
     for (const window of ["1m", "10m"]) {
       await expect(
-        rows.first().locator(".rig-rate").filter({ has: page.getByText(window, { exact: true }) }),
+        rows
+          .first()
+          .locator(".rig-rate")
+          .filter({ has: page.getByText(window, { exact: true }) }),
       ).toBeVisible();
     }
     await expect(rows.last()).not.toHaveClass(/rig-attention/);
