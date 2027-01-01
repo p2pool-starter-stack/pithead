@@ -598,10 +598,11 @@ the database, so a shortfall is a warning instead.
 That migration is one-way, takes hours on a synced node and must not be interrupted. An upgrade on
 the [versioned layout](#the-deploy-box-layout) that cannot start the new stack or see it become
 healthy normally restarts the previous release. It does not do that once a `tari` container of a
-newer major has started: `upgrade` leaves the new stack as it is and says so. Do not stop or restart
-the stack while `docker logs tari` shows the migration running. When it ends, fix what the upgrade
-reported and run `./pithead upgrade` in the new version's directory. The older Tari cannot open the
-migrated database, so do not go back to the previous release.
+newer major has started, or when it cannot check whether one has, for example because Docker does not
+answer: `upgrade` leaves the new stack as it is and says so. Do not stop or restart the stack while
+`docker logs tari` shows the migration running. When it ends, fix what the upgrade reported and run
+`./pithead upgrade` in the new version's directory. The older Tari cannot open the migrated database,
+so do not go back to the previous release.
 
 The Tari payout wallet has a one-way database change of its own, without a new major. If the failed
 upgrade had already started a different wallet version, `upgrade` restarts the previous release but
