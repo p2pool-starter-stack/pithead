@@ -63,15 +63,25 @@ def stratum_sample():
     }
 
 
+def progress_counters(state):
+    stratum = state.get("stratum", {})
+    return (
+        stratum.get("total_hashes", 0),
+        diagnostic_counter(stratum.get("total_shares")),
+        diagnostic_counter(state.get("proxy_summary", {}).get("accepted")),
+    )
+
+
 def wait_mining(start, timeout, phase, allow_reset=False):
-    initial = start.get("stratum", {}).get("total_hashes", 0)
+    base = progress_counters(start)
     began = time.monotonic()
     deadline = began + timeout
     next_report = began
     state = start
     while time.monotonic() < deadline:
         state = request("state")
-        hashes = state.get("stratum", {}).get("total_hashes", 0)
+        counters = progress_counters(state)
+        hashes = counters[0]
         workers = state.get("proxy_workers", 0)
         now = time.monotonic()
         if now >= next_report:
@@ -99,15 +109,26 @@ def wait_mining(start, timeout, phase, allow_reset=False):
                 flush=True,
             )
             next_report = now + 15
-        if allow_reset and hashes < initial:
-            print(f"{phase}: counter reset {initial}->{hashes}", flush=True)
-            initial = hashes
-        if workers > 0 and hashes > initial:
-            print(f"{phase}: workers={workers}, hashes={initial}->{hashes}", flush=True)
+        if allow_reset:
+            if hashes < base[0]:
+                print(f"{phase}: counter reset {base[0]}->{hashes}", flush=True)
+            base = tuple(
+                new if new is not None and (old is None or new < old) else old
+                for old, new in zip(base, counters, strict=True)
+            )
+        if workers > 0 and any(
+            old is not None and new is not None and new > old
+            for old, new in zip(base, counters, strict=True)
+        ):
+            print(
+                f"{phase}: workers={workers}, hashes={base[0]}->{hashes}, "
+                f"stratum_shares={base[1]}->{counters[1]}, proxy_accepted={base[2]}->{counters[2]}",
+                flush=True,
+            )
             return state
         time.sleep(3)
     raise AssertionError(
-        f"mining did not progress {phase}: initial_hashes={initial}, "
+        f"mining did not progress {phase}: initial_hashes={base[0]}, "
         f"workers={state.get('proxy_workers', 0)}, "
         f"hashes={state.get('stratum', {}).get('total_hashes', 0)}"
     )

@@ -249,6 +249,19 @@ class OccupiedStratumProofTest(unittest.TestCase):
         self.assertEqual(previews, [2])
         self.assertIn("hashes=102->104", output)
 
+    def test_shares_advance_while_total_hashes_lags(self):
+        for section, key in (("stratum", "total_shares"), ("proxy_summary", "accepted")):
+            with self.subTest(key):
+                samples = []
+                for count in (12, 13, 14):
+                    sample = {"proxy_workers": 1, "stratum": {"total_hashes": 100}}
+                    sample.setdefault(section, {})[key] = count
+                    samples.append(sample)
+                error, previews, output = self.exercise(samples)
+                self.assertIsNone(error)
+                self.assertEqual(previews, [2])
+                self.assertIn("mining continues", output)
+
     def test_post_preview_stall_fails_with_observed_counters(self):
         error, previews, _ = self.exercise([(1, 100), (1, 102), (1, 102)])
         self.assertEqual(previews, [2])
