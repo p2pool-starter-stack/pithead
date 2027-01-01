@@ -2,6 +2,8 @@
 # (apply, or a re-run setup) never rotates the proxy token or loses the Tor onion addresses.
 # Generates a fresh proxy token only when none exists yet.
 load_preserved_state() {
+    local -
+    { set +x; } 2>/dev/null
     PROXY_AUTH_TOKEN=$(env_get PROXY_AUTH_TOKEN)
     # View-only wallet-rpc login (#381): the dashboard→wallet-rpc password. Generated once and
     # preserved across applies (like PROXY_AUTH_TOKEN) so both containers keep matching creds.

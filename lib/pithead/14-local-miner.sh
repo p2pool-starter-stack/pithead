@@ -205,6 +205,8 @@ render_local_miner_config() {
         warn "Local mining is on, but there is no RigForge tree at $dir — this image does not carry the built-in miner."
         return 0
     fi
+    local -
+    { set +x; } 2>/dev/null
     local port secret ceiling
     port=$(stratum_port_effective)
     secret=$(env_get PROXY_STRATUM_PASSWORD 2>/dev/null || true)

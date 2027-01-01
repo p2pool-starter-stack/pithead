@@ -19,8 +19,8 @@ build_val_sandbox
 CFG_VECTOR_XMR="$PAYOUT_MONERO1"
 pair_config() {
     jq -n --arg m "$PAYOUT_MONERO1" --arg t "$PAYOUT_TARI1" --arg k "$PAYOUT_VIEW1" \
-        '{monero:{mode:"local",wallet_address:$m,node_username:"u",node_password:"p",view_key:$k},
-          tari:{wallet_address:$t,view_key:$k},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan"}}' >"$V/config.json"
+        '{monero:{mode:"local",wallet_address:$m,node_username:"u",node_password:"dummyNodePass5080",view_key:$k},
+          tari:{wallet_address:$t,view_key:$k},p2pool:{pool:"main",stratum_password:"dummyStratum5080"},dashboard:{secure:true,host:"box.lan"}}' >"$V/config.json"
 }
 pair_apply() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
 for chain in monero tari; do
@@ -69,6 +69,12 @@ assert_traced_private() {
     assert_rc "bash -x $label succeeds" "$?" 0
     assert_not_contains "bash -x $label prints neither the first view key" "$xtrace_out" "$PAYOUT_VIEW1"
     assert_not_contains "bash -x $label prints neither the second view key" "$xtrace_out" "$PAYOUT_VIEW2"
+    local key value
+    for key in PROXY_AUTH_TOKEN MONERO_NODE_PASSWORD PROXY_STRATUM_PASSWORD DASHBOARD_PROXY_SECRET; do
+        value="$(run_sourced "$V" env_get_file "$V/.env" "$key")"
+        assert_eq "bash -x $label has a $key to hide" "${value:+set}" set
+        assert_not_contains "bash -x $label does not print $key" "$xtrace_out" "${value:-unset-$key}"
+    done
 }
 seed_env
 pair_config
@@ -88,6 +94,11 @@ assert_traced_private "porcelain dry run of changed view keys" apply --dry-run -
 assert_traced_private "apply of changed view keys" apply -y
 QUADLET_COMPOSE_FILE="$ROOT/docker-compose.yml" assert_traced_private "render-quadlet" render-quadlet --env .env --out quadlet-out
 assert_contains "bash -x render-quadlet resumes tracing after the env check" "$xtrace_out" "for key in PITHEAD_REGISTRY STACK_VERSION"
+seed_env
+jq 'del(.monero.node_username,.monero.node_password) | .p2pool.stratum_password="auto" | .local_miner.enabled=true' \
+    "$V/config.json" >"$V/candidate"
+mv "$V/candidate" "$V/config.json"
+assert_traced_private "apply that generates credentials and prints the miner hints" apply -y
 sed -i.bak 's|^MONERO_DATA_DIR=.*|MONERO_DATA_DIR="/a\\nb"|' "$V/.env"
 before="$(sha256sum "$V/.env")"
 out="$(pair_apply)"

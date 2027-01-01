@@ -221,6 +221,8 @@ parse_and_validate_config() {
     #   <literal> → use exactly this password.
     # Rendered to PROXY_STRATUM_PASSWORD. The password travels CLEARTEXT over stratum, so this is
     # access control ("who may mine"), not encryption — pair it with a LAN-only bind / firewall.
+    local _secret_xtrace_was_on=0
+    [[ $- != *x* ]] || { _secret_xtrace_was_on=1 && set +x; }
     STRATUM_PASSWORD=$(jq -r '.p2pool.stratum_password // ""' "$CONFIG_FILE")
     if [ "$STRATUM_PASSWORD" = "auto" ]; then
         STRATUM_PASSWORD=$(env_get PROXY_STRATUM_PASSWORD) # reuse a previously generated one
@@ -279,6 +281,7 @@ parse_and_validate_config() {
             log "Auto-generated missing local Monero node RPC credentials (saved in $CONFIG_FILE)."
         fi
     fi
+    [ "$_secret_xtrace_was_on" -eq 0 ] || set -x
 
     # Resolve data directories ("auto"/empty/legacy DYNAMIC_DATA → the stack default under ./data)
     MONERO_DIR=$(resolve_default "$(jq -r '.monero.data_dir // empty' "$CONFIG_FILE")" "$PWD/data/monero")

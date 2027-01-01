@@ -1,6 +1,8 @@
 render_quadlet_units() {
     local envf="$1" outdir="$2"
     quadlet_refuse_control_chars "$envf"
+    local -
+    { set +x; } 2>/dev/null
     _qenv() { env_get_file "$envf" "$1"; }
     _qenvq() {
         local v
