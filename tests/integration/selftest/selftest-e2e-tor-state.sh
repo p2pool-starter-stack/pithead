@@ -65,9 +65,9 @@ drive() {
         provision >"$E2E_DIR/provision.log" || exit 1
         case "$1" in
         auto | omitted | empty | DYNAMIC_DATA | fallback)
-            grep -Fx 'Tor fixture: default path would change the live mount (#2951)' "$E2E_DIR/provision.log" >/dev/null || exit 5
+            grep -Fx 'Tor fixture: default path would change the live mount' "$E2E_DIR/provision.log" >/dev/null || exit 5
             ;;
-        *) grep -Fx 'Tor fixture: live mount preserved (#2951)' "$E2E_DIR/provision.log" >/dev/null || exit 5 ;;
+        *) grep -Fx 'Tor fixture: live mount preserved' "$E2E_DIR/provision.log" >/dev/null || exit 5 ;;
         esac
         cmp -s "$seed/.env" "$E2E_DIR/.env" || exit 2
         local resolved address
