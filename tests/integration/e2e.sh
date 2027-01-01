@@ -206,11 +206,6 @@ restore_all() {
         return
     fi
     drain_harness_or_refuse
-    parent_lock_checkpoint restore || {
-        warn "Refusing an unreserved restore; preserve $MINER_CFG_BACKUP and repair the bench by hand."
-        exit 1
-    }
-    parent_lock_miner_restore || die "Refusing an unreserved miner restore; preserve $MINER_CFG_BACKUP."
     echo ""
     log "Restoring everything to the pre-run state…"
     # 1. Miner: put its original pool config back and nudge xmrig to reconnect.
@@ -374,7 +369,6 @@ preflight() {
     log "Preflight"
     [ -n "$BENCH_HOST" ] || die "Set BENCH_HOST to your test-bench SSH host (env BENCH_HOST or --bench)."
     [ "$MODE" = "check" ] || [ "$BORROW_MINER" != "1" ] || [ -n "$MINER_HOST" ] || die "Set MINER_HOST to a miner to borrow, or pass --no-miner."
-    parent_lock_checkpoint "the first bench touch" || die "Parent-held bench lock is not continuous."
     on_bench 'echo ok >/dev/null' || die "Cannot SSH to test-bench host '$BENCH_HOST'."
     ok "SSH to $BENCH_HOST"
     harness_clear_check_evidence || die "Cannot clear prior doctor check evidence."
@@ -430,16 +424,13 @@ preflight() {
         on_miner 'echo ok >/dev/null' || die "Cannot SSH to miner '$MINER_HOST' (use --no-miner to skip)."
         on_miner "test -f '$MINER_XMRIG_CONFIG'" || die "No xmrig config at $MINER_XMRIG_CONFIG on $MINER_HOST."
         ok "SSH to $MINER_HOST + xmrig config found"
-        # Loaner-rig lock (#430/rigforge#183): the borrow repoints (and may restart) the rig's
-        # xmrig, so claim the rig's EXCLUSIVE flock now — before anything is mutated — and hold it
-        # until this process dies. rigforge's gates on the same rig refuse (exit 75, holder named)
-        # instead of colliding mid-borrow, and a busy rig fails us fast, before the bench is touched.
-        parent_lock_miner_borrow || die "Miner lock is not continuous."
+        # Taken before anything is mutated, because the borrow repoints and may restart the rig's xmrig.
+        rig_lock_remote pithead "e2e.sh loaner-borrow" "" "$MINER_HOST" "${SSH_OPTS[@]}"
+        ok "rig lock held on $MINER_HOST (loaner) for the life of this run"
     fi
 }
 # --- Phase 1: provision the dedicated e2e checkout + check out the branch ---
 provision() {
-    parent_lock_checkpoint provision || die "Parent-held bench lock was lost before provision."
     log "Provisioning the dedicated e2e checkout ($E2E_DIR) on $BENCH_HOST"
     # Clone from the local canonical checkout (fast, no network) the first time, then point origin
     # at GitHub so we can fetch arbitrary branches.
@@ -574,7 +565,6 @@ borrow_miner() {
 
 # --- Phase 4: deploy the branch ---------------------------------------------
 deploy_branch() {
-    parent_lock_checkpoint deploy || die "Parent-held bench lock was lost before deploy."
     prepare_rotate_onion_fixture || die "Failed to prepare the isolated dashboard-onion fixture."
     # Upgrade, not apply, rebuilds branch images (#272) and keeps unchanged chain nodes (#2639).
     log "Deploying the branch on $BENCH_HOST (pithead upgrade — re-render configs + rebuild first-party images)"
@@ -623,7 +613,7 @@ run_harness() {
     fi
     harness_launch_records
     harness_prepare "$rearm_id" || die "Failed to record harness launch intent."
-    HARNESS_PID="$(printf '%s' "$HARNESS_RECORDS" | on_bench "IFS= read -r t || exit 1; IFS= read -r a || exit 1; IFS= read -r n || exit 1; IFS= read -r rb || exit 1; IFS= read -r pb || exit 1; IFS= read -r mvk || exit 1; IFS= read -r tvk || exit 1; IFS= read -r tspk || exit 1; IFS= read -r of || exit 1; rollback=\$(printf '%s' \"\$rb\" | base64 -d) || exit 1; pools=\$(printf '%s' \"\$pb\" | base64 -d) || exit 1; rm -f '$E2E_DIR/results/e2e-harness.done' '$rearm_request' '$rearm_ack' || exit 1; cd '$E2E_DIR' || exit 1; IT_RIG_TOKEN=\"\$t\" IT_RIG_ROLLBACK_CHANGES=\"\$rollback\" IT_RIG_POOLS_PROBE=\"\$pools\" IT_MONERO_VIEW_KEY=\"\$mvk\" IT_TARI_VIEW_KEY=\"\$tvk\" IT_TARI_SPEND_PUBLIC_KEY=\"\$tspk\" IT_ROTATE_ONION_FIXTURE_ATTESTATION=\"\$of\" RIG_LOCK_PARENT_ACTOR=\"\$a\" RIG_LOCK_PARENT_NONCE=\"\$n\" PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") nohup setsid ./.e2e-run.sh '$HARNESS_STATE' '$E2E_DIR' '$target_dir' '$WORKERS' '$rearm_request' '$rearm_ack' '$rearm_id' $phases >/dev/null 2>&1 & p=\$!; i=0; until grep -Eq \"^running \$p [0-9]+\$\" '$HARNESS_STATE'; do test \"\$i\" -lt 50 || exit 1; sleep .1; i=\$((i + 1)); done; echo \$p")" || die "Failed to launch the harness."
+    HARNESS_PID="$(printf '%s' "$HARNESS_RECORDS" | on_bench "IFS= read -r t || exit 1; IFS= read -r rb || exit 1; IFS= read -r pb || exit 1; IFS= read -r mvk || exit 1; IFS= read -r tvk || exit 1; IFS= read -r tspk || exit 1; IFS= read -r of || exit 1; rollback=\$(printf '%s' \"\$rb\" | base64 -d) || exit 1; pools=\$(printf '%s' \"\$pb\" | base64 -d) || exit 1; rm -f '$E2E_DIR/results/e2e-harness.done' '$rearm_request' '$rearm_ack' || exit 1; cd '$E2E_DIR' || exit 1; IT_RIG_TOKEN=\"\$t\" IT_RIG_ROLLBACK_CHANGES=\"\$rollback\" IT_RIG_POOLS_PROBE=\"\$pools\" IT_MONERO_VIEW_KEY=\"\$mvk\" IT_TARI_VIEW_KEY=\"\$tvk\" IT_TARI_SPEND_PUBLIC_KEY=\"\$tspk\" IT_ROTATE_ONION_FIXTURE_ATTESTATION=\"\$of\" PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") nohup setsid ./.e2e-run.sh '$HARNESS_STATE' '$E2E_DIR' '$target_dir' '$WORKERS' '$rearm_request' '$rearm_ack' '$rearm_id' $phases >/dev/null 2>&1 & p=\$!; i=0; until grep -Eq \"^running \$p [0-9]+\$\" '$HARNESS_STATE'; do test \"\$i\" -lt 50 || exit 1; sleep .1; i=\$((i + 1)); done; echo \$p")" || die "Failed to launch the harness."
     [[ "$HARNESS_PID" =~ ^[0-9]+$ ]] || die "Harness launch returned an invalid PID."
 
     # Poll the done-marker, printing a heartbeat tail of the log.

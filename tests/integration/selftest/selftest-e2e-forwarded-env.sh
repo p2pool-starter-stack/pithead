@@ -38,8 +38,6 @@ capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globa
         REMOTE_NODE_ARGS=() REMOTE_NODE_HOSTS=()
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
         IT_RIG_TOKEN=tok IT_RIG_ROLLBACK_CHANGES="$1" IT_RIG_POOLS_PROBE="$2"
-        # shellcheck disable=SC2034 # read by the eval'd real run_harness
-        RIG_LOCK_PARENT_ACTOR=actor RIG_LOCK_PARENT_NONCE=0123456789abcdef0123456789abcdef
         log() { :; }
         step() { printf '%s\n' "$*" >>"$STEP_FILE"; }
         warn() { :; }
@@ -98,11 +96,11 @@ execute_launch() { # <stdin-file> <capture-file>
     ' _ "$(cat "$LAUNCH_FILE")" <"$1" >/dev/null
 }
 
-echo "== exact nine-record transport, multiline decode, environment, and argv hygiene =="
+echo "== exact seven-record transport, multiline decode, environment, and argv hygiene =="
 ROLLBACK=$'{"pools":[\n{"url":"127.0.0.1:1"}]}' POOLS='[{"url":"probe:1"}]'
 capture_launch "$ROLLBACK" "$POOLS"
-assert_eq "the producer emits exactly nine records" "$(awk 'END {print NR}' "$STDIN_FILE")" 9
-EXPECTED="$(printf 'tok\nactor\n0123456789abcdef0123456789abcdef\n%s\n%s\n\n\n\n%s' \
+assert_eq "the producer emits exactly seven records" "$(awk 'END {print NR}' "$STDIN_FILE")" 7
+EXPECTED="$(printf 'tok\n%s\n%s\n\n\n\n%s' \
     'eyJwb29scyI6Wwp7InVybCI6IjEyNy4wLjAuMToxIn1dfQ==' 'W3sidXJsIjoicHJvYmU6MSJ9XQ==' \
     '/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3')"
 assert_eq "record values and order are exact" "$(cat "$STDIN_FILE")" "$EXPECTED"
@@ -134,7 +132,7 @@ assert_contains "the log names unset view keys" "$(cat "$STEP_FILE")" \
 assert_contains "unset view keys leave the payout-confirm row skipped" "$CAPTURED" "PAYOUT_CONFIRM=skip [needs IT_MONERO_VIEW_KEY"
 MVK=mvk-0123456789abcdef TVK=tvk-fedcba9876543210 TSPK=tspk-00112233445566778899
 IT_MONERO_VIEW_KEY="$MVK" IT_TARI_VIEW_KEY="$TVK" IT_TARI_SPEND_PUBLIC_KEY="$TSPK" capture_launch "$ROLLBACK" "$POOLS"
-assert_eq "the keys are records six through eight, in order" "$(sed -n '6,8p' "$STDIN_FILE")" "$(printf '%s\n%s\n%s' "$MVK" "$TVK" "$TSPK")"
+assert_eq "the keys are records four through six, in order" "$(sed -n '4,6p' "$STDIN_FILE")" "$(printf '%s\n%s\n%s' "$MVK" "$TVK" "$TSPK")"
 assert_eq "the fixture attestation remains the final record" "$(tail -n 1 "$STDIN_FILE")" "/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3"
 execute_launch "$STDIN_FILE" "$WORK/keys"
 KEYS="$(cat "$WORK/keys")"
@@ -157,7 +155,7 @@ capture_launch "" ""
 execute_launch "$STDIN_FILE" "$WORK/empty"
 assert_contains "empty rollback survives as an environment entry" "$(cat "$WORK/empty")" $'ROLLBACK_BEGIN\n\nROLLBACK_END'
 assert_contains "empty pools survives as an environment entry" "$(cat "$WORK/empty")" $'POOLS_BEGIN\n\nPOOLS_END'
-printf 'tok\nactor\n0123456789abcdef0123456789abcdef\nrb\npb\nmvk\ntvk\ntspk\n' >"$WORK/truncated"
+printf 'tok\ncmI=\ncGI=\nmvk\ntvk\ntspk\n' >"$WORK/truncated"
 execute_launch "$WORK/truncated" "$WORK/missing" 2>/dev/null
 assert_eq "a truncated stream refuses to launch" "$?" 1
 base64() { return 9; }

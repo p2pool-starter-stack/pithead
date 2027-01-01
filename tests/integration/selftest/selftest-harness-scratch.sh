@@ -15,7 +15,8 @@ export IT_SCRATCH_DIR="$WORK/scratch quote'" LIB="$HERE/../lib.sh" PREFLIGHT_RES
 # shellcheck disable=SC2034 # consumed by the real on_bench function extracted below
 BENCH_HOST=unused E2E_DIR="$WORK/target"
 # Model SSH dropping ambient scratch variables; execute the real wrapper's remote command.
-parent_lock_on_bench() { env -u TMPDIR -u IT_SCRATCH_DIR bash -c "$2"; }
+SSH_OPTS=()
+ssh() { env -u TMPDIR -u IT_SCRATCH_DIR bash -c "$2"; }
 cat >"$WORK/target/tests/integration/run.sh" <<'HARNESS'
 #!/usr/bin/env bash
 set -uo pipefail
