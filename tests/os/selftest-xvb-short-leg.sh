@@ -15,6 +15,21 @@ trap 'rm -rf "$work"' EXIT
 _xvb_selftest_clock "$work/clock"
 XVB_SHORT_STATE_TIMEOUT=4 XVB_PROXY_READY_TIMEOUT=4 XVB_ACTUATE_TIMEOUT=4 XVB_SHORT_ROUTE_TIMEOUT=6
 
+mkdir "$work/bin"
+printf 'DASHBOARD_PROXY_SECRET=fixture-secret\n' >"$work/.env"
+cat >"$work/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+[[ " $* " = *" --header @- "* ]] && [ "$(cat)" = 'X-Pithead-Proxy-Secret: fixture-secret' ] || exit 22
+echo '{"hashrate":{"mode_name":"P2POOL (XvB Disabled)","xvb_fail_count":0}}'
+CURL
+chmod +x "$work/bin/curl"
+_ssh() { PATH="$work/bin:$PATH" bash -c "${1//\/data\/pithead/$work}"; }
+_xvb_short_state_is off "$(_xvb_short_state)" || {
+    echo 'FAIL: the state read does not authenticate to the dashboard' >&2
+    exit 1
+}
+unset -f _ssh
+
 ok() { printf x >>"$work/pass"; }
 bad() { printf x >>"$work/fail"; }
 info() { :; }

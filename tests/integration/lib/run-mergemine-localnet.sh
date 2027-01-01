@@ -64,11 +64,11 @@ run_mergemine_localnet() {
     fi
 
     _mml_cleanup 0
-    it_log "building the LocalNet probe and P2Pool $MM_P2POOL_VERSION; pulling Tari's testnet-target image"
+    it_log "building the LocalNet probe and P2Pool; pulling Tari's testnet-target image"
     if ! rx "docker build --target probe -t itest-mm-probe tests/integration/mergemine" >"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
-        ! rx "docker build -t itest-mm-p2pool --build-arg P2POOL_VERSION=$(quote_arg "$MM_P2POOL_VERSION") --build-arg P2POOL_HASH=$(quote_arg "$MM_P2POOL_HASH") build/p2pool" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
+        ! rx "docker build -t itest-mm-p2pool build/p2pool" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
         ! rx "docker pull -q $(quote_arg "$MML_TARI_IMAGE")" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1; then
-        it_fail "mergemine-localnet: probe and P2Pool $MM_P2POOL_VERSION build, Tari's LocalNet image pulls" "see $OUT_DIR/mergemine-localnet-build.log"
+        it_fail "mergemine-localnet: probe and P2Pool build, Tari's LocalNet image pulls" "see $OUT_DIR/mergemine-localnet-build.log"
         _mml_cleanup 0
         return 0
     fi
@@ -76,7 +76,7 @@ run_mergemine_localnet() {
     [ "$pulled" = 0 ] || rx "docker pull -q $(quote_arg "$ship")" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 || true
     it_log "mergemine-localnet shipping image: $ship"
     it_log "mergemine-localnet LocalNet image: $MML_TARI_IMAGE"
-    it_log "mergemine-localnet P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1") (archive sha256 $MM_P2POOL_HASH)"
+    it_log "mergemine-localnet P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1")"
     _mml_target_row "$(_mml_inspect "$ship")" "$(_mml_inspect "$MML_TARI_IMAGE")"
 
     if ! rx "docker network create --internal $MML_NET >/dev/null && docker run -d --name itest-mm-ln-tari --network $MML_NET --entrypoint minotari_node $(quote_arg "$MML_TARI_IMAGE") --network localnet --non-interactive-mode --disable-splash-screen --base-path /tmp/localnet --config /tmp/localnet/config.toml --mining-enabled --second-layer-grpc-enabled --grpc-address /ip4/0.0.0.0/tcp/$MML_GRPC_PORT -p base_node.p2p.transport.type=tcp -p base_node.p2p.transport.tcp.listener_address=/ip4/0.0.0.0/tcp/18189 >/dev/null"; then

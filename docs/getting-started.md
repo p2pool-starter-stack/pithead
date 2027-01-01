@@ -82,7 +82,7 @@ cosign verify-blob --key cosign.pub --signature pithead.tar.gz.sig --insecure-ig
 
 To build the images locally instead of pulling the published ones, e.g. to develop or modify the
 stack, clone the repo. pithead sees the `build/` context and builds locally, tagging the images `:dev`
-(the dashboard badge then reads `dev · <branch> @ <commit>` instead of the release version):
+(the dashboard badge then reads `dev@<short hash>` instead of the release version):
 
 ```bash
 git clone https://github.com/p2pool-starter-stack/pithead.git
@@ -114,7 +114,7 @@ Setup walks through five stages. It's interactive on the first run and safe to r
 2. **Interactive configuration.** Asks only what only you can answer, in two short stages, then
    fills in the rest and writes a minimal `config.json`, locked down to owner-only (`chmod 600`).
    Use a dedicated Monero mining wallet: P2Pool payout addresses are public
-   ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)).
+   ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.19)).
    - **Required:** your Monero wallet address; whether you're running a local Monero node (the
      default — the stack runs its own) or connecting to a remote one, with a local node's RPC
      credentials auto-generated; and your P2Pool pool tier (`main`/`mini`/`nano` — pick low if

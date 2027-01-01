@@ -236,10 +236,10 @@ def _downsample_history(filtered_history, duration_s, columns=_DOWNSAMPLE_VALUE_
         return filtered_history
 
     series = {col: numeric_column(filtered_history, col) for col in columns}
-    chunk_size = len(filtered_history) / target
+    count = len(filtered_history)
     downsampled = []
     for i in range(target):
-        start, stop = int(i * chunk_size), int((i + 1) * chunk_size)
+        start, stop = i * count // target, (i + 1) * count // target
         chunk = filtered_history[start:stop]
         if not chunk:
             continue

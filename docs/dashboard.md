@@ -163,9 +163,22 @@ When the dashboard host is a name (not already an IP), the machine's IP shows be
 resolve from a phone or another LAN machine.
 
 A version badge sits beside the hostname. A released build shows the version (e.g. `v1.3.0`); a
-development or working-tree build shows a dashed `dev · branch @ commit` marker instead, so it is not
-mistaken for a release. It appears on every screen, including Sync Mode, so a screenshot in a bug
-report shows the build. To switch a `dev` build to a published release, see
+development build shows a dashed `dev@<short hash>` marker instead (with `-dirty` for uncommitted
+changes), so it is not mistaken for a release. It appears on every screen, including Sync Mode, so a
+screenshot in a bug report shows the build.
+
+A development build also has a footer on the main screen with the full commit hash, branch, `VERSION`
+base, build time (UTC), build kind (`DIY source` or `appliance debug`) and, on the appliance, the
+booted A/B slot. The branch reads `[hidden]` when its name looks like it holds an address, a dotted
+hostname, a `user@host`, a home-directory path or a token (a run of 20 or more letters and digits, a
+UUID, or a `glpat-`, `sk-` or `xox?-` key). A bare hostname with no dot and other tokens broken up by
+`-` or `_` are not recognised. A source checkout with no commits reads `dev build`.
+A source checkout records its build time when the dashboard image is built. A debug
+appliance image (`os/build-image.sh --ssh`) records its branch and build time in
+`/opt/pithead/BUILD_INFO` next to `/opt/pithead/BUILD_COMMIT`; `pithead` passes them and the booted
+slot to the dashboard when it starts the stack, so they follow the image across OS updates. The
+appliance's dashboard image and Compose file must be from a release or tree that includes this
+support. To switch a `dev` build to a published release, see
 [Switching a source checkout to release images](operations.md#switching-a-source-checkout-to-release-images).
 
 When a newer Pithead release is out, a clickable `New release vX.Y.Z available ↗` badge appears next
@@ -1869,7 +1882,8 @@ the host, with no SSH:
    after that check passes, so an aborted upgrade leaves the previous install's units serving the
    restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
    started a newer Tari major restarts nothing, because that would interrupt Tari's
-   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   [one-way database migration](operations.md#updating-the-stack); an upgrade that cannot check whether
+   it has — for example because Docker does not answer — restarts nothing either, and says why. It leaves the new stack as it is, and
    the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
    symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
    upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
@@ -1912,7 +1926,7 @@ install updates with `git pull`. If the upgrade fails, the result says so in the
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
 unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
-major has started. In place, the
+major has started or whether one has started could not be checked. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
 reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
@@ -1926,7 +1940,9 @@ the restart of the previous stack is attempted automatically; when the log says 
 also says that Tari payout confirmation is stopped, run `docker stop tari-wallet` right after it: the
 previous wallet must not work on a database a newer one has changed. After an
 upgrade that started a newer Tari major there is no such restart, because it would interrupt the
-[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+[Tari database migration](operations.md#updating-the-stack): the log says so. The same applies
+when the check itself fails, for example because Docker does not answer: the previous stack is
+left down on purpose, and the upgrade is finished from the host once Docker responds. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
 before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
 host result names the restore point
@@ -1998,6 +2014,43 @@ not evidence that the release was faulty: a check can fail for a reason the upda
 and the named cause is what tells the two apart before you retry. Either way the machine ends on
 a working system; wallets, settings, and chain data live on the data partition and are never part
 of an update.
+
+### Rebooting and shutting down the appliance
+
+The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
+appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only
+for an installed update. Each request carries exactly the keys `action`, `actor`, `confirm` and
+`id`; the host checks the typed word itself, `REBOOT` for a reboot and `SHUTDOWN` for a shutdown,
+so a missing or wrong word is rejected whatever the page sent. A shutdown leaves the machine off
+until someone presses its power button; there is no Wake-on-LAN. Mining and payouts stop while it
+is off.
+
+The host refuses, with a reason in the result and a line in the control log, when:
+
+- the install is not a Pithead OS appliance;
+- the saved update step is downloading, installing, verifying or reboot-pending;
+- the saved update state cannot be read while an update is armed;
+- an earlier `rebooting` or `shutting-down` result from the last 5 minutes (fewer just after boot)
+  is still in flight;
+- the machine already runs the version of an installed update that is still being verified, because
+  a restart then falls back to the previous version (#3909);
+- another operation (apply, backup, restore, upgrade, reset or an update step) holds the host lock;
+- another power action already ran in the same drain, or a power action was accepted
+  in the last 5 minutes, including one that then failed.
+
+An accepted request writes its `rebooting` or `shutting-down` result and its audit line first, then
+stops the stack (`docker compose stop`, honouring each service's grace period), then runs `systemctl
+reboot` or `systemctl poweroff`. Each stop attempt is bounded at 5 minutes; a stop that errors is
+retried once and then logged, so the stop can take about 10 minutes before the power command runs,
+and systemd stops what is left during the power-off. After the stop and before the power command,
+the host empties the request queue, including requests that arrived during the stop: none of them
+runs. Valid requests among the first 50 get a `rejected` result; the rest are dropped. A repeated
+`power-shutdown` is cleared this way instead of powering the machine off again after the next boot.
+The exception is a stack stop that failed twice: the dashboard may still be running then, and a
+request it writes after the queue is emptied stays queued. Submit cleared requests again afterwards.
+If the result or the audit line cannot be written, nothing is stopped. A failed `systemctl` starts
+the stack again (`docker compose start`) and writes a `failed` result that says whether the stack
+came back.
 
 ## Tips
 
