@@ -117,15 +117,7 @@ COPY --from=gobuild /out/docker-compose /out/cosign /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
     && touch /etc/containers/nodocker
 
-# v1.16.0 is the floor for the HugePages pool ceiling: hugepages_pool_ceiling_mb (rigforge#398,
-# filed from #1103) is absent from v1.15.1's tree entirely, and declaring it into one fails OPEN —
-# parse_config never reads the key, so the rendered config would look capped and behave as today.
-# When bumping: re-check that the span's control /status vocabulary is still covered by the closed
-# allowlists both poll loops in the root pithead script match on (rigforge#344 added pending and
-# age_seconds). A status neither arm names must stay non-terminal — it must never read as applied.
-# pithead-sync copies the tree to /data/rigforge every boot; `pithead local-miner` runs
-# its setup with RIGFORGE_APPLIANCE=1 when local_miner.enabled.
-# The packages are RigForge's Debian list; trixie ships the cpupower CLI as linux-cpupower.
+# When bumping, re-check that both poll loops in pithead know every control /status value (rigforge#344).
 COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
 ARG RIGFORGE_VERSION=v1.20.0
 ARG RIGFORGE_REF=105fac4a638064065142fa8834fabd72414826f9
