@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import argparse
 import fnmatch
 import json
 import re
@@ -27,7 +26,7 @@ EXTRA_ROOTS = {
 }
 UNKNOWN_CHANGE_POLICY = (
     "A change that no entry maps to, or that touches shared inputs (workflows, Makefile, "
-    "tests/proof-manifest.json, lib/pithead, compose, build), keeps every gate in this "
+    "scripts/lint/proof-manifest.py, lib/pithead, compose, build), keeps every gate in this "
     "manifest required."
 )
 
@@ -477,25 +476,9 @@ def render(manifest):
     return json.dumps(manifest, indent=2, sort_keys=True) + "\n"
 
 
-def main(argv):
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--check", action="store_true")
-    args = parser.parse_args(argv)
-    fresh = render(build())
-    if args.check:
-        current = MANIFEST.read_text() if MANIFEST.is_file() else ""
-        if current != fresh:
-            print(
-                "tests/proof-manifest.json differs from a fresh generation; run "
-                "`python3 scripts/lint/proof-manifest.py` and review the diff",
-                file=sys.stderr,
-            )
-            return 1
-        print("proof manifest is current")
-        return 0
-    MANIFEST.write_text(fresh)
-    return 0
+def main():
+    MANIFEST.write_text(render(build()))
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main()

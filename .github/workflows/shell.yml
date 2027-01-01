@@ -18,15 +18,16 @@ on:
 permissions:
   contents: read
 
-# Cancel superseded PR runs; never cancel push runs on main/develop — they are required checks on
-# the protected branch. #415.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   shell-block:
     name: Shell tests (pithead suite, block ${{ matrix.block }})
+    concurrency:
+      group: shell-block-${{ matrix.block }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -56,6 +57,9 @@ jobs:
 
   shell-fragment:
     name: Shell prerequisite (${{ matrix.fragment }})
+    concurrency:
+      group: shell-fragment-${{ matrix.fragment }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -100,6 +104,9 @@ jobs:
 
   coreutils-fileops:
     name: Coreutils file-ops (Ubuntu 26.04, unstubbed)
+    concurrency:
+      group: shell-coreutils-fileops-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -128,6 +135,9 @@ jobs:
 
   shell-standalone-shard:
     name: Shell standalone shard (${{ matrix.shard }})
+    concurrency:
+      group: shell-standalone-shard-${{ matrix.shard }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -204,6 +214,9 @@ jobs:
 
   bridge-awk:
     name: Container bridge awk portability (Debian 12)
+    concurrency:
+      group: shell-bridge-awk-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -223,6 +236,9 @@ jobs:
 
   soak-macos-needed:
     name: Soak self-test (macOS) gate
+    concurrency:
+      group: shell-soak-macos-needed-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -267,6 +283,9 @@ jobs:
     name: Soak self-test (macOS, runner)
     needs: [soak-macos-needed]
     if: needs.soak-macos-needed.outputs.run == 'true'
+    concurrency:
+      group: shell-soak-macos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
@@ -315,8 +334,11 @@ jobs:
 
   shell-lint:
     name: Shell lint (shellcheck + shfmt)
+    concurrency:
+      group: shell-lint-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # lint-sh took 87 s when measured in #2632
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -45,6 +45,24 @@ dockerfile() {
     printf '%s' "${PIN_BUMP_ROOT:-$ROOT}/$(cfg "$1" file)"
 }
 
+license_row() {
+    case "$1" in
+    monero) echo monerod ;;
+    *) echo "$1" ;;
+    esac
+}
+
+license_doc() {
+    printf '%s' "${PIN_BUMP_ROOT:-$ROOT}/docs/THIRD_PARTY_LICENSES.md"
+}
+
+license_matches() {
+    local version row
+    version="$(current_version "$1")"
+    row="$(grep -F "| $(license_row "$1") | $(pin_spelling "$1" "$version") |" "$(license_doc)")"
+    [[ "$row" == *"/releases/tag/${version}>"* ]]
+}
+
 pin_spelling() {
     case "$1" in
     xmrig-proxy) printf '%s' "${2#v}" ;;
@@ -230,6 +248,15 @@ apply_pin() {
     fi
     sed -E "s/^ARG $(cfg "$c" vvar)=.*/ARG $(cfg "$c" vvar)=$(pin_spelling "$c" "$version")/; s/^ARG $(cfg "$c" hvar)=.*/ARG $(cfg "$c" hvar)=${value}/" "$f" >"$tmp"
     cat "$tmp" >"$f"
+    if [ "$c" != rigforge ]; then
+        sed -E "s#^(\| $(license_row "$c") \| )[^ ]+( \|.*/releases/tag/)[^>]+>#\1$(pin_spelling "$c" "$version")\2${version}>#" "$(license_doc)" >"$tmp"
+        cat "$tmp" >"$(license_doc)"
+        license_matches "$c" || {
+            echo "$(license_doc) has no row for $c to update" >&2
+            rm -f "$tmp"
+            return 1
+        }
+    fi
     rm -f "$tmp"
     [ "$(current_version "$c")" = "$version" ] && [ "$(current_value "$c")" = "$value" ]
 }

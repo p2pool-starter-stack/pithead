@@ -321,8 +321,7 @@ Run the #2603 acceptance checker from the repository root with downloaded curren
 hardening evidence: `python3 tests/integration/selftest/hardening_onion.py --results DIR`.
 For a PR targeting another lane, add `--base-ref origin/<target-branch>`; the default
 is `origin/develop`. The named ref must exist, and scope checks still reject unrelated paths
-outside `tests/integration/`, `docs/`, `CHANGELOG.md` and `tests/proof-manifest.json`, which
-registers the checker's selftests.
+outside `tests/integration/`, `docs/` and `CHANGELOG.md`.
 `DIR` must contain `evidence.json`, `e2e-harness.log` and `results/manifest.txt`.
 Its `--selftest` mode runs only the stubbed phase checks, needs no Git history and is registered in tier 1;
 it does not establish live Tor acceptance. The direct-private-key prohibition applies

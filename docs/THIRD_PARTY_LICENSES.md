@@ -10,7 +10,7 @@ Version-pinned, sha256-verified, **unmodified** upstream binaries (pin + hash in
 
 | Binary | Version | License | Source |
 |--------|---------|---------|--------|
-| monerod | v0.18.5.5 | BSD-3-Clause | <https://github.com/monero-project/monero> |
+| monerod | v0.18.5.5 | BSD-3-Clause | <https://github.com/monero-project/monero/releases/tag/v0.18.5.5> |
 | p2pool | v4.19 | **GPL-3.0-or-later** | <https://github.com/SChernykh/p2pool/releases/tag/v4.19> |
 | xmrig-proxy | 6.27.0 | **GPL-3.0-or-later** | <https://github.com/xmrig/xmrig-proxy/releases/tag/v6.27.0> |
 | tor | distro | BSD-3-Clause | <https://gitlab.torproject.org/tpo/core/tor> |
