@@ -3,6 +3,7 @@ import { pathGet } from "../config/configsync.mjs";
 import { ConfigView, PreviewModal } from "../config/configview.mjs";
 import { runDiag } from "../system/diagview.mjs";
 import { ChangePassword } from "./changepassword.mjs";
+import { BackupCard, PayoutCard, UpdatesCard } from "./settings-cards.mjs";
 import { TorDiagnostics } from "./tor-diagnostics.mjs";
 
 export const LAN_SERVICES = [
@@ -254,10 +255,19 @@ export class LanAccessPanel extends ConfigView {
 export class SettingsPage extends Component {
   guard = createRef();
   render() {
-    const { state, connected = true, sessionExpired = false, onDirtyChange } = this.props;
+    const {
+      state,
+      connected = true,
+      sessionExpired = false,
+      active = true,
+      onDirtyChange,
+    } = this.props;
     const writable = state?.control_enabled === true && connected && !sessionExpired;
     const host = lanHost(state);
     return html`<div class="settings-page">
+      <${PayoutCard} writable=${writable} active=${active} />
+      <${UpdatesCard} state=${state} active=${active} />
+      <${BackupCard} state=${state} active=${active} />
       <section class="panel lan-group" aria-labelledby="lan-access-title">
         <h2 id="lan-access-title">LAN access</h2>
         <p>

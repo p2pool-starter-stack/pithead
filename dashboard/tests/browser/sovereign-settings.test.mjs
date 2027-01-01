@@ -101,3 +101,65 @@ test("LAN access switches explain the disconnected host", async ({ page, ui }) =
   await expect(page.getByRole("heading", { name: "Tor diagnostics" })).toBeVisible();
   await expect(page.getByText("The Tor check needs an active session")).toBeVisible();
 });
+
+test("the payout, update and backup cards fit 375 px in light and dark", async ({ page, ui }) => {
+  const monero = `48${"a".repeat(85)}ZZZZZZZZ`;
+  ui.state.control_enabled = true;
+  ui.state.update = { available: true, latest: "v9.9.9", url: "" };
+  await page.route("**/api/config", (route) =>
+    route.fulfill({
+      json: {
+        ...config,
+        monero: { ...config.monero, wallet_address: monero },
+        tari: { ...config.tari, wallet_address: "your_tari_wallet_address" },
+      },
+    }),
+  );
+  await page.route("**/api/control/backup", (route) =>
+    route.fulfill({ status: 202, json: { id: "b1" } }),
+  );
+  await page.route("**/api/control/result**", (route) =>
+    route.fulfill({
+      json: {
+        id: "b1",
+        status: "applied",
+        passphrase: "correct-horse-battery-staple-".repeat(3),
+        archive: "pithead-backup.tar.gz.enc",
+        contents: ["config.json"],
+        ts: 1,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 375, height: 812 });
+  await ui.openPreview("?page=settings");
+
+  const paid = page.getByRole("region", { name: "Where you get paid" });
+  await expect(paid.getByText("48aaaaaa…ZZZZZZZZ")).toBeVisible();
+  await expect(paid.getByText("Not set")).toBeVisible();
+  await expect(paid.locator("input")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Update Pithead" })).toBeVisible();
+
+  const backup = page.getByRole("region", { name: "Backup" });
+  await backup.getByRole("button", { name: "Back up now" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a backup" });
+  await expect(dialog).toContainText("Blockchains are excluded");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await backup.getByRole("button", { name: "Back up now" }).click();
+  await dialog.getByRole("button", { name: "Create backup" }).click();
+  await expect(backup.getByText("correct-horse-battery-staple-")).toBeVisible();
+  const kit = await backup.getByRole("link", { name: "Download kit (.txt)" }).boundingBox();
+  const archive = await backup.getByRole("link", { name: "Download archive" }).boundingBox();
+  expect(
+    Math.max(archive.x - (kit.x + kit.width), archive.y - (kit.y + kit.height)),
+  ).toBeGreaterThanOrEqual(8);
+
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await page.screenshot({ path: `test-results/settings-${colorScheme}.png`, fullPage: true });
+  }
+});

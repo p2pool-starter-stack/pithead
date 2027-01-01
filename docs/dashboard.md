@@ -32,8 +32,8 @@ The `/api/state` field `tari_gates_sync` reports that effective Tari gate.
 
 The preview keeps the last successful snapshot when polling fails, labels it stale, offers Retry,
 and asks the operator to sign in again when the session expires. Earnings shows recorded payouts
-and Machines lists the rigs; Overview and the Settings LAN access group are described below, and
-the remaining Settings bodies are still being built. The preview does not
+and Machines lists the rigs; Overview and the Settings cards and groups are described below, and
+the Advanced Settings sections are still being built. The preview does not
 announce a cutover from the legacy UI. The
 drawer supplies its container and Appearance controls. Advanced > Maintenance offers **Reboot**
 and **Power off** on an appliance with dashboard control enabled; these controls are absent on DIY.
@@ -68,9 +68,26 @@ kWh in the configured currency; zero leaves power cost unset. Read-only hosts an
 sessions show neither control. Tier and expert Earnings settings remain in Advanced under the
 Settings work. The preview adds no hashrate scenario, coin tabs or assumptions toggle.
 
+### Settings cards in the lean preview
+
+Settings opens with three cards.
+
+**Where you get paid** shows the Monero and Tari payout addresses shortened to their first and last
+eight characters, read-only, with a link to **Advanced › Payout**. It needs an active session on a
+host whose control channel is on. A view key cannot spend, and Pithead never asks for a seed or a
+spend key.
+
+**Updates** shows **Update Pithead** only when an update exists and the control channel is on. It
+opens the same release upgrade (DIY) or signed OS update (appliance) flow, with the same typed
+confirmations, as the current dashboard. An empty reading is not a claim that the release is the
+newest. On the appliance the button also stays while a staged OS update step is unfinished.
+
+**Backup** offers **Back up now**, the same encrypted backup, one-time passphrase and emergency kit
+as the current dashboard's Backup view.
+
 ### LAN access in the lean preview
 
-Settings opens with a **LAN access** group: one switch each for the Monero wallet RPC
+Settings also has a **LAN access** group: one switch each for the Monero wallet RPC
 (`monero.rpc_lan_access`), Monero ZMQ (`monero.zmq_lan_access`) and Tari gRPC
 (`tari.grpc_lan_access`), each with a one-line purpose. A switched-on service shows the exact
 address to use — the host and the port it publishes (18081, 18083, 18142) — with the detected LAN
