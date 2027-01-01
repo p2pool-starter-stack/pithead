@@ -269,7 +269,7 @@ run_uninstall_round_trip() {
         p="$(env_on_box "$key")"
         [ -n "$p" ] && derived+=("$p")
     done
-    derived+=(data/tari-wallet-secret.env .env)
+    derived+=(data/tari-wallet-secret.env data/monero-view-key.secret .env)
     onion_before="$(env_on_box MONERO_ONION_ADDRESS)"
     local local_node=""
     has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_node && local_node=1
@@ -285,7 +285,7 @@ run_uninstall_round_trip() {
     fi
     IT_UNRELATED_VOLUME_CREATED="" IT_UNRELATED_VOLUME_NAME="" IT_WALLET_CREATE_ATTEMPTED=""
     arm_inactive_tari_wallet_volume
-    [ "$IT_FAIL" -gt "$fails_before" ] || arm_unrelated_volume
+    [ "$IT_FAIL" -gt "$fails_before" ] || arm_unrelated_volume_and_systemd_state
     if [ "$IT_FAIL" -gt "$fails_before" ]; then
         rx 'cp -p .env.itest-round-trip .env' >/dev/null 2>&1 || true
         cleanup_failed_tari_wallet_fixture
@@ -296,7 +296,7 @@ run_uninstall_round_trip() {
     fi
     out="$(pithead uninstall -y 2>&1)"
     rc=$?
-    assert_rc "pithead uninstall -y succeeded" "$rc" "0"
+    assert_uninstall_rc_and_systemd_state "$rc"
     assert_contains "uninstall states the removed column" "$out" "Removed:"
     assert_contains "uninstall states the kept column" "$out" "Kept (yours):"
     assert_contains "uninstall states the left-behind column" "$out" "Left behind"

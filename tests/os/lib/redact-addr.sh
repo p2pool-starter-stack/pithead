@@ -1,16 +1,11 @@
 # shellcheck shell=bash
 _os_redact_addr_filter() {
-    local up='PASSWORD|PASSWD|SECRET|TOKENS?|LOGIN|USERNAME|USER|KEY|WALLET|WALLET_ADDRESS|PING_URL|EXPLORER_URL|NTFY_URL|WEBHOOK_URLS|HASH_B64|PW_FP|DONOR_ID|SOURCE'
-    local low name rules=()
-    low=$(printf '%s' "$up" | tr '[:upper:]' '[:lower:]')
-    for name in "[A-Za-z0-9_]*($up)" "[a-z0-9_]*($low)"; do
-        rules+=(
-            -e "s/($name)=[\"{[].*\$/\\1=[redacted]/"
-            -e "s/($name)='[^']*'/\\1=[redacted]/g"
-            -e "s/($name)=[^\"'{[][^\"]*(\"|\$)/\\1=[redacted]\\3/g"
-        )
-    done
-    rules+=(
+    local low='password|passwd|secret|tokens?|login|username|user|key|wallet|wallet_address|ping_url|explorer_url|ntfy_url|webhook_urls|hash_b64|pw_fp|donor_id|source'
+    local name="[a-z0-9_]*($low)" rules
+    rules=(
+        -e "s/($name)=[\"{[].*\$/\\1=[redacted]/"
+        -e "s/($name)='[^']*'/\\1=[redacted]/g"
+        -e "s/($name)=[^\"'{[][^\"]*(\"|\$)/\\1=[redacted]\\3/g"
         -e "s/(\"[A-Za-z0-9_]*($low)\"[[:space:]]*:[[:space:]]*\")([^\"\\\\]|\\\\.)*/\\1[redacted]/g"
         -e "s/(\\\\\"[A-Za-z0-9_]*($low)\\\\\"[[:space:]]*:[[:space:]]*\\\\\")([^\"\\\\]|\\\\[^\"])*/\\1[redacted]/g"
         -e "s/([a-z0-9_]*($low):[[:space:]]+)[^[:space:]\"{[][^[:space:],}]*/\\1[redacted]/g"
@@ -36,4 +31,16 @@ os_redact_addr_lines() (
     while IFS= read -r line || [ -n "$line" ]; do
         printf '%s\n' "$line" | _os_redact_addr_filter
     done
+)
+os_redact_net() (
+    # shellcheck source=lib/pithead/07a-support-bundle-collect.sh
+    source "${BASH_SOURCE[0]%/*}/../../../lib/pithead/07a-support-bundle-collect.sh" &&
+        sed -E \
+            -e $'s#@(sha256:[0-9a-f])#\x01\\1#g' \
+            -e 's#[^][:space:]"/:]+:[^[:space:]"]*@[^[:space:]"/,]*#[redacted]@[redacted-host]#g' \
+            -e $'s#\x01#@#g' |
+        bundle_redact_addrs | sed -E \
+            -e 's#[A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*:[0-9]{2,5}([^0-9A-Za-z]|$)#[redacted-host]\1#g' \
+            -e 's#([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*/#[redacted-host]/#g' \
+            -e 's#lookup [^ ]+#lookup [redacted-host]#g'
 )

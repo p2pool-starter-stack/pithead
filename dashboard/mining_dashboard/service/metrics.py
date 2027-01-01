@@ -34,20 +34,20 @@ from mining_dashboard.helper.utils import (
     shares_in_pplns_window,
     xvb_stats_are_stale,
 )
+from mining_dashboard.service.live_total import live_total
 from mining_dashboard.service.mining_verdict import mines_elsewhere
 
 
 @dataclass(frozen=True)
 class SyncMetric:
-    """One chain's sync/health state (Issues #31, #51)."""
-
     percent: int
     current: int
     target: int
     remaining: int
-    has_target: bool  # a real target height is known (vs. still discovering it)
-    done: bool  # fully synced
-    down: bool  # debounced unreachable (node-health monitor)
+    has_target: bool
+    done: bool
+    down: bool
+    refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,37 +92,19 @@ class Metrics:
     global_syncing: bool
     monero: SyncMetric
     tari: SyncMetric
-    monero_mode: str  # "Pruned" / "Full" / "Unknown"
-    tari_mining: bool  # Tari merge-mining active
-    # XvB raffle registration (#263). Defaulted so direct Metrics(...) constructors needn't set them.
-    xvb_registered_at: float = 0.0  # epoch secs of last successful registration; 0.0 = never
-    xvb_registration_state: str = ""  # ""|registered|invalid|failing — drives the badge
-    # True when the xmrvsbeast.com fetch has gone quiet (#311) — credited 1h/24h are frozen,
-    # so the UI greys them and the controller holds its split. Same predicate as the controller.
+    monero_mode: str
+    tari_mining: bool
+    xvb_registered_at: float = 0.0
+    xvb_registration_state: str = ""
     xvb_stale: bool = False
-    # Pool cadence & luck (#84). Defaulted so direct Metrics(...) constructors needn't set them.
-    own_pplns_weight: float = 0.0  # sum of YOUR share difficulty in the window (not pool-wide)
-    last_block_ts: float = 0.0  # epoch secs of the pool's last found block; 0.0 = unknown
-    expected_share_sec: float = 0.0  # pool_difficulty / p2pool_1h; 0.0 when either is unknown
-    # Luck % = actual vs expected shares in the PPLNS window:
-    # expected = p2pool_1h * (pplns_window * block_time) / pool_difficulty;
-    # luck_pct = shares_in_window / expected * 100. >100% = running lucky. 0.0 when unknowable.
+    own_pplns_weight: float = 0.0
+    last_block_ts: float = 0.0
+    expected_share_sec: float = 0.0
     luck_pct: float = 0.0
-    # Tari merge-mining earnings inputs (#117), from p2pool's merge-mine stats file. Both 0 while
-    # Tari is inactive or still syncing — that IS the degradation signal (calculator shows "—").
-    # Defaulted so direct Metrics(...) constructors needn't set them.
-    tari_difficulty: float = 0.0  # Tari AUX-chain difficulty (not P2Pool sidechain, not Monero)
-    tari_reward: float = 0.0  # Tari block reward, XTM (collector converts p2pool's µT figure)
-    # Window-matched routed average for the expected-vs-actual card (#808, one shared 30d window
-    # since #817): the expectation over the trailing 30d must use the hashrate that actually ran
-    # THAT window, not the current 1h figure — a fleet that grew or shrank mid-window would
-    # otherwise be judged against the wrong baseline. History retention (30 days) covers it
-    # exactly. Defaulted so direct Metrics(...) constructors needn't set it.
+    total_now: float = 0.0
+    tari_difficulty: float = 0.0
+    tari_reward: float = 0.0
     p2pool_30d: float = 0.0
-    # Does each node run on THIS machine, or somebody else's (#1040)? A remote node's health is
-    # not the operator's to fix, which is the whole reason the UI has to say which it is. Both
-    # default to local — the stock setup — so direct Metrics(...) constructors needn't set them.
-    # tari_local is None when tari.mode is off: there is no Tari node, local or remote, to report.
     monero_local: bool = True
     tari_local: bool | None = True
 
@@ -217,6 +199,7 @@ def build_metrics(latest_data, state_mgr, history=None):
 
     return Metrics(
         total_h15=total_h15,
+        total_now=live_total(workers),
         p2pool_1h=p2pool_1h,
         p2pool_24h=p2pool_24h,
         p2pool_30d=p2pool_30d,
@@ -303,10 +286,11 @@ def _avg_xvb_over_window(history, window_seconds):
 
 
 def _sync_metric(sync):
-    """Build a :class:`SyncMetric` from a chain's raw ``*_sync`` dict."""
-    percent = sync.get("percent", 0) or 0
-    current = sync.get("current", 0) or 0
-    target = sync.get("target", 0) or 0
+    refused = bool(sync.get("refused"))
+    progress = {} if refused else sync
+    percent = progress.get("percent", 0) or 0
+    current = progress.get("current", 0) or 0
+    target = progress.get("target", 0) or 0
     has_target = target > 0
     return SyncMetric(
         percent=percent,
@@ -314,13 +298,13 @@ def _sync_metric(sync):
         target=target,
         remaining=target - current,
         has_target=has_target,
-        # "done" = the chain reports itself caught up. A synced monerod returns target_height: 0, so
-        # the percent>=100 path never fires for it — which left a fully-synced node stuck at "loading"
-        # (found in the #180 live validation). Trust the authoritative reachable + not-is_syncing
-        # signal too; Tari already reports current==target/percent=100, so it's unaffected.
-        done=(sync.get("reachable", False) and not sync.get("is_syncing", True))
-        or (has_target and percent >= 100),
+        done=not refused
+        and (
+            (sync.get("reachable", False) and not sync.get("is_syncing", True))
+            or (has_target and percent >= 100)
+        ),
         down=bool(sync.get("down", False)),
+        refused=refused,
     )
 
 

@@ -12,9 +12,8 @@ rigmedia_update_identity_verdict() {
 rigmedia_update_rig_id_verdict() {
     jq -e -n --argjson b "${1:-null}" --argjson a "${2:-null}" '
         ($b | type) == "object" and ($a | type) == "object" and
-        (($a.rig_id // "") | type) == "string" and (($a.rig_id // "") | length) > 0 and
-        ((($b.rig_id // "") | type) == "string") and
-        ((($b.rig_id // "") == "") or $a.rig_id == $b.rig_id)' >/dev/null 2>&1 || return 1
+        ($b.rig_id | type) == "string" and ($b.rig_id | test("^[0-9a-f]{32}$")) and
+        $a.rig_id == $b.rig_id' >/dev/null 2>&1 || return 1
 }
 
 rigmedia_update_slot() {

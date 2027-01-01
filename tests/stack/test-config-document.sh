@@ -86,7 +86,7 @@ echo "== workers.api_port bounds (#3358) =="
 # The fleet default worker API port renders to XMRIG_API_PORT, so it is bounded like a per-rig port.
 wap_case() { # <api_port-json> <label>
     seed_env
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"api_port":%s} }\n' "$WALLET" "$1" >"$V/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"api_port":%s} }\n' "$CFG_VECTOR_XMR" "$1" >"$V/config.json"
     out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
     rc=$?
     assert_rc "invalid workers.api_port rejected" "$rc" "1"
@@ -103,7 +103,7 @@ wap_case 1e3 "exponent-spelled workers.api_port"
 wap_case '"8080"' "string workers.api_port"
 wap_ok() { # <port>: a boundary value applies and renders verbatim
     seed_env
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"api_port":%s} }\n' "$WALLET" "$1" >"$V/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"api_port":%s} }\n' "$CFG_VECTOR_XMR" "$1" >"$V/config.json"
     out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
     rc=$?
     assert_rc "boundary workers.api_port applies" "$rc" "0"
@@ -114,25 +114,59 @@ wap_ok 65535
 
 echo "== config: nested data dirs and dashboard.secure normalization =="
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"/srv/pithead/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main","data_dir":"/srv/pithead"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"/srv/pithead/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main","data_dir":"/srv/pithead"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
 assert_rc "nested data dirs rejected" "$rc" "1"
 assert_contains "nested data dirs message names both keys" "$out" "monero.data_dir (/srv/pithead/monero) and p2pool.data_dir (/srv/pithead) overlap"
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"/srv/pithead/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main","data_dir":"/srv/pithead/"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"/srv/pithead/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main","data_dir":"/srv/pithead/"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
 assert_rc "nested data dirs with a trailing slash on the parent rejected" "$rc" "1"
 assert_contains "trailing-slash nesting message names both keys" "$out" "monero.data_dir (/srv/pithead/monero) and p2pool.data_dir (/srv/pithead/) overlap"
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"/srv/pithead/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'","data_dir":"/srv/pithead/tari"}, "p2pool":{"pool":"main","data_dir":"/srv/pithead/p2pool"}, "tor":{"data_dir":"/srv/pithead/tor"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"/srv/pithead/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'","data_dir":"/srv/pithead/tari"}, "p2pool":{"pool":"main","data_dir":"/srv/pithead/p2pool"}, "tor":{"data_dir":"/srv/pithead/tor"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_not_contains "sibling data dirs under a shared root are not an overlap" "$out" "overlap"
 
 for sec in '"TRUE"' 1 '"yes"'; do
     seed_env
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":%s,"host":"box.lan"} }\n' "$WALLET" "$sec" >"$V/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":%s,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$sec" >"$V/config.json"
     (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
     assert_eq "dashboard.secure $sec renders as true" "$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_SECURE)" "true"
 done
+
+echo "== pasted payout address: subaddress, trailing space and trailing newline (#4352) =="
+paste_config() {
+    jq -n --arg m "$1" --arg t "$VALID_TARI" \
+        '{monero:{mode:"local",wallet_address:$m,node_username:"u",node_password:"p"},
+          tari:{wallet_address:$t},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan"}}' >"$V/config.json"
+}
+paste_apply() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
+
+seed_env
+paste_config "$VALID_SUBADDR"
+out="$(paste_apply)"
+assert_rc "a pasted subaddress is refused" "$?" 1
+assert_contains "the subaddress refusal names the type and the fix" "$out" "SUBADDRESS (starts with 8)"
+assert_contains "the subaddress refusal says to use the primary address" "$out" "PRIMARY/standard Monero address (starts with 4)"
+
+seed_env
+paste_config "$VALID_PRIMARY "
+out="$(paste_apply)"
+assert_rc "a primary address pasted with a trailing space is refused" "$?" 1
+assert_contains "the trailing-space refusal counts the extra character" "$out" "96 chars"
+assert_contains "the trailing-space refusal calls it not a valid primary address" "$out" "is not a valid Monero primary address"
+
+seed_env
+paste_config "$VALID_PRIMARY"$'\n'
+out="$(paste_apply)"
+assert_rc "a primary address pasted with a trailing newline is refused" "$?" 1
+assert_contains "the trailing-newline refusal names the control character" "$out" "control character or newline"
+
+seed_env
+paste_config "$VALID_PRIMARY"
+out="$(paste_apply)"
+assert_rc "a clean primary address applies" "$?" 0
+assert_not_contains "a clean primary address raises no wallet complaint" "$out" "monero.wallet_address"

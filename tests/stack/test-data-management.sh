@@ -17,7 +17,7 @@ control_config mini
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 EVIL_DIR="$SANDBOX/other-service-vol/monero" # absolute, NOT blocklisted, NOT under $C/data
 preview_move() {                             # <monero.data_dir>
-    jq -n --arg w "$WALLET" --arg id "$UUID7" --arg dd "$1" '{id:$id,action:"preview",actor:"admin",config:{
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID7" --arg dd "$1" '{id:$id,action:"preview",actor:"admin",config:{
         monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",data_dir:$dd},
         tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
         dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID7.json"
@@ -122,6 +122,19 @@ for HOST_CASE in lan-guard.marker:lan-guard lan-guard.marker:lan-guard/dashboard
     assert_contains "root-written host folder refusal names the folder" \
         "$(jq -r '.error' "$RESULTS/$UUID7.json")" "${HOST_CASE%%:*}"
 done
+run_sourced "$C" control_validate_data_dir_overlaps "$C/config.json" >/dev/null
+assert_rc "the data-folder check accepts the live folders" "$?" "0"
+for UNRESOLVED_MODE in -m -ms; do
+    UNRESOLVED_OUT=$(
+        realpath() {
+            [ "$1 $3" != "$UNRESOLVED_MODE $C/data/lan-guard" ] || return 1
+            command realpath "$@"
+        }
+        run_sourced "$C" control_validate_data_dir_overlaps "$C/config.json"
+    )
+    assert_rc "a protected host folder that cannot be resolved refuses the data-folder check" "$?" "1"
+    assert_contains "the unresolved-folder refusal names the folder" "$UNRESOLVED_OUT" "lan-guard.marker cannot be resolved"
+done
 printf 'x\n' >"$C/data/plain-file"
 preview_dashboard_move "$C/data/plain-file"
 printf '{"id":"%s","action":"commit","actor":"admin","confirm":"APPLY"}\n' "$UUID7" >"$REQS/$UUID7.json"
@@ -185,7 +198,7 @@ assert_contains "broad shared parent does not widen the allowlist" \
     "$(jq -r '.error' "$RESULTS/$UUID7.json")" "outside the stack data root"
 mv "$C/.env.before-broad-root" "$C/.env"
 # (5) The SAME path from the HOST shell still applies — the tighter rule is control-only.
-jq -n --arg w "$WALLET" --arg dd "$EVIL_DIR" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",data_dir:$dd},
+jq -n --arg w "$CFG_VECTOR_XMR" --arg dd "$EVIL_DIR" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",data_dir:$dd},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
@@ -197,7 +210,7 @@ echo "== black-box: a NON-destructive commit still proceeds with no token (#33) 
 # DEST/CONFIRM — it commits with no confirmation at all.
 control_config mini
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"nano"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"

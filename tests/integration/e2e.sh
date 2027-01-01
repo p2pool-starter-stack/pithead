@@ -92,7 +92,7 @@ OPTIONS:
   --miner <host>    SSH host of the miner to borrow (or set MINER_HOST)
   --no-miner        do not borrow a miner; skip its two mining assertions
   --remote-monero-host <h> [--remote-monero-rpc-port <p>] [--remote-monero-zmq-port <p>]
-  --remote-tari-host <h>  pass external node endpoints through to the live harness
+  --remote-tari-host <h>  pass external node endpoints through to the live harness; the Monero host is a private IP address
   --skip-preflight  skip the bench-chains-synced pre-flight
   --keep            don't restore at the end (leave the branch deployed + miner repointed — debugging)
   -h, --help        this help
@@ -137,7 +137,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     --remote-monero-host | --remote-monero-rpc-port | --remote-monero-zmq-port | --remote-tari-host)
-        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address, or a TCP port 1-65535."
+        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address (for --remote-monero-host, a private IPv4 address), or a TCP port 1-65535."
         shift 2
         ;;
     --skip-preflight)
@@ -230,7 +230,7 @@ restore_all() {
             case "$surviving_tagged" in "" | *[!0-9]*) surviving_tagged=0 ;; esac
             if [ "$surviving_tagged" -gt 0 ]; then
                 warn "restore left $surviving_tagged pool(s) tagged rig-id=pithead-e2e in $MINER_HOST's config (should never happen) — stripping them now."
-                on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" &&
+                on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'" &&
                     miner_reload
             fi
         else
@@ -428,15 +428,9 @@ provision() {
         fi
         git -C '$E2E_DIR' remote set-url origin '$GIT_REMOTE_URL'
         git -C '$E2E_DIR' fetch --quiet origin '$BRANCH'
-        # The e2e checkout is DEDICATED and disposable, so force a pristine tree instead of assuming
-        # one (#454): drop stray untracked files (e.g. a leftover bench script) that would otherwise
-        # abort 'checkout' with \"would be overwritten\". -x clears ignored build cruft too; the -e
-        # excludes keep data/backups and results/, so chains and rollback anchors are never touched.
-        # config.json/.env ARE wiped (gitignored, no -e) — the next step re-seeds them, so don't drop
-        # that seed thinking clean spares them.
         git -C '$E2E_DIR' checkout -q -f -B '$BRANCH' FETCH_HEAD
         git -C '$E2E_DIR' reset -q --hard FETCH_HEAD
-        git -C '$E2E_DIR' clean -qfdx -e /results -e /backups -e /data && bash '$E2E_DIR/scripts/build-pithead.sh' >/dev/null
+        git -C '$E2E_DIR' clean -qfdx -e /results -e /backups -e /data -e '/.hardening-onion-*/' && bash '$E2E_DIR/scripts/build-pithead.sh' >/dev/null
     " || die "Failed to provision/checkout '$BRANCH' in $E2E_DIR."
     local head
     head="$(on_bench "git -C '$E2E_DIR' rev-parse --short HEAD")"
@@ -520,7 +514,7 @@ borrow_miner() {
     elif [ "$borrowed" = "yes" ]; then
         verdict="the recovery above could NOT undo the borrow it found — no .e2e-orig.* survived, so this is EITHER the rig's own permanent bench pool OR that un-undoable REORDER, and nothing on the rig tells them apart. HAND-REPAIR before trusting this run's restore."
         warn "$MINER_HOST looks borrowed but NO .e2e-orig.* backup survives, so the pre-borrow state is unrecoverable. Stripping any tagged pool; a pure REORDER cannot be undone and this run's backup will record it."
-        on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" || die "Failed to strip leftover tagged pool(s) from $MINER_HOST config."
+        on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'" || die "Failed to strip leftover tagged pool(s) from $MINER_HOST config."
     elif [ "$borrowed" = "no" ] && [ -n "$leftover" ]; then
         warn "$MINER_HOST carries leftover e2e backup(s) but does not look borrowed — RigForge regenerates this file on every apply. Clearing them as stale, so 'oldest' keeps meaning the original."
         on_miner "rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.* '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.*" || die "Failed to clear stale e2e backups on $MINER_HOST."

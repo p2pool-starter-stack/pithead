@@ -59,6 +59,7 @@ FAULT_SSH=0
 FAULT_SSH_DEST=""
 RUN_AUTH_FAIL_CLOSED=0
 RUN_SVC_RESTART=0
+RUN_STRATUM_TLS_REPAIR=0
 RUN_HARDENING=0
 RUN_ROTATE_ONION=0
 RUN_RIGFORGE=0
@@ -149,12 +150,16 @@ source "$HERE/lib/run-tor-probe-fault.sh" || exit $?
 source "$HERE/lib/run-pool-peer-loss.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-egress-status.sh
 source "$HERE/lib/run-egress-status.sh" || exit $?
+# shellcheck source=tests/integration/lib/hardening-onion-state.sh
+source "$HERE/lib/hardening-onion-state.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-hardening.sh
 source "$HERE/lib/run-hardening.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-stack-actions.sh
 source "$HERE/lib/run-stack-actions.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-svc-restart.sh
 source "$HERE/lib/run-svc-restart.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-stratum-tls-repair.sh
+source "$HERE/lib/run-stratum-tls-repair.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-rotate-onion.sh
 source "$HERE/lib/run-rotate-onion.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-safety.sh
@@ -246,14 +251,7 @@ main() {
         local upgrade_fails_before="$IT_FAIL"
         run_image_upgrade
         if [ "$IT_FAIL" -gt "$upgrade_fails_before" ]; then
-            if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
-                restore_upgrade_baseline
-            else
-                safety_rollback_if_failed
-                restore_baseline
-            fi
-            [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
-            safety_cleanup
+            restore_run_baseline
             hugepages_finish
             summary
             return
@@ -275,9 +273,13 @@ main() {
             run_scenario "$name" "$rest" </dev/null
         done < <(scenario_matrix)
     fi
-
-    local rig_control_ok=1
-    if [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
+    local rig_control_ok=1 gate_reason="the rigforge-control phase failed, so the rig is not back on its baseline"
+    if ! finish_scenario_stratum; then
+        rig_control_ok=0
+        gate_reason="the baseline stack and miner were not verified after the scenarios (#4371)"
+        [ "$RUN_RIGFORGE_CONTROL" = 1 ] && it_skip_phase rigforge-control "$gate_reason"
+        [ "$RUN_RIGFORGE" = 1 ] && it_skip_phase rigforge "$gate_reason"
+    elif [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
         run_rigforge_control || rig_control_ok=0
         [ "$rig_control_ok" = 1 ] && wait_borrow_rearm || rig_control_ok=0
     elif [ "$RUN_RIGFORGE" = "1" ]; then
@@ -286,11 +288,12 @@ main() {
     local lifecycle_ok=1 _gated
     LIFECYCLE_STACK_INTACT=0
     if [ "$rig_control_ok" != 1 ]; then
-        for _gated in LIFECYCLE:lifecycle RESET_DASHBOARD:reset-dashboard ROTATE_SECRETS:rotate-secrets FAULTS:fault-injection AUTH_FAIL_CLOSED:auth-fail-closed SVC_RESTART:svc-restart HARDENING:hardening \
+        for _gated in LIFECYCLE:lifecycle RESET_DASHBOARD:reset-dashboard ROTATE_SECRETS:rotate-secrets FAULTS:fault-injection AUTH_FAIL_CLOSED:auth-fail-closed SVC_RESTART:svc-restart STRATUM_TLS_REPAIR:stratum-tls-repair HARDENING:hardening \
             XVB_ROUTING:xvb-routing ALERT_EGRESS:alert-egress MERGEMINE_SUBMIT:mergemine-submit \
-            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet; do
+            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet \
+            ROTATE_ONION:rotate-onion TARI_STRANDED:tari-stranded MONERO_STRANDED:monero-stranded; do
             local _flag="RUN_${_gated%%:*}"
-            [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "the rigforge-control phase failed, so the rig is not back on its baseline"
+            [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "$gate_reason"
         done
     fi
     if [ "$rig_control_ok" = 1 ] && [ "$RUN_LIFECYCLE" = "1" ]; then
@@ -310,6 +313,7 @@ main() {
     [ "$rig_control_ok" = 1 ] && [ "$RUN_ROTATE_SECRETS" = "1" ] && run_rotate_secrets
     [ "$rig_control_ok" = 1 ] && [ "$RUN_AUTH_FAIL_CLOSED" = "1" ] && run_auth_fail_closed
     [ "$rig_control_ok" = 1 ] && [ "$RUN_SVC_RESTART" = "1" ] && run_svc_restart
+    [ "$rig_control_ok" = 1 ] && [ "$RUN_STRATUM_TLS_REPAIR" = "1" ] && run_stratum_tls_repair
     [ "$rig_control_ok" = 1 ] && [ "$RUN_HARDENING" = "1" ] && run_hardening
     [ "$rig_control_ok" = 1 ] && [ "$RUN_ROTATE_ONION" = "1" ] && run_rotate_onion
     [ "$rig_control_ok" = 1 ] && [ "$RUN_XVB_ROUTING" = "1" ] && run_xvb_routing_smoke
@@ -323,17 +327,7 @@ main() {
     # baseline stack cleanly before the end-of-run restore.
     [ "$rig_control_ok" = 1 ] && [ "$RUN_SUBNET" = "1" ] && run_subnet_scenario
 
-    # An image gate always returns the exact old release and its quiesced writable state. Other runs
-    # roll back only on failure, then put config.json back where it started. Drop the archive only
-    # after verification.
-    if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
-        restore_upgrade_baseline
-    else
-        safety_rollback_if_failed
-        restore_baseline
-    fi
-    [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
-    safety_cleanup
+    restore_run_baseline
     hugepages_finish
     summary
 }

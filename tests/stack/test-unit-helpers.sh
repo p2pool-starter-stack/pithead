@@ -1,59 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Unit-helper domain (#1105 Phase 1, appliance lane): the cluster of small helper tests that sat
-# at the head of run.sh. Five of them drive a pithead function through run_sourced and assert its
-# return code or its stdout — docker_boot_enabled (a systemctl stub on PATH decides which unit
-# reports enabled, and docker.service or docker.socket each count on their own), config_bool (a
-# config value written explicitly false must stay false rather than be coerced by jq's // default,
-# the #294 regression that silently re-enabled the firewall opt-out), migrate_legacy_workers (a
-# v1.x xmrig_proxy block at its reference defaults never conflicts with xvb.*, #2690), env_get_file and
-# env_changed_keys (a value containing an "=" survives intact, and only the keys that differ are
-# reported), and export_build_provenance (the VERSION file is read and whitespace-trimmed, and an
-# absent VERSION yields an empty version rather than an error). The sixth block is a drift guard
-# rather than a unit test: it pins the XvB tier thresholds in the dashboard's config.py against the
-# human forms written in docs/architecture.md, so the user-facing table cannot fall out of sync
-# with TIER_DEFAULTS unnoticed.
-# Sourced by tests/stack/run.sh.
-#
-# NAMED FOR WHAT IT HOLDS. The cut map filed this range under "config-helpers"; of the five blocks
-# only config_bool is a config helper, the XvB block is not a helper test at all, and
-# tests/stack/test-config.sh already exists — a near-identical neighbour name would send a reader
-# to the wrong file.
-#
-# THIS CUT REORDERS, and saying so is the point. The range is NOT contiguous: domain source
-# stanzas are interleaved between these blocks, and every one of them is EXCLUDED from the cut
-# rather than nested. (Nesting a stanza would leave the outer domain_ran guard reading the value
-# the nested stanza set, so the extracted content would carry zero zero-assertion coverage — not
-# narrowed coverage, zero.) Excluding them leaves three pieces, so one vacated position takes the
-# source stanza and the others close up. The anchor is the last piece's position, chosen because it
-# leaves the most sections standing: the XvB, env-helper and provenance blocks execute exactly
-# where they always did, and only the docker_boot_enabled and config_bool blocks move later. They
-# do not cross the same set. docker_boot_enabled now runs after test-control-upgrade.sh,
-# test-release-signing.sh, test-dashboard.sh, test-dashboard-onion.sh and test-release.sh;
-# config_bool after the last three of those. Every other domain file keeps its position.
-#
-# WHY THAT REORDER IS SAFE, argued in both directions.
-#   Outward: the names these blocks assign — $BOOT, $tier_cfg, $tier_doc, $changed, $PROV, $NOVER,
-#   $ver and the drift loop's own $tier, $t_name, $t_rest, $t_val and $t_human — are read nowhere
-#   else, in run.sh or anywhere else under tests/stack. Swept per name over every tests/stack/*.sh
-#   with comments stripped first, because a comment naming a variable is not a read and this lane
-#   has been bitten by that three times; the surviving hits were then read individually rather than
-#   counted. The
-#   one shared name is $CB: this file's config_bool block and tests/stack/test-monero-tari.sh both
-#   work in $SANDBOX/cb. That file assigns $CB, mkdir -p's it and writes its own config.json, so it
-#   inherits nothing from here — and its stanza is sourced after this file's stanza both before and
-#   after the cut.
-#   Inward: these blocks read only $SANDBOX, $ROOT and $STACK, each assigned at COLUMN 1 at top
-#   level in lib.sh, outside every function body — so none of them is the ordering dependency the
-#   $WALLET case turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the
-#   indent, not by line number: a citation into another file is the perishable part of any claim
-#   here.) The domain files the two moved blocks now run after reassign none of those three and
-#   create no systemctl stub that could shadow this file's own; every PATH replacement and every cd
-#   in them is confined to a subshell or to a function whose whole body is a subshell. Every path
-#   this file writes or reads is anchored on $SANDBOX, $ROOT or $STACK, or is reached by an
-#   explicit cd inside a command substitution, so a leaked working directory could not reach them
-#   either.
-#   The provider functions called are run_sourced, assert_rc, assert_eq, ok and bad.
 
 : "${ROOT:?}" "${SANDBOX:?}" "${STACK:?}"
 
@@ -322,8 +268,19 @@ printf '9.9.9\n' >"$PG/rel/VERSION"
 cat >"$PG/bin/git" <<'GITEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PG_GIT_LOG"
+if [ -n "${PG_UNBORN:-}" ]; then
+    case "$*" in
+    "rev-parse -q --verify HEAD") exit 1 ;;
+    "rev-parse HEAD") echo HEAD; exit 1 ;;
+    "rev-parse --abbrev-ref HEAD") echo HEAD; exit 0 ;;
+    "diff --quiet HEAD") exit 1 ;;
+    esac
+    exit 0
+fi
 case "$*" in
-"rev-parse --short HEAD") echo abc1234 ;;
+"rev-parse --short=7 HEAD") echo abc12345 ;;
+"rev-parse -q --verify HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
+"rev-parse HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse --abbrev-ref HEAD") echo topic ;;
 "diff --quiet HEAD") [ -z "${PG_DIRTY:-}" ] || exit 1 ;;
 esac
@@ -342,7 +299,7 @@ pg_calls() {
 assert_eq "provenance: egress-status makes no git call" "$(pg_calls "$PG/dev" egress-status)" "0"
 assert_eq "provenance: lan-guard-check makes no git call" "$(pg_calls "$PG/dev" lan-guard-check)" "0"
 assert_eq "provenance: version on a release bundle makes no git call" "$(pg_calls "$PG/rel" version)" "0"
-assert_eq "provenance: version on a source checkout still calls git" "$(pg_calls "$PG/dev" version)" "4"
+assert_eq "provenance: version on a source checkout still calls git" "$(pg_calls "$PG/dev" version)" "5"
 assert_eq "provenance: -V and --version on a release bundle make no git call" \
     "$(pg_calls "$PG/rel" -V)$(pg_calls "$PG/rel" --version)" "00"
 assert_eq "provenance: version output is unchanged" \
@@ -354,13 +311,50 @@ assert_contains "provenance: release version output is unchanged" \
 assert_eq "provenance: a dirty source checkout is still marked" \
     "$(cd "$PG/dev" && PG_DIRTY=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
     "pithead dev (topic @ abc1234-dirty, VERSION 9.9.9)"
-assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "4"
+assert_eq "provenance: an unborn HEAD still says unknown" \
+    "$(cd "$PG/dev" && PG_UNBORN=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
+    "pithead dev (HEAD @ unknown, VERSION 9.9.9)"
+pg_unborn_exports() {
+    # shellcheck disable=SC1090
+    (cd "$PG/dev" && export PG_UNBORN=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT" "$PITHEAD_GIT_COMMIT_FULL")
+}
+assert_eq "provenance: an unborn HEAD exports an empty commit" "$(pg_unborn_exports)" "|"
+assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "5"
 pg_exports() {
     # shellcheck disable=SC1090
     (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance "$1" && printf '%s@%s' "$PITHEAD_GIT_BRANCH" "$PITHEAD_GIT_COMMIT")
 }
 assert_eq "provenance: up exports the branch and the commit" "$(pg_exports up)" "topic@abc1234"
 assert_eq "provenance: a timer verb exports them empty" "$(pg_exports egress-status)" "@"
+pg_full() {
+    # shellcheck disable=SC1090
+    (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT_FULL" "$PITHEAD_BUILD_KIND")
+}
+assert_eq "provenance: up exports the full commit and the DIY build kind" "$(pg_full)" "abc1234def5678901234567890abcdef1234567|DIY source"
+printf 'abc1234def5678901234567890abcdef12345678\n' >"$PG/BUILD_COMMIT"
+printf 'root=x rauc.slot=B quiet\n' >"$PG/cmdline"
+pg_appliance() {
+    printf 'BUILD_BRANCH=topic\nBUILD_TIME=2026-01-02T03:04:05Z\nBUILD_KIND=%s\n' "$1" >"$PG/BUILD_INFO"
+    # shellcheck disable=SC1090
+    (cd "$PG/rel" && export PITHEAD_BUILD_INFO_FILE="$PG/BUILD_INFO" PITHEAD_BUILD_COMMIT_FILE="$PG/BUILD_COMMIT" PITHEAD_CMDLINE="$PG/cmdline" && source "$STACK" && set +e && export_build_provenance up && env | grep -E '^PITHEAD_(APPLIANCE_|BUILD_SLOT)' | sort | tr '\n' ' ')
+}
+assert_eq "provenance: an appliance debug image exports its baked record and booted slot" \
+    "$(pg_appliance "appliance debug")" \
+    "PITHEAD_APPLIANCE_BRANCH=topic PITHEAD_APPLIANCE_BUILD_TIME=2026-01-02T03:04:05Z PITHEAD_APPLIANCE_COMMIT=abc1234def5678901234567890abcdef12345678 PITHEAD_APPLIANCE_VERSION=9.9.9 PITHEAD_BUILD_SLOT=B "
+assert_eq "provenance: an appliance release image exports no dev record" \
+    "$(pg_appliance "appliance release")" \
+    "PITHEAD_APPLIANCE_BRANCH= PITHEAD_APPLIANCE_BUILD_TIME= PITHEAD_APPLIANCE_COMMIT= PITHEAD_APPLIANCE_VERSION= PITHEAD_BUILD_SLOT= "
+pg_kind() {
+    # shellcheck disable=SC1091
+    (export PITHEAD_BUILD_IMAGE_TEST=1 PITHEAD_TEST_SSH_PUBKEY="$1" && set -- && source "$ROOT/os/build-image.sh" && printf '%s' "$BUILD_KIND")
+}
+assert_eq "os build: without a test SSH key the kind is release" "$(pg_kind '')" "appliance release"
+assert_eq "os build: the environment SSH key path is a debug kind" "$(pg_kind 'ssh-ed25519 AAAA t')" "appliance debug"
+pg_unpassed=""
+for pg_var in APPLIANCE_COMMIT APPLIANCE_BRANCH APPLIANCE_BUILD_TIME APPLIANCE_VERSION BUILD_SLOT; do
+    grep -qF -- "- PITHEAD_$pg_var=\${PITHEAD_$pg_var:-}" "$ROOT/docker-compose.yml" || pg_unpassed="$pg_unpassed $pg_var"
+done
+assert_eq "compose hands the dashboard the appliance record and the booted slot" "$pg_unpassed" ""
 pg_missing=""
 for verb in up apply upgrade restart setup render; do
     [ "$(pg_calls "$PG/dev" "$verb" --bogus)" -gt 0 ] || pg_missing="$pg_missing $verb"

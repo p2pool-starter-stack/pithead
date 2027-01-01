@@ -301,7 +301,7 @@
     "p2p_variant": "ok",
     "target_tier": "Donor (1.00 kH/s+)",
     "tier": "None",
-    "total": "10.00 kH/s",
+    "total": "5.10 kH/s",
     "xvb_1h": "0.00 H/s",
     "xvb_24h": "0.00 H/s",
     "xvb_fail_count": 0,
@@ -314,6 +314,7 @@
   "host_addr": "100.68.38.126",
   "host_ip": "Unknown Host",
   "last_update": "00:00:00",
+  "miner_held": false,
   "monero": {
     "db_size": "\u2014",
     "health": {
@@ -630,7 +631,7 @@
       {
         "from": "host-time-sync",
         "kind": "egress",
-        "label": "htpdate time sync",
+        "label": "NTP time sync",
         "route": "unknown",
         "to": "internet"
       },
@@ -725,7 +726,7 @@
       },
       {
         "id": "internet",
-        "label": "Tor network",
+        "label": "Internet",
         "zone": "internet"
       }
     ],
@@ -767,12 +768,16 @@
       "invalid": 0,
       "ip": "192.168.1.10",
       "ip_sort": 3232235786,
+      "local_miner": false,
       "mining": {
         "pool": null,
         "state": "unknown"
       },
       "name": "rig-alpha",
       "pool": "p2pool",
+      "proxy_connections": 1,
+      "proxy_h15": 0,
+      "proxy_h60": 5100,
       "reject_flag": null,
       "rejected": 1,
       "rejected_str": "1",
@@ -802,6 +807,7 @@
       "telemetry_h10": null,
       "telemetry_h15": null,
       "telemetry_h60": null,
+      "telemetry_live": null,
       "unnamed": false,
       "uptime": 0,
       "uptime_str": "0m 0s"
@@ -821,12 +827,16 @@
       "invalid": 0,
       "ip": "192.168.1.11",
       "ip_sort": 3232235787,
+      "local_miner": false,
       "mining": {
         "pool": null,
         "state": "unknown"
       },
       "name": "rig-bravo",
       "pool": "p2pool",
+      "proxy_connections": 0,
+      "proxy_h15": 0,
+      "proxy_h60": 4800,
       "reject_flag": null,
       "rejected": 40,
       "rejected_str": "40",
@@ -856,6 +866,7 @@
       "telemetry_h10": null,
       "telemetry_h15": null,
       "telemetry_h60": null,
+      "telemetry_live": null,
       "unnamed": false,
       "uptime": 0,
       "uptime_str": "0m 0s"

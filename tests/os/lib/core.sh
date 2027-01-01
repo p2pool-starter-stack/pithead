@@ -23,11 +23,10 @@ ip=""
 SSH_ERR="/tmp/pithead-os-ssh.err"
 HOST_SCRATCH="${TMPDIR:-/tmp}/pithead-os-scratch.$$"
 rm -f "$SERIAL.failed"
-# Defaults are the owner's public wallets (the README donation wallet and the owner's Tari wallet); bench jobs override both.
 # shellcheck disable=SC2034  # shared through the assembled runner scope
-HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R}"
+HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-}"
 # shellcheck disable=SC2034  # shared through the assembled runner scope
-HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-122UBBqoZF1HPFbd1NMNfvCesDzhso9a8wDxVqQCkdUn9RCN8A1huPbyabT9W4o5bXzkxzYR2AC2kmgoLrbQKxQL4rG}"
+HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-}"
 
 # Every remote call is bounded. CORRECTION (this comment used to claim Debian socket-activates sshd —
 # disproven): os/rootfs/Dockerfile only ever `systemctl enable`/`disable`s the plain ssh.service; no
@@ -80,11 +79,8 @@ _wait_ssh() { # $1 seconds — the definition of "not bricked"
     done
     return 1
 }
-_boot_id() { _ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n' | grep .; } # rc 1 when unreadable
-# A reboot is OBSERVED, never assumed (#1651): wait for a boot id DIFFERENT from $1. `sleep 10; _wait_ssh` reconnected
-# to the still-running old boot whenever the shutdown outlasted the sleep (or the reboot command never landed) and
-# read the OLD marker as the verdict. Reports how many probes the old boot answered, so a near-miss is visible.
-_wait_new_boot() { # $1 = boot id before the reboot, $2 = seconds
+_boot_id() { _ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n' | grep -xE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'; }
+_wait_new_boot() {
     local deadline=$(($(date +%s) + $2)) SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" now='' stale=0
     while [ "$(date +%s)" -lt "$deadline" ]; do
         now=$(_boot_id)
@@ -114,18 +110,14 @@ _poweroff_wait() {
     done
     info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
 }
-# Classify why _wait_ssh gave up, using only signals that do NOT need a working SSH session — the
-# guest either isn't running, isn't the one we're still probing, or is running and refusing the
-# connection (sshd not up yet, or genuinely dead) vs. not answering the network at all. $1 is the
-# ip that was being probed.
 _ssh_unreachable_reason() {
     local probed_ip="$1" state cur_ip
-    state=$(virsh domstate "$VM" 2>/dev/null || echo unknown)
+    state=$(timeout 10 virsh domstate "$VM" 2>/dev/null || echo unknown)
     if [ "$state" != "running" ]; then
         printf 'guest VM is not running (libvirt state: %s) — it never had a chance to answer SSH' "$state"
         return
     fi
-    cur_ip=$(virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
+    cur_ip=$(timeout 10 virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
     if [ -n "$cur_ip" ] && [ "$cur_ip" != "$probed_ip" ]; then
         printf 'guest now holds a DIFFERENT DHCP lease (%s, was probing %s) — it rebooted mid-boot and the probe was aimed at a dead lease, not a dead sshd' "$cur_ip" "$probed_ip"
         return
@@ -170,7 +162,7 @@ _wait_dhcp_ip() {
     local deadline=$(($(date +%s) + $1))
     ip=""
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        ip=$(virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
+        ip=$(timeout 10 virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
         [ -n "$ip" ] && return 0
         sleep 3
     done
@@ -275,16 +267,12 @@ _rollback_cmd() {
 }
 
 require_owner_payouts() {
-    local v node=0 missing=""
-    for v in PITHEAD_OS_MONERO_NODE_HOST PITHEAD_OS_TARI_NODE_HOST; do
-        [ -z "${!v:-}" ] || node=1
-    done
-    [ "$node" = 1 ] || return 0
+    local v missing=""
     for v in PITHEAD_OS_PAYOUT_MONERO PITHEAD_OS_PAYOUT_TARI; do
         [ -n "${!v:-}" ] || missing="$missing $v"
     done
     [ -z "$missing" ] || {
-        echo "refusing to run: node inputs are set but the owner payout variable(s) are empty:$missing" >&2
+        echo "refusing to run: the owner payout variable(s) are unset or empty:$missing" >&2
         exit 2
     }
 }

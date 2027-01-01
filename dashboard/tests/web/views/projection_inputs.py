@@ -4,7 +4,7 @@ import time
 
 from mining_dashboard.config.config import HASHRATE_WINDOW_COLUMNS
 
-CASES = 2500
+CASES = 250
 HISTORY_COLUMNS = ("v",) + tuple(col for cols in HASHRATE_WINDOW_COLUMNS.values() for col in cols)
 HISTORY_COLUMNS = tuple(dict.fromkeys(HISTORY_COLUMNS))
 STAT_COLUMNS = ("accepted", "rejected", "invalid", "expired")

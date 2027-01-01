@@ -25,8 +25,8 @@ MATRIX:
   --no-mining-asserts    SKIP mining assertions (workers online, stratum hashes, cold-cache
                          mining recovery) and the Tor clearnet probe fault, which requires a
                          live miner. Each skip is logged; other assertions stay binding (#905).
-  --remote-monero-host <h>  external node for the remote-mode scenario — a BARE host or IP, never
-                            host:port (pithead appends the port itself, #1491)
+  --remote-monero-host <h>  external node for the remote-mode scenario — a BARE private IP address,
+                            never a name (pithead refuses it) or host:port
   --remote-monero-rpc-port <p>  that node's RPC port, when it is not the default 18081
   --remote-monero-zmq-port <p>  that node's ZMQ port, when it is not the default 18083
   --remote-tari-host <h>  bare host or IPv4 address for an external Tari node (#103)
@@ -68,7 +68,7 @@ MATRIX:
                          refusing the dial reports as its own verdict, never a stack failure.
                          DESTRUCTIVE-then-restored.
   --mergemine-submit     also run the merge-mining submission leg (#2586, V6 of #1129): a
-                         throwaway peerless P2Pool (IT_MM_P2POOL_VERSION, default v4.18.1) mines
+                         throwaway peerless P2Pool (built from the tested tree's build/p2pool) mines
                          against the box's monerod and a recording Tari node; Tari's own validator
                          (tests/integration/mergemine, built at the pinned Tari tag) judges each
                          submission and its legacy/mutated controls at 349,999/350,000/350,001
@@ -83,8 +83,8 @@ MATRIX:
                          namespace cuts it off from tor; every layer must read red, then green. Opt-in.
   --mergemine-localnet   also run the merge-mining acceptance leg (#2589, V5 of #1129): Tari's
                          testnet-target build of the pinned release runs LocalNet alone on an
-                         internal docker network; a throwaway P2Pool (IT_MM_P2POOL_VERSION) mines on
-                         it against the box's monerod, and every block P2Pool reports is read back
+                         internal docker network; a throwaway P2Pool (built from the tested tree)
+                         mines on it against the box's monerod, and every block P2Pool reports is read back
                          from the node's main chain with its parent. Leaves the live stack alone;
                          needs local Monero.
   --auth-fail-closed     also run the fail-closed auth phase (#153/#203): empty PROXY_AUTH_TOKEN
@@ -120,6 +120,9 @@ MATRIX:
                          running-state battery. DESTRUCTIVE-then-restored (down/up back to baseline).
   --keep                 do NOT restore the original config.json at the end (leaves the box
                          on the last scenario — useful for debugging)
+  --stratum-tls-repair   turn stratum TLS on, remove key.pem and restart xmrig-proxy, then assert apply
+                         creates a new pair and restarts the proxy onto it. Skipped when a pair already
+                         exists. DESTRUCTIVE-then-restored.
 
 OUTPUT:
   --out <dir>            where to write artifacts (default: tests/integration/results)
