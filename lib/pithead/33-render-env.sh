@@ -67,7 +67,6 @@ render_env() {
     fi
     local tor_profiles="$profiles"
 
-    # The Tari gRPC is plaintext and unauthenticated, so it leaves localhost only on request.
     local tari_grpc_bind
     if [ "$tari_grpc_lan" == "true" ]; then tari_grpc_bind="0.0.0.0"; else tari_grpc_bind="127.0.0.1"; fi
 
@@ -169,13 +168,12 @@ render_env() {
         [ -n "$worker_api_token" ] || worker_api_token=$(openssl rand -hex 24)
     fi
 
-    # Tari gets what HugePages and a reserve for the other services leave, so its limit fires before the host OOMs.
     local ram_mb huge_mb avail_mb reserve_mb
     if [ "$TARI_MODE" != "local" ]; then
         tari_mem_limit="0m"
     else
         case "$tari_mem_limit" in
-        "" | auto) # untested on Darwin (#2041)
+        "" | auto)
             huge_mb=0
             if [ "$OS_TYPE" == "Darwin" ]; then
                 ram_mb=$(($(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1048576))
