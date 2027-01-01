@@ -73,7 +73,6 @@ export function hostAnswered(os, startedTs) {
   return !!(os && os.step === "idle" && terminal && v.ts !== startedTs);
 }
 
-// A power action is answered before the stack stops, so its caller waits for an outage first.
 export async function waitForDashboard(waiting, pollMs, max, outageFirst = false) {
   let down = !outageFirst;
   for (let i = 0; i < max; i++) {

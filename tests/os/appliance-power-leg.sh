@@ -49,7 +49,7 @@ phase_provision_power_regressions() {
     if [ -n "$before" ] && _wait_new_boot "$before" 300; then
         ok "power-reboot was ordered through the dashboard control channel and the guest returned unaided"
     else
-        # shellcheck disable=SC2154 # $ip is shared through the assembled runner scope.
+        # shellcheck disable=SC2154
         bad "the guest never came back after a dashboard-ordered reboot ($(_ssh_unreachable_reason "$ip"))"
         return 1
     fi
