@@ -97,6 +97,7 @@ eq "the seam base is planted" http://192.0.2.1:8932 "$(cat "$TMP/root/etc/pithea
 eq "the manifest records the keyring change" "1 2" "$(jq -r '"\(.keyring_certs_before) \(.keyring_certs_after)"' "$TMP/manifest.json")"
 eq "the scratch root carries the marker that opens the update test seam" realupgrade "$(cat "$TMP/root/etc/pithead-test-marker")"
 eq "the manifest lists every planted path" 7 "$(jq '.planted | unique | length' "$TMP/manifest.json")"
+check "the manifest names the test marker" jq -e '.planted | index("/etc/pithead-test-marker")' "$TMP/manifest.json"
 check "every planted path exists in the root" bash -c 'jq -r ".planted[]" "$1" | while read -r p; do [ -e "$2$p" ] || [ -L "$2$p" ] || exit 1; done' _ "$TMP/manifest.json" "$TMP/root"
 mkdir -p "$TMP/bare/etc/systemd/system"
 refuses "a root with no keyring is refused" realupgrade_patch_root "$TMP/bare" "$TMP/test-cert.pem" http://192.0.2.1:8932 "$TMP/m2.json"
