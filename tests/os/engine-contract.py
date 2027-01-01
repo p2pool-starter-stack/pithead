@@ -13,9 +13,10 @@ COMMAND = re.compile(
     rf"(?:^|\$\(|[;(])\s*(?:if\s+)?!?\s*({ENGINE})\s+(ps\b|inspect\b|compose\s+ps\b)"
 )
 MENTION = re.compile(
-    rf"""(?<![\w'".-]){ENGINE}(?:\s+(?:compose|container|-\S+(?:\s+(?!ps\b|inspect\b)[^-\s]\S*)?))*"""
+    rf"""(?<![\w'".-])(?:(?:docker|podman)-compose|{ENGINE})(?:\s+(?:compose|container|-\S+(?:\s+(?!ps\b|inspect\b)[^-\s]\S*)?))*"""
     r"\s+(?:ps|inspect)(?![\w-])"
 )
+ENGINE_NAMES = {"docker", "podman", "engine", "1", "container_engine"}
 LISTED = (
     (
         """"$engine" compose ps --all --format '{{.Name}}'""",
@@ -130,6 +131,8 @@ def command_options(tokens):
             raise ValueError("unresolved engine wrapper")
         else:
             index += 1
+    if any(item.startswith("status=@operand:") for item in options):
+        raise ValueError("unexpandable status filter")
     return options
 
 
@@ -148,13 +151,17 @@ def extract(directory):
         for line in text.splitlines():
             if line.lstrip().startswith("#"):
                 continue
-            seen = len(COMMAND.findall(line)) + sum(line.count(form) for form, _ in LISTED)
-            if len(MENTION.findall(re.sub(r"\s#\s[^'\"]*$", "", line))) > seen:
+            rest = re.sub(r"\s#\s[^'\"]*$", "", line)
+            for form, _ in LISTED:
+                rest = rest.replace(form, "")
+            if len(MENTION.findall(rest)) > len(COMMAND.findall(rest)):
                 raise ValueError(f"unseen engine call form in {file.name}: {line.strip()}")
             function = re.match(r"^(\w+)\(\)\s*\{", line)
             if function:
                 owner = function[1]
             for match in COMMAND.finditer(line):
+                if match[1].strip('"${}()') not in ENGINE_NAMES:
+                    raise ValueError(f"unknown engine word: {match[1]}")
                 verb = match[2].split()
                 raw = words(line[match.end() :])
                 expanded = expand(

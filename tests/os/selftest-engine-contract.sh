@@ -45,6 +45,8 @@ with tempfile.TemporaryDirectory() as directory:
         "docker container inspect tor",
         "timeout 5 docker ps -q",
         'true || "$runtime" inspect tor',
+        "docker-compose ps --status restarting -q",
+        '''"$engine" ps -a --format '{{.Names}}'; sudo "$engine" ps -q''',
     ):
         file.write_text(f"docker ps\n{form}\n")
         try:
@@ -53,6 +55,17 @@ with tempfile.TemporaryDirectory() as directory:
             assert "unseen engine call form" in str(error), (form, error)
         else:
             raise AssertionError(f"unseen form passed: {form}")
+    for form, message in (
+        ('"${compose[@]}" ps -q', "unknown engine word"),
+        ('for s in created dead; do\n docker ps -q --filter status="$s"\ndone', "unexpandable status filter"),
+    ):
+        file.write_text(f"{form}\n")
+        try:
+            engine.extract(directory)
+        except ValueError as error:
+            assert message in str(error), (form, error)
+        else:
+            raise AssertionError(f"unreadable form passed: {form}")
     loop = 'for status in {}; do\n docker ps -q --filter status="$status"\ndone\n'
     file.write_text(loop.format("running") + loop.format("created dead"))
     states = {row["args"][-1] for row in engine.extract(directory)}
