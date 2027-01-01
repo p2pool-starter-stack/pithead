@@ -1,5 +1,5 @@
 import { Component, html } from "../app/preact.mjs";
-import { controlFetch, staleError } from "../config/controlclient.mjs";
+import { controlFetch, staleError, tracked } from "../config/controlclient.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
 
@@ -60,6 +60,7 @@ export class RestartAllControl extends Component {
   constructor(props) {
     super(props);
     this.state = { phase: "idle", text: "", message: "", offline: false };
+    this.restart = tracked(this.restart.bind(this));
   }
 
   async restart() {

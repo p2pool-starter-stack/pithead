@@ -2020,9 +2020,11 @@ of an update.
 On an appliance with the control channel on, the **System update** window (the header's
 **OS updates** control) carries **Reboot machine** and **Shut down machine**. A Compose install has
 neither. Each asks for its typed word first. Both are greyed out, with the reason shown, while the
-window is checking, downloading, verifying or installing an update, and while the saved update step
-is downloading, installing or reboot-pending. They are not shown while a new version is being
-verified after its reboot.
+window is checking, downloading, verifying or installing an update, while the saved update step is
+downloading, installing or reboot-pending, and while this page is still waiting on another request to
+the host, such as **Restart all**, **Reset Tor state**, a backup or a configuration apply. A request
+sent from another browser tab is not seen here. The buttons are not shown while a new version is
+being verified after its reboot.
 
 After a reboot is accepted the window stays open and the page reloads itself once the machine
 answers from a new boot, then says the machine is back. The host stops the stack before it reboots,

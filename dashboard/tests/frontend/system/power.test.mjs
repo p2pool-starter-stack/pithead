@@ -92,6 +92,7 @@ test("while the update is verifying the buttons are not offered", () => {
   assert.equal(buttons(control({ step: "verifying" })).length, 0);
   assert.equal(buttons(control({ step: "idle" }, { phase: "slot-verifying" })).length, 0);
   assert.equal(buttons(control({ step: "idle" }, { phase: "rebooting" })).length, 0);
+  assert.equal(buttons(control({ step: "idle" }, { phase: "error" })).length, 0);
 });
 
 test("each action confirms with its own typed word and warning", () => {
@@ -151,24 +152,26 @@ test("reboot reloads only once the machine answers from a new boot", async () =>
   );
 });
 
-test("a reboot that fails on the host shows its reason and stops polling", async () => {
-  await withHost(
-    (url) => {
-      if (submitted(url)) return submitted(url);
-      if (url.startsWith("/api/control/result"))
-        return json({ status: "failed", error: "systemctl reboot failed" });
-      return json({ os_update: { boot_id: "boot-1" } });
-    },
-    async (host) => {
-      const c = control();
-      await confirmed(c, "power-reboot", "REBOOT");
-      assert.match(html(c), /systemctl reboot failed/);
-      assert.equal(states(host), 1);
-      assert.equal(host.reloads, 0);
-      assert.equal(c.locks.at(-1), false);
-    },
-  );
-});
+for (const status of ["failed", "rejected"]) {
+  test(`a reboot the host reports as ${status} shows its reason and stops polling`, async () => {
+    await withHost(
+      (url) => {
+        if (submitted(url)) return submitted(url);
+        if (url.startsWith("/api/control/result"))
+          return json({ status, error: "systemctl reboot failed" });
+        return json({ os_update: { boot_id: "boot-1" } });
+      },
+      async (host) => {
+        const c = control();
+        await confirmed(c, "power-reboot", "REBOOT");
+        assert.match(html(c), /systemctl reboot failed/);
+        assert.equal(states(host), 1);
+        assert.equal(host.reloads, 0);
+        assert.equal(c.locks.at(-1), false);
+      },
+    );
+  });
+}
 
 test("shutdown ends on the terminal message and never polls to reconnect", async () => {
   await withHost(

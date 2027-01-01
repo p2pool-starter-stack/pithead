@@ -60,6 +60,10 @@ assert_contains "no-op apply names the stopped services and how to start them (#
 assert_contains "no-op apply says the dashboard may be holding the miner (#4086)" "$out" "keeps p2pool and xmrig-proxy stopped while a node is down or syncing"
 out="$(cd "$V" && ALL_UP=1 DOCKER_LOG="$DOCKER_LOG" PATH="$V/stopped-bin:$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_not_contains "no-op apply on a running stack reports nothing stopped (#4086)" "$out" "Stopped services"
+printf '9.9.9\n' | tee "$V/VERSION" >"$V/migration-marker"
+out="$(cd "$V" && PITHEAD_MIGRATION_MARKER_FILE="$V/migration-marker" DOCKER_LOG="$DOCKER_LOG" PATH="$V/stopped-bin:$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_contains "a data-migration hold keeps the held chain services off the stopped list (#4086)" "$out" "Stopped services: p2pool. Run './pithead up' to start them."
+rm -f "$V/migration-marker" "$V/VERSION"
 mem="$(run_sourced "$V" env_get_file "$V/.env" TARI_MEM_LIMIT)"
 host_ram_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
 case "$mem" in

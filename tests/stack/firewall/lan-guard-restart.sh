@@ -33,7 +33,10 @@ docker() {
         [ -f "$LG_NODES/$name" ] || return 1
         case "$3" in
         *PortBindings*) echo 0.0.0.0:1 ;;
-        *FinishedAt*) echo "$(node "$name" id) $(node "$name" finished)" ;;
+        *FinishedAt*)
+            [ "${LG_NO_IDENTITY:-0}" = 0 ] || return 1
+            echo "$(node "$name" id) $(node "$name" finished)"
+            ;;
         *'.Id'*) node "$name" id ;;
         *'.Name'*) echo "/$name" ;;
         *Running*) [ "$(node "$name" status)" = running ] && echo true || echo false ;;
@@ -117,12 +120,24 @@ for _ in 1 2 3 4 5; do
 done
 assert_eq "a crash-looping node is restarted three times, then left down" "$(lg_started)" "tari tari tari "
 assert_contains "the give-up names the node and the way back" "$lg_out" "lan-guard:node-crash-loop — tari exited with code 139 after 3 restarts in a row, so it is left down. Fix the cause and run './pithead up'."
+echo "exited 139 t2 13" >"$LG_NODES/tari"
+lg_tick >/dev/null 2>&1
+assert_eq "a recreated container starts a new crash count" "$(lg_started)" "tari tari tari tari "
+: >"$LG_START"
+for _ in 1 2 3; do
+    echo "exited 139 t2 13" >"$LG_NODES/tari"
+    lg_tick >/dev/null 2>&1
+done
+lgn 'validate_config_document() { :; }; compose_up_checked() { :; }; announce_dashboard_url() { :; }; print_first_run_epilogue() { :; }; stack_up' >/dev/null 2>&1
+assert_rc "pithead up runs after a crash-loop give-up" "$?" "0"
+assert_eq "pithead up clears the crash count" "$(find "$LGD/data/lan-guard" -name 'crashed-*' | wc -l | tr -d ' ')" "0"
+: >"$LG_START"
 echo "t1 3 0" >"$LGD/data/lan-guard/crashed-tari"
 echo "running 0 t1 11" >"$LG_NODES/tari"
 lg_tick >/dev/null 2>&1
 echo "exited 139 t1 12" >"$LG_NODES/tari"
 lg_tick >/dev/null 2>&1
-assert_eq "a node that stayed up past the crash window is restarted again" "$(lg_started)" "tari tari tari tari "
+assert_eq "a node that stayed up past the crash window is restarted again" "$(lg_started)" "tari "
 
 lg_nodes_reset
 for _ in 1 2 3 4 5; do
@@ -139,6 +154,15 @@ lgn lan_guard_stop_published >/dev/null 2>&1
 assert_eq "a failed rule install stops both nodes" "$(lg_node_states)" "exited 0 / exited 143"
 lg_tick >/dev/null 2>&1
 assert_eq "a node stopped while the rule could not be installed is started again" "$(lg_node_states)" "running 0 / running 0"
+
+for lg_stopper in lan_guard_check_now lan_guard_stop_published; do
+    lg_nodes_reset
+    rm -f "$LGD/data/lan-guard/enforced"
+    lg_out="$(LG_NO_IDENTITY=1 lgn "$lg_stopper" 2>&1 || true)"
+    for lg_node in monerod tari; do
+        assert_contains "$lg_stopper says the $lg_node stop could not be recorded" "$lg_out" "lan-guard:stop-unrecorded — $lg_node was stopped but the stop could not be recorded, so run './pithead up'"
+    done
+done
 
 rm -rf "$LG_NODES"
 rm -f "$LGD"/data/lan-guard/stopped-* "$LGD"/data/lan-guard/crashed-* "$LGD/nodes.sh"

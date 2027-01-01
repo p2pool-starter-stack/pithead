@@ -21,16 +21,14 @@
 
 import { Component, html } from "../app/preact.mjs";
 import { pollResult } from "../config/configview.mjs";
-import { controlFetch, requirePreviewResponse } from "../config/controlclient.mjs";
+import { controlFetch, requirePreviewResponse, tracked } from "../config/controlclient.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
-// The host answers this one out of .env with no daemon work, so it returns in a drain cycle, not
-// in minutes the way backup does. A short ceiling keeps a stuck runner from looking like a hang.
 const KEY_POLL_MAX = 30;
 const KEY_TIMEOUT =
   "Stopped waiting for the client key. Check that the pithead-control unit is running, then try again.";
 
-export async function fetchClientKey() {
+export const fetchClientKey = tracked(async () => {
   const res = await controlFetch("/api/control/onion-client-key", {
     method: "POST",
     headers: CONTROL_HEADERS,
@@ -38,11 +36,8 @@ export async function fetchClientKey() {
   await requirePreviewResponse(res);
   const { id } = await res.json();
   return await pollResult(id, "running", KEY_POLL_MAX, KEY_TIMEOUT);
-}
+});
 
-// How long the copy confirmation stays up. It has to come down: the confirmation lives in a live
-// region, and a live region announces a CHANGE to its content. A control that reads "Copied" from
-// the first copy onwards announces once per page load and is silent for every copy after it.
 export const CLEAR_MS = 4000;
 
 // Copy `text`, answering true only if the clipboard actually took it. The clipboard is passed in

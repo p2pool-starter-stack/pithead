@@ -387,7 +387,7 @@ starts a node that exited with a non-zero code other than 143 (SIGTERM, a delibe
 two minutes, but only while the rule is live and this boot's marker is current. A node that keeps
 crashing is started three times in a row and then left down, with a `lan-guard:node-crash-loop`
 log line at each check; the count starts again once a check finds it running 30 minutes or more
-after its last restart, or the container is recreated. A `docker stop` you run that outlives the stop grace period exits 137 and is restarted
+after its last restart, the container is recreated, or you run `./pithead up`. A `docker stop` you run that outlives the stop grace period exits 137 and is restarted
 the same way.
 
 The check also starts the nodes it stopped itself, whatever their exit code, at the first check

@@ -1,6 +1,11 @@
 import { holdWhile } from "../app/freshness.mjs";
 import { Component, html } from "../app/preact.mjs";
-import { controlFetch, requirePreviewResponse } from "../config/controlclient.mjs";
+import {
+  controlBusy,
+  controlFetch,
+  requirePreviewResponse,
+  watchControl,
+} from "../config/controlclient.mjs";
 import { waitForDashboard } from "./osreboot.mjs";
 
 const POLL_MS = 2000;
@@ -34,6 +39,7 @@ const STEP_BLOCKS = {
 export function powerBlockReason(os, updatePhase) {
   if (["checking", "downloading", "verifying", "installing"].includes(updatePhase))
     return "An OS update request is in progress.";
+  if (controlBusy()) return "Another control request is in progress.";
   return STEP_BLOCKS[os.step] || "";
 }
 
@@ -79,7 +85,12 @@ export class PowerControl extends Component {
     this.state = { phase: "idle", action: "", confirm: "", error: "" };
   }
 
+  componentDidMount() {
+    this.unwatch = watchControl(() => this.setState({}));
+  }
+
   componentWillUnmount() {
+    this.unwatch?.();
     this.props.lock(false);
     holdWhile(this, false);
   }
