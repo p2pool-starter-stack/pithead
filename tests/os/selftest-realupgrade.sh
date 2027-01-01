@@ -121,7 +121,77 @@ check "all five reserved-node inputs enable the share rows" inputs 3
 refuses "a missing reserved-node input disables the share rows" inputs ""
 check "the soak asserts an accepted share after the extra reboot" grep -Fq '_ru_accepted_share "soak: after the update and the extra reboot"' "$HERE/realupgrade-legs.sh"
 check "the upgrade leg asserts an accepted share before the update" grep -Fq '_ru_accepted_share "upgrade: before the update"' "$HERE/phases/realupgrade.sh"
-check "without reserved nodes the share rows are a counted skip" grep -Fq 'it_skip_leg "accepted stratum shares before and after the extra reboot (#4900)"' "$HERE/phases/realupgrade.sh"
+driven() (
+    BROKEN=$1 CLOCK=0 OS_RUN_SUITE=1
+    shift
+    # shellcheck source=tests/os/phases/realupgrade.sh
+    source "$HERE/phases/realupgrade.sh"
+    VM=vm ip=192.0.2.9 RU_TAG=v0
+    : >"$TMP/trace"
+    ok() { echo ok >>"$TMP/trace"; }
+    bad() { echo bad >>"$TMP/trace"; }
+    date() { echo "$CLOCK"; }
+    sleep() { CLOCK=$((CLOCK + $1)); }
+    wait_serial() { case "$1" in *"$BROKEN"*) return 1 ;; esac }
+    virsh() {
+        echo "virsh $1" >>"$TMP/trace"
+        [ "$1" != domstate ] || { [ "$BROKEN" = shutdown ] && echo running || echo 'shut off'; }
+    }
+    _wait_dhcp_ip() { :; }
+    _ru_wait_state() { :; }
+    _ru_tls_snapshot() { [ "$BROKEN" = ula ] && echo 'f|DNS:a' || echo 'f|DNS:a,IPAddress:FD00:2463:0:0:0:0:0:1'; }
+    _ru_install_candidate() {
+        echo install >>"$TMP/trace"
+        return 1
+    }
+    _ru_save_failure() { :; }
+    "$@"
+)
+bad_rows() { grep -c '^bad$' "$TMP/trace"; }
+check "a healthy old guest is aged" driven none _ru_age_guest
+check "aging power cycles the old guest" grep -q '^virsh start$' "$TMP/trace"
+for step in 'consensus cached' ula shutdown 'present at boot'; do
+    refuses "aging fails on: $step" driven "$step" _ru_age_guest
+    eq "one bad row on: $step" 1 "$(bad_rows)"
+done
+refuses "negctl stops without the late ULA" driven ula _ru_negctl_leg
+eq "negctl installs nothing before the late ULA" "0 1" "$(grep -c '^install$' "$TMP/trace") $(bad_rows)"
+driven none _ru_negctl_leg >/dev/null 2>&1
+check "negctl installs once the late ULA is served" grep -q '^install$' "$TMP/trace"
+
+share_row() {
+    # shellcheck disable=SC2317
+    _ru_state() { state_seq; }
+    _ru_accepted_share window
+}
+{
+    workers online 0
+    workers online 1
+} >"$TMP/states"
+check "a new accepted share passes its row" driven none share_row
+eq "the passing share row is ok" ok "$(cat "$TMP/trace")"
+workers online 7 >"$TMP/states"
+refuses "a window with no new share fails its row" driven none share_row
+eq "the failing share row is bad" bad "$(cat "$TMP/trace")"
+
+run_legs() {
+    # shellcheck disable=SC2317
+    _ru_prepare() { :; }
+    # shellcheck disable=SC2317
+    _ru_cleanup() { :; }
+    # shellcheck disable=SC2317
+    info() { :; }
+    it_skip_leg() { echo "skip $3" >>"$TMP/trace"; }
+    _ru_leg_run() { echo "shares=$RU_SHARES" >>"$TMP/trace"; }
+    export PITHEAD_OS_MONERO_NODE_HOST=n PITHEAD_OS_MONERO_RPC_PORT=1 PITHEAD_OS_MONERO_ZMQ_PORT=2 PITHEAD_OS_TARI_NODE_HOST=t PITHEAD_OS_TARI_GRPC_PORT="$1"
+    _ru_run upgrade,soak
+}
+driven none run_legs 3
+eq "reserved nodes switch the share rows on" shares=1 "$(cat "$TMP/trace")"
+driven none run_legs ""
+eq "no reserved nodes is one counted skip and no share rows" "skip missing
+shares=0" "$(cat "$TMP/trace")"
+
 G="$TMP/guest"
 mkdir -p "$G/bin" "$G/data/tor" "$G/data/tls"
 : >"$G/pithead"
@@ -140,6 +210,12 @@ seeded=$(PATH="$G/bin:$PATH" sh "$G/seed" 2>&1)
 eq "the seed reports the warm Tor directory it booted with and the cached consensus" "realupgrade-seed: tor directory present at boot
 realupgrade-seed: tor consensus cached" "$seeded"
 eq "the seed adds the late ULA on the default interface once the box is renamed" "-6 address replace $REALUPGRADE_LATE_ULA/128 dev eth7" "$(cat "$G/ip.log" 2>/dev/null)"
+rm -f "$G/watched" "$G/ip.log"
+printf '{"dashboard":{"host":"other"}}\n' >"$G/config.json"
+printf '#!/bin/sh\nprintf '\''{"dashboard":{"host":"%s"}}'\'' >"%s/config.json"\n' "$REALUPGRADE_HOST_NAME" "$G" >"$G/bin/sleep"
+printf '#!/bin/sh\n[ "$1" = -4 ] && { echo "default via 192.0.2.254 dev eth7"; exit; }\njq -r .dashboard.host "%s/config.json" >>"%s/ip.log"\n' "$G" "$G" >"$G/bin/ip"
+PATH="$G/bin:$PATH" sh "$G/seed" >/dev/null 2>&1
+eq "the seed holds the late ULA back until the box has its pinned name" "$REALUPGRADE_HOST_NAME" "$(cat "$G/ip.log" 2>/dev/null)"
 check "the seed unit prints to the serial console" grep -q 'StandardOutput=journal+console' <(realupgrade_seed_unit)
 check "the upgrade leg ages the guest before it installs the candidate" bash -c 'sed -n "/^_ru_upgrade_leg()/,/^}/p" "$1" | grep -n "_ru_age_guest\|_ru_install_candidate" | head -n1 | grep -q _ru_age_guest' _ "$HERE/phases/realupgrade.sh"
 mkroot() {
