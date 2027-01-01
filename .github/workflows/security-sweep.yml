@@ -57,7 +57,7 @@ jobs:
       - name: List the modules built into this ref's compose and cosign
         run: |
           set -Eeuo pipefail
-          if [ ! -e src/os/rootfs/tools/compose/go.mod ]; then
+          if ! grep -q ' AS gobuild$' src/os/rootfs/Dockerfile 2>/dev/null; then
             echo "this ref builds neither compose nor cosign"
             exit 0
           fi

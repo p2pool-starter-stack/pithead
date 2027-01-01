@@ -158,9 +158,9 @@ def built_modules():
     )
     ws = workspace()
     rc, _, _ = run(ws, s)
-    check("a ref without the tools builds nothing", (rc, (ws / "built").exists()), (0, False))
-    (ws / "src/os/rootfs/tools/compose").mkdir(parents=True)
-    (ws / "src/os/rootfs/tools/compose/go.mod").write_text("x\n")
+    check("a ref without the build stage builds nothing", (rc, (ws / "built").exists()), (0, False))
+    (ws / "src/os/rootfs").mkdir(parents=True)
+    (ws / "src/os/rootfs/Dockerfile").write_text("FROM golang AS gobuild\n")
     docker = ws / "bin/docker"
     docker.write_text(
         '#!/usr/bin/env bash\n[ "$1" = run ] || exit 0\n'
@@ -187,6 +187,7 @@ def built_modules():
         'while [ $# -gt 0 ]; do [ "$1" = --output-file ] && echo \'{}\' >"$2"; shift; done\n'
     )
     scanner.chmod(0o755)
+    (ws / "src/uv.lock").write_text("x\n")
     subprocess.run([GIT, "-C", str(ws / "src"), "init", "-q"], check=True)  # noqa: S603
     subprocess.run([GIT, "-C", str(ws / "src"), "add", "."], check=True)  # noqa: S603
     run(
@@ -196,9 +197,9 @@ def built_modules():
     )
     args = (ws / "runner/args").read_text().split("\n")
     check(
-        "the scan reads the built lists beside the committed go.mod",
+        "a ref with the stage and no tools go.mod still has its built lists scanned",
         sorted(args[i + 1] for i, a in enumerate(args) if a == "-L"),
-        ["built/compose/go.mod", "built/cosign/go.mod", "src/os/rootfs/tools/compose/go.mod"],
+        ["built/compose/go.mod", "built/cosign/go.mod", "src/uv.lock"],
     )
     docker.write_text("#!/usr/bin/env bash\n")
     rc, _, _ = run(ws, s)
