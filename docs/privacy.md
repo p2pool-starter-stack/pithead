@@ -108,7 +108,7 @@ host traffic is not observed.
 On the appliance a boot unit loads the table on every boot from the
 map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
 appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
-appliance rows. RigForge v1.19.0, the release the appliance bakes, does not touch the table in its
+appliance rows. RigForge v1.20.0, the release the appliance bakes, does not touch the table in its
 setup pass. A RigForge release with its own loader (rigforge#910) reloads the table in the setup pass
 only when the rig rows render a different table; with the shipped map both roles render the same
 table, so it leaves the table and its counters as they are. The unit writes its load line to the

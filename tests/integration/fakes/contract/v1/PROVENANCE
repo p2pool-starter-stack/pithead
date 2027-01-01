@@ -1,5 +1,5 @@
-ref=04f8799955989120cf0a36121d3391cc5b5f5661
-version=1.19.0
+ref=105fac4a638064065142fa8834fabd72414826f9
+version=1.20.0
 stratum_upstream=https://github.com/SChernykh/p2pool/blob/v4.18.1/src/stratum_server.cpp
 stratum_release=v4.18.1
 stratum_login_source=StratumServer::on_login
