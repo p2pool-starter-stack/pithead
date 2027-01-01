@@ -175,7 +175,10 @@ realupgrade_patch_root() {
     ln -sf "../$REALUPGRADE_SEED_UNIT" "$root/etc/systemd/system/multi-user.target.wants/$REALUPGRADE_SEED_UNIT"
     printf '%s' "$base" >"$root/etc/pithead-realupgrade-base"
     printf 'debug\n' >"$root/etc/pithead-variant"
-    printf 'realupgrade\n' >"$root/etc/pithead-test-marker"
+    if [ -L "$root/etc/pithead-test-marker" ] || ! printf 'realupgrade\n' >"$root/etc/pithead-test-marker"; then
+        printf 'realupgrade: the test marker could not be planted\n' >&2
+        return 1
+    fi
     jq -nc --argjson before "$before" --argjson after "$after" '{
         planted: ["/etc/rauc/keyring.pem", "/usr/local/sbin/pithead-realupgrade-seed",
             "/etc/systemd/system/'"$REALUPGRADE_SEED_UNIT"'",
