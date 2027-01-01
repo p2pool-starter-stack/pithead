@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Build the pithead-os appliance rootfs (#77 phase 2): the OS as a container build, exported to a
-# tarball. os/rauc/mkimage.sh turns that tarball into a bootable image and os/rauc/mkbundle.sh
-# turns it into an update bundle. Run from the repo root on a box with docker.
-#   os/build-image.sh [--ssh [PUBKEY_FILE]] [--fresh-index] [--stage-only]   -> os/build/pithead-root.tar
-#
-#   --ssh [FILE]   debug/bench variant: bake FILE (default: the builder's ~/.ssh/id_ed25519.pub,
-#                  falling back to id_rsa.pub) as root's authorized key and enable sshd. Release
-#                  builds omit it and stay shell-less. Sets the same PITHEAD_TEST_SSH_PUBKEY the
-#                  env path always honored — the flag exists so the bench recipe is one word,
-#                  not a rediscovered env var.
-#   --fresh-index  rebuild the rootfs package layer with a current apt index. The apt update
-#                  and install share one layer; a cache hit reuses both. Later layers rebuild
-#                  from the changed package layer as needed.
-#   --stage-only   stage os/build/stage/ (the compose file and its stamp, see stage_compose) and
-#                  stop before docker: the CI rootfs scan runs the Dockerfile itself and needs
-#                  exactly this step first, since the Dockerfile COPYs from that directory.
-#   PITHEAD_RIGFORGE_REF=<40-hex-commit> temporarily tests an unreleased immutable RigForge tree.
-#   PITHEAD_ROOTFS_BUILD_ARGS=<args> adds whitespace-separated `docker build` arguments to the rootfs build.
-# The compose file is NOT taken from the working tree when the release it names already exists:
-# stage_compose below copies it from the tag STACK_VERSION resolves to, and falls back to the tree
-# only while that tag does not exist yet (mid release-prep). See the function for why.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

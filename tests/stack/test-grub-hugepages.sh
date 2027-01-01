@@ -20,7 +20,6 @@ case "${GRUB_STUB_MODE:-}" in
 esac
 printf '### BEGIN /etc/grub.d/10_linux ###\nlinux /vmlinuz root=UUID=fixture %s %s\nlinux /vmlinuz root=UUID=fixture ro recovery nomodeset %s\n### END /etc/grub.d/10_linux ###\n' \
     "${GRUB_CMDLINE_LINUX:-}" "${GRUB_CMDLINE_LINUX_DEFAULT:-}" "${GRUB_CMDLINE_LINUX:-}" >"$PITHEAD_GRUB_CONFIG"
-# Memory tests and foreign installations are not this host's kernel entries.
 printf '### BEGIN /etc/grub.d/20_memtest86+ ###\nlinux16 /boot/memtest86+.bin\n### END /etc/grub.d/20_memtest86+ ###\n### BEGIN /etc/grub.d/30_os-prober ###\nlinux /other/vmlinuz root=UUID=other\n### END /etc/grub.d/30_os-prober ###\n' >>"$PITHEAD_GRUB_CONFIG"
 if [ "${GRUB_STUB_MODE:-}" = no-host ]; then
     sed -i '/10_linux/,/END.*10_linux/d' "$PITHEAD_GRUB_CONFIG"
@@ -65,7 +64,6 @@ assert_contains "cloud: effective consoles retained" "$(cat "$GR/grub.cfg")" "co
 for param in hugepagesz=2M hugepages=3072 transparent_hugepage=never; do
     assert_eq "cloud: $param once per normal entry, never in recovery" "$(awk -v p="$param" '$2=="/vmlinuz" && / recovery / { if(index($0,p))bad=1; next } $2=="/vmlinuz" { n=0; for(i=1;i<=NF;i++) if($i==p)n++; if(n!=1)bad=1 } END { print bad+0 }' "$GR/grub.cfg")" 0
 done
-# Before reboot, unchanged files still require the pending boot change.
 out=$(run_grub optimize_kernel 2>&1)
 assert_contains "cloud: pending reboot remains required" "$out" "reboot_required=true"
 printf 'console=tty1 console=ttyS0 hugepagesz=2M hugepages=3072 transparent_hugepage=never\n' >"$GR/cmdline"
@@ -118,7 +116,6 @@ for mode in missing empty conflict duplicate no-host update-fail unavailable cat
     assert_contains "$mode: actionable persistent failure" "$out" "Persistent HugePages setup failed"
     assert_contains "$mode: no reboot-success flag" "$out" "reboot_required=false"
 done
-# A later user override is never edited or silently accepted.
 printf 'GRUB_CMDLINE_LINUX_DEFAULT="audit=1"\n' >"$GR/default/grub.d/zzz-user.cfg"
 out=$(run_grub optimize_kernel 2>&1)
 assert_rc "later override: setup refuses unverified persistence" "$?" 1
@@ -136,7 +133,7 @@ for broken in LINUX LINUX_DEFAULT; do
     assert_rc "unbalanced $broken: setup reports unverified persistence" "$?" 1
     assert_contains "unbalanced $broken: setup failure is explicit" "$out" "Persistent HugePages setup failed"
     assert_not_contains "unbalanced $broken: no success claim" "$out" "Verified persistent HugePages"
-    # shellcheck disable=SC2016  # expanded by the inner shell
+    # shellcheck disable=SC2016
     out=$(sh -ec '. "$1"; a=$GRUB_CMDLINE_LINUX b=$GRUB_CMDLINE_LINUX_DEFAULT; . "$1.d/zz-pithead-hugepages.cfg"
         [ "$a" = "$GRUB_CMDLINE_LINUX" ] && [ "$b" = "$GRUB_CMDLINE_LINUX_DEFAULT" ] && echo identical' _ "$GR/default/grub" 2>&1)
     assert_rc "unbalanced $broken: regeneration under set -e succeeds" "$?" 0

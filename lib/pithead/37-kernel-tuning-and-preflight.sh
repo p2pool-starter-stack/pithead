@@ -29,7 +29,6 @@ hugepages_decision_pages() {
     fi
 }
 
-# The kernel silently ignores the plural transparent_hugepages= spelling (#176).
 randomx_boot_params() {
     echo "hugepagesz=2M hugepages=$PITHEAD_HUGEPAGES transparent_hugepage=never"
 }

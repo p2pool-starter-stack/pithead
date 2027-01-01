@@ -207,8 +207,6 @@ chk "program tree at /opt/pithead" '[ -x "$ROOT/opt/pithead/pithead" ] && [ -s "
 chk "RigForge developer files absent (#1380, #4938)" '(cd "$ROOT/opt/rigforge" && for p in .[!.]* *.md docs images scripts tests tools Makefile package.json package-lock.json; do [ ! -e "$p" ] || exit 1; done)'
 
 echo "==> the built-in miner (local_miner on the appliance)"
-# The whole point of baking: nothing here can be installed after the image ships. A missing
-# piece surfaces as a miner that silently never starts — on a machine with no shell.
 chk "rigforge tree baked" '[ -x "$ROOT/opt/rigforge/rigforge.sh" ]'
 if [ -r "$DOCKERFILE" ]; then
     chk "rigforge ref and version recorded AND equal to the baked tree" 'rigforge_ref_matches "$ROOT" "$DOCKERFILE"'

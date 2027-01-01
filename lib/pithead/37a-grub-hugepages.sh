@@ -76,7 +76,6 @@ write_grub_hugepages() {
     rm -f "$tmp"
 }
 
-# Recovery entries never take GRUB_CMDLINE_LINUX_DEFAULT, so they carry no reservation to check.
 grub_host_kernel_entries() {
     sudo cat "${PITHEAD_GRUB_CONFIG:-/boot/grub/grub.cfg}" | awk '
         /^### BEGIN / { host=($0 ~ /\/(10_linux|10_linux_zfs|20_linux_xen) ###$/); next }
