@@ -150,13 +150,6 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         return 0
     fi
     rm -f "$bodyf"
-    # Poll the rig's /status for THIS change_id's terminal outcome. The rig stages → validates →
-    # applies → liveness-checks → rolls back if the miner doesn't return live, seconds later. The 20s
-    # deadline (plus the 15s dial above) stays under the dashboard's CONTROL_WAIT_S POST wait, so the
-    # dashboard always catches a terminal-ish result and records it in the config history. Terminals
-    # are applied / rejected / rolled_back / failed — failed is the rig unable to restore its own
-    # rollback backup (present since the v1.11.2 fleet floor), a real fault the result must carry
-    # with its reason, never a deadline-burned "accepted".
     local sbody scode status reason ckeys deadline=$((SECONDS + 20))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 2
@@ -182,8 +175,7 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | rejected | rolled_back | failed)
-            # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
+        applied | rejected | rolled_back | failed | superseded)
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody") ||
                 ! ckeys=$(jq -c '.changed_keys // []' "$sbody"); then
                 rm -f "$sbody"
@@ -343,7 +335,7 @@ control_worker_upgrade() {
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | noop | throttled | rolled_back | failed | rejected)
+        applied | noop | throttled | rolled_back | failed | rejected | superseded)
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody"); then
                 rm -f "$sbody"
                 continue

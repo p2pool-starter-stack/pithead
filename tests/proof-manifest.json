@@ -9015,6 +9015,7 @@
         "2": [
           "tests/stack/control/test-control-core.sh",
           "tests/stack/control/test-control-status-vocabulary.sh",
+          "tests/stack/control/test-control-worker-update.sh",
           "tests/stack/secrets/test-apply-sidecar.sh",
           "tests/stack/secrets/test-secrets-env-handoff.sh",
           "tests/stack/secrets/test-secrets-masking.sh",
@@ -9259,6 +9260,7 @@
           "tests/stack/control/test-control-upgrade-sync-hold.sh",
           "tests/stack/control/test-control-upgrade-tari-restore.sh",
           "tests/stack/control/test-control-upgrade.sh",
+          "tests/stack/control/test-control-worker-update.sh",
           "tests/stack/control/test-dashboard-carry.sh",
           "tests/stack/control/test-support-bundle-diy.sh",
           "tests/stack/control/test-support-bundle-snapshots.sh",
@@ -9456,6 +9458,7 @@
         "tests/stack/control/test-control-upgrade-sync-hold.sh",
         "tests/stack/control/test-control-upgrade-tari-restore.sh",
         "tests/stack/control/test-control-upgrade.sh",
+        "tests/stack/control/test-control-worker-update.sh",
         "tests/stack/control/test-dashboard-carry.sh",
         "tests/stack/control/test-support-bundle-diy.sh",
         "tests/stack/control/test-support-bundle-snapshots.sh",
