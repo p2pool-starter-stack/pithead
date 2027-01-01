@@ -132,7 +132,7 @@ so untracked local files never enter it.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the job's `if:` condition, the pull-request path and branch filters
-  (`"all"` when there is none), the runner platforms, the matrix axes (the seven Shell blocks
+  (`"all"` when there is none), the runner platforms, the matrix axes (the eight Shell blocks
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
   enforce (80% total, 90% changed-line). A `case` pattern alone on its line in a step is a
@@ -266,18 +266,19 @@ assertions; `tests/stack/run.sh` itself is the tier-1 shell **suite** — it sou
 file rather than holding assertions of its own (see the test-inventory note under
 [Production-readiness posture](#production-readiness-posture) for how that sourcing is checked).
 
-`run.sh` cuts its source order into seven contiguous blocks, and the Shell workflow runs each block
+`run.sh` cuts its source order into eight blocks, and the Shell workflow runs each block
 as its own job (#2631). `bash tests/stack/run.sh 2` runs block 2 alone. With no argument it runs
-all seven in turn, each in a fresh process, and prints the summed count. Block 1 ends at the dashboard
+all eight in turn, each in a fresh process, and prints the summed count. Block 1 ends at the dashboard
 group and block 7 holds the release, config, appliance-restore and backup fragments. A block starts with nothing
 but `lib.sh`. Shared control and backup builders initialize the nine #2048 prerequisite fragments
 without sourcing predecessors; a separate Shell matrix runs each with only `lib.sh` in a fresh
-process. Both matrices must pass for the required Shell status to pass. Block 3 keeps the four dependent
-approval/SSRF fragments together; block 4 starts the independent editable-key round trips,
-worker masking and spool audit from a fresh fixture. Block 5 ends at the wizard group and block 6
-starts the appliance and lifecycle fragments, so neither half of the former block 5 carries the
-whole 12-minute budget alone. Each block has a 15-minute job limit,
-including setup and cleanup; the splits give the expensive groups separate budgets. Before any block runs,
+process. Both matrices must pass for the required Shell status to pass. Block 3 keeps the add-only,
+secret-guard and host-address SSRF fragments together; block 4 starts the independent editable-key
+round trips, worker masking and spool audit from a fresh fixture. Block 5 runs the rig-worker, control,
+doctor and wizard fragments, block 6 the appliance and lifecycle fragments with the remote Monero and
+Tor network ones, and block 8 the control core, secret masking and perimeter confirmations. Blocks are
+balanced to keep each job within 10 minutes; each has a 15-minute job limit,
+including setup and cleanup. Before any block runs,
 `run.sh` checks that every suite file sits in exactly one block, that sourced fragments have domain
 accounting, and that the workflow matrix lists every block. Audit parser failures stop execution;
 tally producer failures and counts that are not nonnegative integers stop the full-run verdict.
