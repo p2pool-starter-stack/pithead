@@ -255,9 +255,10 @@ out=$(PATH="$RS/bin:$PATH" run_sourced "$RS" eval 'rm() { return 1; }; clear_res
 assert_contains "private stage cleanup failure is visible" "$out" 'Could not clear the private restore staging area'
 assert_contains "temporary config cleanup failure is visible" "$out" 'Could not clear temporary setup credentials'
 assert_not_contains "private cleanup warnings never reveal content" "$out" stage-cleanup-secret
-legacy_snapshot=$(wizard_spool_private "$RSPOOL")
+legacy_snapshot=$(run_sourced "$RS" wizard_spool_private "$RS/data/firstboot")
 printf interrupted-secret >"$legacy_snapshot/value"
-rm -rf "$RCARRY" "$RDATA" && clear_restore_submission "$RSPOOL" "$RSECRET" && rm -f "$RSPOOL/applied" "$RCANDIDATE"
+assert_eq "an interrupted private snapshot exists before first boot" "$([ -f "$legacy_snapshot/value" ] && echo yes)" yes
+rm -rf "$RCARRY" "$RDATA" && run_sourced "$RS" clear_restore_submission "$RSPOOL" "$RSECRET" && rm -f "$RSPOOL/applied" "$RCANDIDATE"
 printf 'CADDY-ORIG\n' >"$RS/Caddyfile" && printf 'DBDATA-ORIG\n' >"$RS/data/dashboard/dashboard.db" # fixtures back to their case-1 state for the cases below
 touch "$RS/.restore-incomplete"
 out=$(PATH="$RS/bin:$PATH" run_sourced "$RS" firstboot_wizard 2>&1 || echo "rc$?")
