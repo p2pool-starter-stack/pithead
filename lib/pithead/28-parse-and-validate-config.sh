@@ -402,15 +402,15 @@ parse_and_validate_config() {
     *) error "dashboard.mode must be \"dashboard\", \"api\" or \"both\" (got \"$DASHBOARD_MODE\")." ;;
     esac
     DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' "$(control_enabled_default)")")
+    if [ "$DASHBOARD_MODE" == "api" ] && [ "$DASHBOARD_CONTROL_ENABLED" != "true" ]; then
+        if is_appliance; then
+            error "dashboard.mode is \"api\" but dashboard.control.enabled is false. An appliance needs the control channel in this mode: without it the configuration cannot be changed over the network, only at the machine itself. Set dashboard.control.enabled: true (it needs dashboard.auth.password), or use dashboard.mode \"dashboard\" or \"both\", which do not need it, and re-run."
+        fi
+        warn "dashboard.mode is \"api\" and dashboard.control.enabled is false: nothing here can change the configuration back except editing $CONFIG_FILE by hand and re-running '$0 apply'. Enable dashboard.control.enabled or keep that file reachable."
+    fi
     if [ "$DASHBOARD_CONTROL_ENABLED" == "true" ] && [ -z "$dash_pw" ]; then
         error "dashboard.control.enabled is true but dashboard.auth.password is empty. Config editing from the dashboard can change the payout wallet and run '$0 apply' — it must sit behind a login. Set dashboard.auth.password and re-run."
     fi
-    # And on a PUBLISHED onion, refuse the control channel unless Tor v3 client authorization is on
-    # (mirrors the onion-without-password refusal above). The control channel is a root-capable,
-    # funds-redirecting mutation surface; a password alone on an anonymously-reachable .onion is
-    # online-brute-forceable (per-IP throttling is meaningless over Tor). Client-auth means the onion
-    # does not respond at all without the operator's key — the real primary gate. Set it before
-    # exposing config editing to the internet.
     if [ "$DASHBOARD_CONTROL_ENABLED" == "true" ] && [ "$DASHBOARD_ONION_ENABLED" == "true" ] && [ "$DASHBOARD_ONION_CLIENT_AUTH" != "true" ]; then
         error "dashboard.control.enabled is true on a published onion (dashboard.onion.enabled) but dashboard.onion.client_auth is false. A root-capable config-mutation channel must not sit behind only a brute-forceable password on an anonymously-reachable .onion. Set dashboard.onion.client_auth: true (the default) and re-run."
     fi

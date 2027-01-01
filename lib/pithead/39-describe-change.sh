@@ -221,9 +221,20 @@ describe_change() {
         msg="Dashboard login username: $old → $new."
         ;;
     DASHBOARD_AUTH_PW_FP)
-        # Internal fingerprint — always co-changes with DASHBOARD_AUTH_HASH_B64, which already
-        # carries the user-facing message. Emit no message so the preview shows one line, not two.
         msg=""
+        ;;
+    DASHBOARD_MODE)
+        if [ "${old:-dashboard}" == "$new" ]; then
+            msg=""
+        else
+            local mode_effect
+            case "$new" in
+            api | both) mode_effect="the log API (/api/logs/<service>) is served alongside the web dashboard" ;;
+            *) mode_effect="the log API routes answer 404 and the web dashboard is served" ;;
+            esac
+            [ "$new" == "api" ] && flag=CONFIRM
+            msg="Dashboard mode: ${old:-dashboard} → $new — $mode_effect; the dashboard container is recreated (caddy is not) and it takes effect on apply."
+        fi
         ;;
     DASHBOARD_CONTROL_ENABLED)
         if [ "$new" == "true" ]; then

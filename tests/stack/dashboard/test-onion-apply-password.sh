@@ -133,6 +133,59 @@ law_apply ',"mode":"headless"'
 assert_rc "invalid dashboard.mode rejected" "$LAW_RC" "1"
 assert_contains "invalid dashboard.mode message" "$LAW_OUT" "dashboard.mode must be"
 
+echo "== unit: dashboard.mode preview and api lockout guard (issue 4539) =="
+mode_preview() { run_sourced "$SANDBOX" describe_change DASHBOARD_MODE "$1" "$2"; }
+assert_contains "mode dashboard to api names the transition" "$(mode_preview dashboard api)" "Dashboard mode: dashboard → api"
+assert_contains "mode dashboard to api names the recreated container" "$(mode_preview dashboard api)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
+assert_contains "mode dashboard to both names the transition" "$(mode_preview dashboard both)" "Dashboard mode: dashboard → both"
+assert_contains "mode dashboard to both names the recreated container" "$(mode_preview dashboard both)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
+assert_contains "mode api to dashboard names the transition" "$(mode_preview api dashboard)" "Dashboard mode: api → dashboard"
+assert_contains "mode api to dashboard names the recreated container" "$(mode_preview api dashboard)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
+assert_contains "mode api to both names the transition" "$(mode_preview api both)" "Dashboard mode: api → both"
+assert_contains "mode api to both names the recreated container" "$(mode_preview api both)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
+assert_contains "mode both to dashboard names the transition" "$(mode_preview both dashboard)" "Dashboard mode: both → dashboard"
+assert_contains "mode both to dashboard names the recreated container" "$(mode_preview both dashboard)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
+assert_contains "mode both to api names the transition" "$(mode_preview both api)" "Dashboard mode: both → api"
+assert_contains "mode both to api names the recreated container" "$(mode_preview both api)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
+assert_contains "mode api is a CONFIRM row" "$(mode_preview dashboard api)" "CONFIRM"
+assert_not_contains "mode both is not a CONFIRM row" "$(mode_preview dashboard both)" "CONFIRM"
+assert_contains "mode api says the log API is served" "$(mode_preview dashboard api)" "the log API (/api/logs/<service>) is served"
+assert_contains "mode dashboard says the log API answers 404" "$(mode_preview api dashboard)" "answer 404"
+assert_contains "mode both serves both" "$(mode_preview dashboard both)" "alongside the web dashboard"
+assert_contains "mode api says the web dashboard is still served" "$(mode_preview both api)" "alongside the web dashboard"
+assert_not_contains "first render of the default mode stays silent" "$(mode_preview "" dashboard)" "Dashboard mode"
+assert_not_contains "unchanged mode stays silent" "$(mode_preview dashboard dashboard)" "Dashboard mode"
+
+law_apply_pw() {
+    law_apply ",\"mode\":\"$1\",\"auth\":{\"username\":\"admin\",\"password\":\"correct horse battery\"}$2"
+}
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"api"'
+assert_rc "appliance api without control is refused" "$LAW_RC" "1"
+assert_contains "appliance refusal names the control channel" "$LAW_OUT" "dashboard.control.enabled"
+assert_contains "appliance refusal names the lockout" "$LAW_OUT" "cannot be changed over the network, only at the machine itself"
+assert_contains "appliance refusal names both ways out" "$LAW_OUT" "Set dashboard.control.enabled: true (it needs dashboard.auth.password), or use dashboard.mode \"dashboard\" or \"both\", which do not need it"
+PITHEAD_APPLIANCE=0 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"api"'
+assert_rc "DIY api without control still applies" "$LAW_RC" "0"
+assert_contains "DIY api without control warns of the lockout" "$LAW_OUT" "change the configuration back"
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply_pw api ',"control":{"enabled":true}'
+assert_rc "appliance api with control validates" "$LAW_RC" "0"
+assert_not_contains "api with control does not warn" "$LAW_OUT" "change the configuration back"
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"dashboard"'
+assert_rc "appliance mode dashboard without control validates" "$LAW_RC" "0"
+assert_not_contains "mode dashboard does not warn" "$LAW_OUT" "change the configuration back"
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"both"'
+assert_rc "appliance mode both without control validates" "$LAW_RC" "0"
+assert_not_contains "mode both does not warn" "$LAW_OUT" "change the configuration back"
+mode_caddyfile() {
+    rm -f "$V/Caddyfile"
+    PITHEAD_APPLIANCE=0 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ",\"mode\":\"$1\""
+    cat "$V/Caddyfile"
+}
+CADDY_DASHBOARD="$(mode_caddyfile dashboard)"
+assert_contains "mode dashboard renders a Caddyfile" "$CADDY_DASHBOARD" "reverse_proxy"
+assert_eq "mode api leaves the Caddyfile alone, so caddy keeps running" "$(mode_caddyfile api)" "$CADDY_DASHBOARD"
+assert_eq "mode both leaves the Caddyfile alone, so caddy keeps running" "$(mode_caddyfile both)" "$CADDY_DASHBOARD"
+
 echo "== dashboard.auth.password over 72 bytes is refused before hashing =="
 dash_pw_hash_log=""
 dash_pw_rc=""
