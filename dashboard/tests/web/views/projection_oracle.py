@@ -30,10 +30,10 @@ def old_downsample_history(filtered_history, duration_s):
     if target <= 0 or len(filtered_history) <= target:
         return filtered_history
 
-    chunk_size = len(filtered_history) / target
+    count = len(filtered_history)
     downsampled = []
     for i in range(target):
-        chunk = filtered_history[int(i * chunk_size) : int((i + 1) * chunk_size)]
+        chunk = filtered_history[i * count // target : (i + 1) * count // target]
         if not chunk:
             continue
         mid = chunk[len(chunk) // 2]

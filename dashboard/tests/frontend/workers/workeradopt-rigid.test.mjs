@@ -33,6 +33,12 @@ test("Worker Inspect: the adopt form receives the detail's rig_id and shows its 
   assert.match(adoptRender({ rig_id: RIG_ID }), new RegExp(`value="${RIG_ID}"`));
 });
 
+test("Worker Inspect: a free-text rig_id label is not prefilled into the adopt form", () => {
+  const rendered = adoptRender({ rig_id: "shed-1" });
+  assert.doesNotMatch(rendered, /value="shed-1"/);
+  assert.match(rendered, /placeholder="the rig's identity id/);
+});
+
 test("Worker Inspect: no rig_id in the detail hides the adopt form's rig_id field", () => {
   assert.doesNotMatch(adoptRender({ rig_id: null }), /placeholder="the rig's identity id/);
 });
