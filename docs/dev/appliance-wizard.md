@@ -471,6 +471,33 @@ forks first thing and does two steps:
    appliance-mode setup the Both role runs, from the same tree on `/data`, against the same
    prebuilt XMRig the image baked. Nothing on this path clones or compiles; a Tor-only box could
    not. A native rebuild is the operator's option, cached on `/data`, never a requirement.
+
+   `pithead-sync` copies that tree from the system slot on every boot. RigForge keeps its
+   workspace in its own script directory, so the tree has to sit on `/data`. The copy replaces
+   only the names the baked tree contains, so the rendered `config.json` and the `data/`
+   workspace survive.
+   `prebuilt/` holds seeds and is not copied with the tree. The baked XMRig replaces the cached
+   build only when its commit or donate-minimum marker differs. The same script removes an
+   `images/` copy left by an older layout and sets the ext4 root reserve on `/data` to 0.5%; the
+   5% default would withhold about 50 GB of a 1 TB disk.
+
+   `pithead-sync` also installs a RigForge Rust binary when the baked tree carries one at
+   `prebuilt/rust/rigforge`, with its bare sha256 digest in `prebuilt/rust/.sha256`. No image
+   carries that seed until pithead#4531 adds the bake. The seed is checked on every boot:
+
+   | Seed | Result |
+   |---|---|
+   | Absent | Nothing changes. |
+   | Digest matches, binary not installed or different | Installed root-owned, mode 0755, at `/data/rigforge-bin/rigforge`, outside the synced tree. This is how a pin move delivers its binary on the new slot's first boot. |
+   | Digest matches, binary already installed | Left alone, unless the mode, owner or group of the binary or its directory changed; then it is reinstalled. |
+   | Digest differs, or the record is missing or malformed | One `REFUSED rigforge binary` line. The installed binary stays and the rest of the sync completes. |
+   | Seed, record or install directory is a symlink, a directory sits at the install path, or the install fails | Refused the same way. |
+
+   The install writes a temporary file, hashes it again and renames it into place.
+   `PITHEAD_SYNC_RIGFORGE_BIN` overrides the path (pithead#4212). RigForge does not run this copy
+   yet. The pinned release has no implementation switch, and the switch on RigForge's `develop`
+   looks for `bin/rigforge-rs` beside `rigforge.sh` by default. rigforge#709 tracks the install
+   location.
 2. **The same health-gated slot commit**, on the miner running. The gate is deliberately
    *pool-independent*: a rig whose coordinator is late still starts, still retries, and still
    commits. Rolling a slot back cannot fix a switch nobody plugged in, and a gate that punished
