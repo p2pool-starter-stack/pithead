@@ -358,7 +358,7 @@ echo "== every trap under tests/integration/ names EXIT and nothing else (#1401/
 trap_scan="$(grep -rnE '^[[:space:]]*trap[[:space:]]' --include='*.sh' "$HERE/..")"
 
 # A heredoc, because a pipe would run the loop in a subshell and drop its assertions.
-TRAP_DATA_HITS=0 TERM_IGNORES=0 TERM_RERAISES=0 TERM_RESETS=0
+TRAP_DATA_HITS=0 TERM_IGNORES=0 TERM_CATCHES=0
 while IFS= read -r hit; do
     [ -n "$hit" ] || continue
     hit_file="${hit%%:*}"
@@ -374,13 +374,9 @@ while IFS= read -r hit; do
         TERM_IGNORES=$((TERM_IGNORES + 1))
         continue
     fi
-    # A handler that re-raises on a reset TERM cannot resume either.
-    if [[ "${hit_rest#*:}" == *'; trap - TERM; kill -TERM "$$"'"' TERM" ]]; then
-        TERM_RERAISES=$((TERM_RERAISES + 1))
-        continue
-    fi
-    if [[ "${hit_rest#*:}" =~ ^[[:space:]]*trap\ -\ TERM$ ]]; then
-        TERM_RESETS=$((TERM_RESETS + 1))
+    # A reset, or a handler that re-raises on a reset TERM, cannot resume either.
+    if [[ "${hit_rest#*:}" =~ ^[[:space:]]*trap\ -\ TERM$|\;\ trap\ -\ TERM\;\ kill\ -TERM\ \"\$\$\"\'\ TERM$ ]]; then
+        TERM_CATCHES=$((TERM_CATCHES + 1))
         continue
     fi
     assert_eq "${hit_file#"$HERE"/}:$hit_line traps on EXIT alone (#1401)" \
@@ -392,7 +388,7 @@ EOF
 assert_eq "exactly one line in this tree is declared data — a new one is a new hole in the walk" \
     "$TRAP_DATA_HITS" "1"
 assert_eq "TERM is ignored only by the EXIT restore and the borrowed-rig lock child" "$TERM_IGNORES" "2"
-assert_eq "only the queued remote lock wait catches TERM, and it resets after" "$TERM_RERAISES $TERM_RESETS" "1 1"
+assert_eq "only the queued remote lock wait catches TERM, and it resets after" "$TERM_CATCHES" "2"
 
 # The walk alone is silently green over a tree whose traps were all DELETED, and green is the wrong
 # answer there: restore_all is the borrowed rig's only unwind, and probe.sh's kill is what stops a
