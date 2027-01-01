@@ -164,6 +164,19 @@ export_git_provenance() {
     fi
 }
 
+export_host_fact_mounts() {
+    local etc="${PITHEAD_HOST_ETC:-/etc}" file
+    export PITHEAD_HOST_OS_RELEASE=/dev/null PITHEAD_HOST_LOCALTIME=/dev/null PITHEAD_HOST_LOCALE=/dev/null
+    if [ -f "$etc/os-release" ]; then PITHEAD_HOST_OS_RELEASE="$etc/os-release"; fi
+    if [ -f "$etc/localtime" ]; then PITHEAD_HOST_LOCALTIME="$etc/localtime"; fi
+    for file in "$etc/default/locale" "$etc/locale.conf"; do
+        if [ -f "$file" ]; then
+            PITHEAD_HOST_LOCALE="$file"
+            break
+        fi
+    done
+}
+
 is_deployed() {
     [ -f "$ENV_FILE" ] && grep -q "^DEPLOYMENT_COMPLETED=true" "$ENV_FILE"
 }

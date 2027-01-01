@@ -199,6 +199,13 @@ elif mode == "auth-wire":
     require(
         data["last_failure_ts"] == max(entries[uri]["ts"] for uri in ["/no-auth", "/wrong-auth"])
     )
+    for path in ("/api/system", "/metrics"):
+        require(request(path)[0] == 401, f"{path} was served without credentials")
+        require(request(path, GOOD_AUTH)[0] == 200, f"{path} refused correct credentials")
+    forged = "198.51.100.7"
+    _, body = request("/api/system", GOOD_AUTH, headers={"X-Forwarded-For": forged})
+    require(json.loads(body)["client"] not in (forged, None), "a client chose its own address")
+
 elif mode == "login":
     status, _, body = call("/login")
     require(status == 200 and b'id="login-form"' in body, status)

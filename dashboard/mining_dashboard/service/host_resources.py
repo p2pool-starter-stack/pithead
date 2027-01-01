@@ -15,8 +15,8 @@ _RESOURCES = {
     "memory": ("bytes", "proc_meminfo"),
     "filesystem": ("bytes", "data_filesystem"),
     "hugepages": ("pages", "proc_meminfo"),
-    "swap": ("bytes", None),
-    "temperature": ("degrees_celsius", None),
+    "swap": ("bytes", "proc_meminfo"),
+    "temperature": ("degrees_celsius", "sysfs"),
     "smart": (None, None),
     "io_latency": ("seconds", None),
     "containers": (None, None),
@@ -38,13 +38,15 @@ def _valid_value(name, value):
         )
     if not isinstance(value, dict):
         return False
+    if name == "temperature":
+        return bool(value) and all(_number(v) for v in value.values())
     remainder = "available" if name == "memory" else "free" if name == "hugepages" else None
     keys = ("total", "used", remainder) if remainder else ("total", "used")
     if not all(_number(value.get(k)) and value[k] >= 0 for k in keys):
         return False
     return (
         value["used"] <= value["total"]
-        and (name == "hugepages" or value["total"] > 0)
+        and (name in ("hugepages", "swap") or value["total"] > 0)
         and (remainder is None or value["used"] + value[remainder] == value["total"])
     )
 

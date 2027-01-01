@@ -251,10 +251,8 @@ else
     fails=$((fails + 1))
 fi
 
-# Control-channel spool mounts (#33): the rw/ro split IS the trust boundary. requests/ is the
-# dashboard's ONLY writable leg; results/, audit/ and the pre-masked config prefill (#440) are
-# read-only; staged/ is never mounted at all — so the container can ask, but cannot forge a
-# result, rewrite the audit log, alter a staged intent, or read a raw secret.
+jq_assert "dashboard reads host facts only from read-only mounts that default to /dev/null (#3975)" \
+    '[.services.dashboard.volumes[] | select(.target | startswith("/host-etc/"))] | (map(.target) | sort) == ["/host-etc/locale", "/host-etc/localtime", "/host-etc/os-release"] and all(.source == "/dev/null" and .read_only == true)'
 jq_assert "dashboard control requests/ mounted read-write (#33)" \
     '.services.dashboard.volumes | any((.target == "/control/requests") and ((.read_only // false) == false))'
 jq_assert "dashboard control results/ mounted read-only (#33)" \

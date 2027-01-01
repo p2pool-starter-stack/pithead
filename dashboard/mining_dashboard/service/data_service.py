@@ -26,6 +26,8 @@ from mining_dashboard.collector.system import (
     get_hugepages_status,
     get_load_average,
     get_memory_usage,
+    get_swap_usage,
+    get_temperatures,
 )
 from mining_dashboard.config import config
 from mining_dashboard.config.config import (
@@ -325,10 +327,10 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     disk_usage = get_disk_usage()
                     hugepages = get_hugepages_status()
                     memory = get_memory_usage()
+                    get_swap_usage()
+                    await asyncio.to_thread(get_temperatures)
                     avx2 = get_cpu_avx2()
                     db_healthy = self.state_manager.is_db_healthy()
-                    # Fetch fresh shares list (also used to populate the UI below) so the PPLNS-share
-                    # gate the XvB alert watches is computed from the same figure the dashboard shows.
                     shares_list = await asyncio.to_thread(self.state_manager.get_shares)
                     pool_local = p2pool_stats.get("pool", {})
                     pool_type = p2pool_stats.get("p2p", {}).get("type", "Main")

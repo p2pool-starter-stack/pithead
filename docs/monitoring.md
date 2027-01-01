@@ -292,7 +292,8 @@ that would otherwise keep scraping as healthy. The reject-rate gauge is omitted 
 were submitted in the window (no shares is not 0% rejected). `pithead_node_sync_percent` has no
 Monero sample while a remote node is refused because its address is not a private IP address: the
 node is not read, so there is no percentage to report. The endpoint renders the same metrics
-snapshot the dashboard UI uses; it is always on and needs no configuration.
+snapshot the dashboard UI uses; it is always on and needs no configuration. The
+[host metrics](#host-metrics) below are the exception.
 
 `/metrics` is served on the same routes as the dashboard itself: Caddy fronts it on the
 dashboard port, and when a dashboard password is set (`dashboard.auth.password`, see
@@ -305,12 +306,55 @@ scrape_configs:
     metrics_path: /metrics
     scheme: https
     tls_config:
-      insecure_skip_verify: true   # the stack's certificate is self-signed
-    basic_auth:                    # only when dashboard.auth.password is set
+      ca_file: pithead-dashboard-ca.crt   # see below
+    basic_auth:                           # only when dashboard.auth.password is set
       username: admin
       password: <your dashboard password>
     static_configs:
       - targets: ["<host>"]
+```
+
+`<host>` must be a name or address the dashboard's certificate covers (`dashboard.host`). On a DIY
+install, export the stack's root certificate for `ca_file` as described under
+[Exposing the dashboard safely](configuration.md#exposing-the-dashboard-safely). The appliance serves its own self-signed
+certificate: save it once from a network you trust, compare its fingerprint with the one your
+browser shows for the dashboard, and point `ca_file` at that file:
+
+```bash
+openssl s_client -connect <host>:443 -servername <host> </dev/null | openssl x509 > pithead-dashboard-ca.crt
+openssl x509 -in pithead-dashboard-ca.crt -noout -sha256 -fingerprint
+```
+
+### Host metrics
+
+With `dashboard.mode` set to `api` or `both`, `/metrics` also describes the machine. The default
+`dashboard` mode leaves these families out, and so does every request that comes from the stack's
+own container network, which is where the onion service connects from.
+
+| Family | Labels | Value |
+|---|---|---|
+| `pithead_host_cpu_used_percent` | | CPU busy between the last two data-loop readings. |
+| `pithead_host_load1`, `_load5`, `_load15` | | Load averages. |
+| `pithead_host_memory_total_bytes`, `_memory_available_bytes` | | `MemTotal` and `MemAvailable`. |
+| `pithead_host_swap_total_bytes`, `_swap_used_bytes` | | Both zero on a host with no swap. |
+| `pithead_host_filesystem_size_bytes`, `_filesystem_avail_bytes` | `mount` | `data` is the dashboard's data directory and `p2pool-stats` the P2Pool stats directory, the two the container can see. They are often the same filesystem, so do not add them up. |
+| `pithead_host_temperature_celsius` | `sensor` | Sensor name; absent where the machine exposes none. |
+| `pithead_host_network_receive_bytes_total`, `_network_transmit_bytes_total` | `interface` | Counters for physical network interfaces. Bridges, veth pairs, tunnels and loopback are left out. A MAC address inside an interface name is replaced by `x`. |
+| `pithead_host_uptime_seconds` | | Host uptime. |
+| `pithead_host_collector_up` | `collector` | 1 or 0 for `cpu`, `load`, `memory`, `swap`, `temperature`, `filesystem`, `network` and `uptime`. |
+
+A family whose source cannot be read is left out, not reported as zero. CPU, load, memory, swap and
+temperature come from the data loop's last reading and drop out once it is older than the greater of
+60 seconds or three collection intervals; the others are read on each scrape. No label carries a
+hostname, IP address, MAC address or serial number.
+
+In Grafana, add the Prometheus server that runs the job above as a data source and chart, for example:
+
+```promql
+pithead_host_cpu_used_percent
+100 * (1 - pithead_host_memory_available_bytes / pithead_host_memory_total_bytes)
+100 * (1 - pithead_host_filesystem_avail_bytes{mount="data"} / pithead_host_filesystem_size_bytes{mount="data"})
+rate(pithead_host_network_receive_bytes_total[5m])
 ```
 
 The exposed values are current only — no history; the dashboard's own database keeps the

@@ -2,6 +2,7 @@ import os
 import shutil
 import time
 
+from mining_dashboard.collector import host_facts
 from mining_dashboard.config.config import DISK_PATH
 
 BYTES_IN_GB = 1024**3
@@ -84,6 +85,21 @@ def get_memory_usage():
     except Exception:
         _record_resource("memory", None, "read_failed")
     return {"total_gb": 0, "used_gb": 0, "percent": 0, "percent_str": "0%"}
+
+
+def get_swap_usage():
+    try:
+        total, free = host_facts.meminfo_bytes("SwapTotal", "SwapFree")
+        if not 0 <= free <= total:
+            raise ValueError
+        _record_resource("swap", {"total": total, "used": total - free})
+    except (OSError, ValueError, KeyError):
+        _record_resource("swap", None, "read_failed")
+
+
+def get_temperatures():
+    readings = host_facts.temperatures()
+    _record_resource("temperature", readings or None, None if readings else "no_sensors")
 
 
 def get_load_average():

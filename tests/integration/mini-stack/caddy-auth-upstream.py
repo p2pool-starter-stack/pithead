@@ -9,7 +9,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        body = json.dumps({"actor": self.headers.get("X-Auth-User")}).encode()
+        body = json.dumps(
+            {
+                "actor": self.headers.get("X-Auth-User"),
+                "client": self.headers.get("X-Forwarded-For"),
+            }
+        ).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

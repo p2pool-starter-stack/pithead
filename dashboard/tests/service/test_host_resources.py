@@ -49,7 +49,9 @@ def test_resource_units_zero_values_and_unsupported_capabilities():
     assert result["filesystem"]["value"]["total"] == 500 * GIB
     assert result["load"]["value"] == [0, 0.5, 1.5]
     assert result["hugepages"]["unit"] == "pages"
-    for name in ("swap", "temperature", "smart", "io_latency", "containers"):
+    for name in ("swap", "temperature"):
+        assert result[name]["reason"] == "missing"
+    for name in ("smart", "io_latency", "containers"):
         assert result[name]["state"] == "unavailable"
         assert result[name]["reason"] == "unsupported"
         assert result[name]["value"] is None
