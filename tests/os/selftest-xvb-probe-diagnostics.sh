@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# The XvB Tor probe names the step that failed and keeps its redacted output.
 set -euo pipefail
 export TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

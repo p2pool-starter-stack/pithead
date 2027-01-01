@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 : "${OS_RUN_SUITE:?source via the suite runner}"
 source "$SCRIPT_DIR/miner-connection-leg.sh" || return $?
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/appliance-engine-contract-leg.sh" || return $?
 _phase_install_initial() {
     info "phase: disk install (USB-style boot -> pithead-install -> boot from the target)"
 
@@ -330,6 +332,8 @@ _phase_install_initial() {
     fi
     if provisioning_settled 900 && ! provisioning_setup_failed; then
         phase_miner_connection_installed "$install_handoff"
+        appliance_engine_contract_leg || true
+        _stack_container_restart_leg || true
     else
         bad "installed connection identity cannot be checked before provisioning succeeds (#3092)"
     fi

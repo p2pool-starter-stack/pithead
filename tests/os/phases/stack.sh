@@ -3,6 +3,8 @@
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 # shellcheck source=tests/os/proxy-workers-leg.sh
 source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/../appliance-engine-contract-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 # has never once run against the appliance runtime — podman through the docker shim, read-only
 # root, the stack in /data/pithead, the control runner as a systemd unit. Every other appliance
@@ -19,10 +21,7 @@ source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 # matrix (#2062) credits this phase with over `provision`: a non-destructive `--check`, then
 # `--lifecycle --fault-injection --hardening --auth-fail-closed` against remote-main-secure-tari —
 # the remote-safe end of the 15-scenario config matrix, and the appliance channel's first live
-# coverage of each. Two further rows from that matrix are NOT driven here, because this guest
-# cannot satisfy their inputs; the call site below (`phase_stack`) carries the measured reasons:
-# the `monero.mode=local` scenario needs a seeded chain (#2443), and the XvB routing smoke's
-# Tor-isolation probe fails on this channel while discarding its own diagnostics (#2444).
+# coverage of each.
 
 # Shape the wizard's served config for remote-node mode. Mirrors provision_browser_config
 # (tests/os/provision-browser-submit.sh) but for the Both-role remote-node answers instead of the
@@ -254,22 +253,6 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
     fi
 }
 
-_stack_container_restart_leg() {
-    local payload out rc=0
-    payload=$(base64 <"$SCRIPT_DIR/container-restart-leg.sh" | tr -d '\n')
-    out=$(mktemp)
-    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash 2>&1" >"$out" || rc=$?
-    if [ "$rc" -eq 0 ] && grep -Fq 'restart detection leg: PASS' "$out"; then
-        ok "status and doctor detect an observed Caddy crash loop and recover after restoration (#3391)"
-    else
-        [ "$rc" -ne 0 ] || rc=1
-        bad "status and doctor did not prove Caddy crash-loop detection and recovery (#3391, exit $rc)"
-        os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g' | os_redact_net | tail -n 20
-    fi
-    rm -f "$out"
-    return "$rc"
-}
-
 phase_stack() {
     local mh="${PITHEAD_OS_MONERO_NODE_HOST:-}" rpc="${PITHEAD_OS_MONERO_RPC_PORT:-}" zmq="${PITHEAD_OS_MONERO_ZMQ_PORT:-}"
     local mu="${PITHEAD_OS_MONERO_NODE_USERNAME:-}" mp="${PITHEAD_OS_MONERO_NODE_PASSWORD:-}"
@@ -290,6 +273,7 @@ phase_stack() {
         return 1
     }
     _provision_remote_node_coordinator "$img" "$mh" "$rpc" "$zmq" "$mu" "$mp" "$th" "$grpc" || return 1
+    appliance_engine_contract_leg || true
     _stack_container_restart_leg || return 1
     phase_stack_xvb_short || true
 

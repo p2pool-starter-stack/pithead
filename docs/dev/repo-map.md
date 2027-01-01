@@ -69,7 +69,9 @@ The hardware power-loss harness (`tests/os/hil/power-loss.sh`, `lib.sh`, `subcom
 Container restart observation is shared by status and doctor in
 `lib/pithead/04a-container-restarts.sh`; its Docker and Podman fixtures are in
 `tests/os/selftest-container-restarts.sh`, and the appliance Caddy crash-loop proof runs in the
-KVM `stack` phase through `tests/os/container-restart-leg.sh`.
+KVM `install` and `stack` phases through `tests/os/container-restart-leg.sh`. The same phases run
+`tests/os/appliance-engine-contract-leg.sh`, which extracts the CLI's `ps`, `inspect` and
+`compose ps` forms (`tests/os/engine-contract.py`) and runs each on the appliance's Podman.
 
 The xmrig-proxy `/1/workers` size proof (#1360) runs last in the KVM `stack` phase:
 `tests/os/proxy-workers-leg.sh` drives `proxy-workers-probe.py` (the dashboard's bounded read, run

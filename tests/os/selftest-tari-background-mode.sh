@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# The stack gate's Tari off -> local trial: which baselines it skips, and how it classes the skip.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 source "$ROOT/tests/integration/lib.sh"
 INTEGRATION_RUN_SUITE=1 source "$ROOT/tests/integration/lib/run-tari-background-sync.sh"
 
 # A local baseline stops at the unreadable template height, before anything is changed.
-run_case() ( # <mode the box reports> <mode read exit>
+run_case() (
     env_on_box() {
         printf '%s' "$reported"
         return "$read_rc"
