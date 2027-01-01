@@ -54,6 +54,11 @@ cs_stage() { # <tag> <dir> -> stdout+stderr of stage_compose, then "rc=N"
     )
 }
 CS_SHA=$(git -C "$CS/repo" rev-parse v0.0.1)
+git -c init.defaultBranch=main init -q "$CS/unborn"
+# shellcheck disable=SC1091
+cs_head() (dir="$1" && set -- && export PITHEAD_BUILD_IMAGE_TEST=1 && source "$ROOT/os/build-image.sh" && set +e && cd "$dir" && { head_commit || echo unknown; })
+assert_eq "an unborn HEAD is stamped unknown, not HEAD" "$(cs_head "$CS/unborn")" "unknown"
+assert_eq "a checkout with a commit is stamped with the full hash" "$(cs_head "$CS/repo")" "$CS_SHA"
 cs_out=$(cs_stage v0.0.1 "$CS/tagged")
 assert_contains "a present tag is staged, and the line names the tag AND its commit" "$cs_out" "tag v0.0.1 $CS_SHA"
 assert_contains "the tag path exits 0" "$cs_out" "rc=0"
@@ -331,19 +336,8 @@ assert_contains "rootfs images link back to the public source package" "$(cat "$
 CS_BI="$(cat "$ROOT/os/build-image.sh")"
 
 echo "== unit: build-image refuses a bench build whose services cannot be pulled (#2043) =="
-# The defect this guards: only the wizard image is baked, so every other service is a pull at
-# first boot. An UNRELEASED VERSION has no published tags, so the appliance provisions, publishes
-# its credentials, and then runs ZERO containers — which five battery legs report, each taking up
-# to 25 minutes. The bench's answer is to publish the five images to a local registry and build
-# with PITHEAD_REGISTRY; this guard is what makes forgetting that a fast refusal instead.
-#
-# Driven through build-image.sh's own test seam with a stubbed `docker manifest inspect`, so no
-# network, no registry and no image are needed. The stub is the fixture: a run where it reports
-# everything present MUST be silent, or a green here would prove only that nothing was looked at.
 rp_run() { # <present-refs-space-separated> -> "<stderr>" then rc=N
     (
-        # Captured BEFORE `set --`, which build-image.sh needs (it parses $@) and which would
-        # otherwise wipe this function's own argument.
         RP_PRESENT=" $1 "
         export PITHEAD_BUILD_IMAGE_TEST=1
         set --

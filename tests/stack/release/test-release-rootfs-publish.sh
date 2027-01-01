@@ -188,6 +188,7 @@ assert_contains "the private package is named" "$smoke_out" "New GHCR packages d
 smoke_out="$(rootfs_smoke "$ROOTFS_GUARD/release.tar" "$smoke_ok" "sha256:$(printf '%064d' 8)")"
 assert_rc "rootfs smoke refuses an anonymous digest that differs from the captured one" "$?" "1"
 unset -f rootfs_smoke
+# shellcheck disable=SC1090,SC2034,SC2329
 for new_pkg in caddy socket-proxy; do
     new_pkg_out="$(
         cd "$ROOT" || exit

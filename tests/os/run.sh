@@ -97,6 +97,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/aged-version.sh"
 # shellcheck source=tests/os/rollback-verdict.sh
 . "$SCRIPT_DIR/rollback-verdict.sh"
+# shellcheck source=tests/os/healthgate-serial-verdict.sh
+. "$SCRIPT_DIR/healthgate-serial-verdict.sh"
 # shellcheck source=tests/os/require-complete-verdict.sh
 . "$SCRIPT_DIR/require-complete-verdict.sh"
 # shellcheck source=tests/os/provision-browser-submit.sh
@@ -110,6 +112,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-diagnostics-leg.sh"
 # shellcheck source=tests/os/appliance-recovery-bundle-leg.sh
 . "$SCRIPT_DIR/appliance-recovery-bundle-leg.sh"
+# shellcheck source=tests/os/paste-address-refusal-leg.sh
+. "$SCRIPT_DIR/paste-address-refusal-leg.sh"
+# shellcheck source=tests/os/fresh-slot-reset-leg.sh
+. "$SCRIPT_DIR/fresh-slot-reset-leg.sh"
 # shellcheck source=tests/os/appliance-config-approval-leg.sh
 . "$SCRIPT_DIR/appliance-config-approval-leg.sh"
 # shellcheck source=tests/os/appliance-earnings-leg.sh
@@ -223,7 +229,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|power|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -297,6 +303,8 @@ source "$SCRIPT_DIR/phases/api-poll.sh" || exit $?
 source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
 # shellcheck source=tests/os/phases/recovery.sh
 source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
+# shellcheck source=tests/os/phases/power.sh
+source "$SCRIPT_DIR/phases/power.sh" || exit $?
 require_owner_payouts
 require_host
 require_clean_bench
@@ -345,6 +353,7 @@ p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 api-poll) _run_phase api-poll phase_api_poll ;;
 monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
+power) _run_phase power phase_power ;;
 all)
     _run_phase boot phase_boot
     _run_phase update phase_update

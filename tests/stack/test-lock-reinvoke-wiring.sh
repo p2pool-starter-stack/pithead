@@ -23,7 +23,7 @@ echo "== domain: the re-invoked-child marker is wired at all three re-invocation
 RWDIR="$SANDBOX/reinvoke-wiring"
 mkdir -p "$RWDIR"
 cp "$STACK" "$RWDIR/pithead"
-cp "$ROOT/docker-compose.yml" "$RWDIR/docker-compose.yml"
+pinned_compose_fixture "$RWDIR"
 RWBIN="$RWDIR/bin"
 make_stubs "$RWBIN"
 cat >"$RWDIR/.env" <<'EOF'

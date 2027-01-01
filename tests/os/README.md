@@ -53,6 +53,12 @@ five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
 
+The opt-in `power` phase (#4084) provisions a guest, then sends the host `power-reboot` and `power-shutdown` verbs
+through the control spool: a wrong word is rejected, the reboot gives a new boot id, the shutdown leaves the domain
+shut off until the harness starts it, and each leaves its audit line and a stack-stop line in the control journal.
+A second `power-shutdown`, written inside the guest as soon as the first is accepted, must be rejected before the power-off
+and must not be left queued for the next boot.
+
 The opt-in `p2pool-heal` phase (#4077) provisions a guest. When the guest P2Pool reports readable peerless stats, it
 observes the dashboard restart it (within 50 minutes), keep at least 20 minutes between restarts, stay within three
 and leave P2Pool running. A stock guest P2Pool reports no stats, so the phase instead runs the dashboard's healer
@@ -177,7 +183,7 @@ the host control results) and then stops Tor itself; the recovery's stop is then
 poisoned file survives into the backup. The disabled leg still proves the product leaves a
 saturated state alone: no backup may ever appear in that window.
 
-Both heal phases reuse the initial-provision prelude but consume no reserved-node proof, so they
+The heal phases and the `power` phase reuse the initial-provision prelude but consume no reserved-node proof, so they
 declare themselves non-consumers and the prelude selects neither the reserved-node consumer legs
 nor the XvB routing leg (#4123); `selftest-provision-legs.sh` pins that selection. The full
 `provision` phase keeps running both legs and still fails them when the bench provides no
@@ -288,7 +294,38 @@ the host's `/etc`.
   stick across a reboot, and `rauc status mark-bad booted` still rolls off a committed version.
   Also asserts `/data` grew to fill the disk, and that host identity (SSH host-key fingerprint,
   machine-id) survives the A/B swap (#894/#895) — both live on `/data`, untouched by the slot
-  swap.
+  swap. Leg F (#4352, `tests/os/fresh-slot-reset-leg.sh`) runs after leg 5 on leg 4's
+  provisioned guest: it installs the v2 bundle into the spare slot, from a copy kept before leg 5
+  rebuilds `update.raucb` as its fault bundle, boots it, requires the `v2` marker and a complete
+  `rauc status --output-format=json` read naming the booted fresh slot `bad`, then `virsh reset`s
+  the guest (bounded to 60 seconds) inside that uncommitted window, the hardware run's
+  fresh-slot-bad window (#2352). It records the committed slot before the install; the fresh boot must
+  be the other slot and the recovery must land on the recorded one. The harness never commits: within
+  30 minutes of the reset, reconnect included, `pithead-boot` must leave that slot `good` and
+  `boot_primary`, and the dashboard must serve its marker.
+  Before installing, the leg requires the slot leg 5 left to read `good` and `boot_primary`, so a
+  red leg 5 cannot have the install overwrite the only good slot. The GRUB try-counter makes a
+  fallback to the previous slot the only route from a reset inside the window, so the leg requires it
+  in the first complete status read after the reset: a guest that answers from the fresh slot again
+  fails, even if it falls back later. Each probe reads the boot id, the marker and the status in one
+  SSH session, and the first new boot id is kept: a guest that reboots again before the commit fails.
+  A boot that dies before SSH answers is not seen. Failure rows print validated slot names and fixed
+  words; raw command output stays on the bench in `/tmp/pithead-os-serial.log.legF-private`, mode 0600.
+  Leg 5's console check reads only the fault boot, from its `Welcome to Debian GNU/Linux` line to the
+  fallback boot's (GRUB draws its banner twice per boot). `rollback_evidence` collects for at most
+  three minutes, so a stalled guest leaves time for the later legs. It redacts wallets, hosts,
+  addresses and URL logins, and prints journal times as Unix seconds. On an
+  unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
+  primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
+  The served marker is read with the dashboard login, because a provisioned dashboard answers 401
+  without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read, a stalled
+  reset, a late fallback, the wrong slot, a second reboot, a late commit, the wrong bundle, an
+  unreadable marker, a silent or late dashboard and the text of failure rows.
+  `selftest-update-healthgate-leg.sh` feeds hostile guest text to leg 5's install reply and
+  slot marker failure rows.
+  `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
+  `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
+  about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,
   an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.
@@ -300,7 +337,11 @@ the host's `/etc`.
   then boot the target and prove the copied system is COMPLETE — the `/var` overlay made an
   incomplete copy easy to produce and invisible to every other phase. Then the reinstall leg:
   `/data` must survive a second install over the same disk, and the three-way wipe choice
-  (`keep`/`data`/`all`) is asserted on the raw partition. After Fresh Start returns to the
+  (`keep`/`data`/`all`) is asserted on the raw partition.
+  `phases/install-commit.sh` proves the commit after a USB install (#2352): the first installed boot
+  runs firstboot, which writes `config.json`, so `pithead-boot` can commit only on the next boot. It
+  reads the primary slot from `rauc status`, because GRUB resets `A_TRY` to 0 on any boot with no
+  selectable slot, committed or not. After Fresh Start returns to the
   installer, wait up to 180 seconds for the setup page before the remaining wipe and plant
   writes; SSH readiness alone precedes firstboot's read-only target probes. A previous 1.x `xmrig_proxy` setting
   must appear under `xvb` in the reinstall pre-fill, never survive under its removed name. The
@@ -349,7 +390,11 @@ the host's `/etc`.
   unreachable remote node must be refused by preflight with its safe form values retained, and
   a name resolving only to the bench's reserved node's private address must be accepted and
   pinned to that resolved address, not the name (#2351; skipped, missing, without a reserved
-  node configured). Because a configuration preview lists only changed values, the later
+  node configured). A pasted subaddress, a primary address with a trailing space and one
+  with a trailing newline are each accepted by the wizard's `/submit` and refused by the host with its
+  explanation, the pasted answer kept on the form, no `config.json` installed, and the
+  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
+  submit, #4735; `selftest-paste-address-refusal.sh`). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
   the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable
@@ -462,7 +507,8 @@ the host's `/etc`.
   until the worker reads adopted with a reachable API, pushes one reversible `watchdog_interval_min`
   change to `applied` by its exact `change_id` — never `DONATION`: the rig mines to the
   coordinator's stratum during this leg, and the only probe from a fleet-standard `DONATION` 0 is
-  upward, which donates the dev fee to XMRig (#4184) —, checks the pools sha256 unchanged, restores the
+  upward, which donates the dev fee to XMRig (#4184) —, checks the rig's pools, pool address, user and
+  password fingerprints unchanged (a mismatch names the field that moved, #4352), restores the
   original value, and proves the unpinned bench host still cannot reach the control port;
   `selftest-rig-adopt.sh` covers those paths without a guest.
   The rig-update leg (`tests/os/rig-update-leg.sh`) also drives RigForge's `POST /update-check`
@@ -633,7 +679,7 @@ the host's `/etc`.
   the DIY gate, which has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
-  --auth-fail-closed` against the `remote-main-secure-tari` scenario. The first live remote-node
+  --auth-fail-closed --stratum-tls-repair` against the `remote-main-secure-tari` scenario. The first live remote-node
   coverage on either channel (#1446). Reuses the same reserved-node env vars as the `provision`
   phase's remote-node consumer row below; without them the phase records a counted `missing`
   skip (#2356) rather than a bare line, so a bench that cannot run it says so in the tally. Measured cost: about

@@ -1,3 +1,23 @@
+validate_network_subnet() {
+    NETWORK_SUBNET=$(jq -r '.network.subnet // "172.28.0.0/24"' "$CONFIG_FILE")
+    case "$NETWORK_SUBNET" in
+    *.0/24) NETWORK_PREFIX="${NETWORK_SUBNET%.0/24}" ;;
+    *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
+    esac
+    _is_canonical_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24; write each octet without leading zeros (got \"$NETWORK_SUBNET\")."
+    case "$NETWORK_PREFIX" in
+    10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 192.168.* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 0 ;;
+    esac
+    local ranges="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10" recorded
+    local move="On a running stack run './pithead down', set network.subnet, then run './pithead apply'."
+    recorded=$(env_get NETWORK_SUBNET)
+    if [ "$recorded" = "$NETWORK_SUBNET" ] || { [ -z "$recorded" ] && [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ]; }; then
+        warn "network.subnet \"$NETWORK_SUBNET\" is outside $ranges. It is kept because this install or backup already uses it, but the dashboard refuses to dial a public address without a proxy. $move"
+        return 0
+    fi
+    error "network.subnet must be in $ranges, the private and CGNAT ranges (got \"$NETWORK_SUBNET\"). $move"
+}
+
 parse_and_validate_config() {
     log "Parsing configuration..."
     validate_config_document
@@ -62,13 +82,12 @@ parse_and_validate_config() {
     *) error "monero.mode must be \"local\" or \"remote\" (got \"$MONERO_MODE\")." ;;
     esac
 
-    # On-chain payout confirmation (#381). The operator supplies the PRIVATE VIEW KEY for
-    # monero.wallet_address; the stack runs a view-only monero-wallet-rpc against the LOCAL node to
-    # confirm payouts actually landed. The view key is a SECRET (it reveals all incoming amounts and
-    # timing to anyone who can read config.json/.env) — handled like node_password: never logged or
-    # echoed. Empty (the default) = feature off, nothing new runs. Phase 1 is LOCAL NODE ONLY:
-    # scanning through a third-party daemon changes the trust story, so a view key set on a remote
-    # node is refused, loudly — the wrong way to fail is silent.
+    local _view_key_xtrace_was_on=0
+    case $- in *x*)
+        _view_key_xtrace_was_on=1
+        set +x
+        ;;
+    esac
     MONERO_VIEW_KEY=$(jq -r '.monero.view_key // empty' "$CONFIG_FILE")
     PAYOUT_SCAN_HEIGHT=$(jq -r '.monero.payout_scan_height // "auto"' "$CONFIG_FILE")
     PAYOUT_CONFIRM_ENABLED=false
@@ -119,21 +138,11 @@ parse_and_validate_config() {
         esac
         TARI_PAYOUT_CONFIRM_ENABLED=true
     fi
+    [ "$_view_key_xtrace_was_on" -eq 0 ] || set -x
 
     validate_payout_keys
 
-    # Bridge network subnet (#180): configurable so the stack can avoid colliding with a 172.28.0.0/24
-    # already in use on the host (Docker else errors "Pool overlaps with other one on this address
-    # space" and the install fails). The structured fixed-IP layout is preserved — services keep their
-    # .25–.31 host octets, the host-networked dashboard reaches them by IP, and the #122 SSRF guard
-    # keys off the CIDR — only the /24 base moves. Everything derives from NETWORK_PREFIX (the first
-    # three octets). Must be an X.Y.Z.0/24 block.
-    NETWORK_SUBNET=$(jq -r '.network.subnet // "172.28.0.0/24"' "$CONFIG_FILE")
-    case "$NETWORK_SUBNET" in
-    *.0/24) NETWORK_PREFIX="${NETWORK_SUBNET%.0/24}" ;;
-    *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
-    esac
-    is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
+    validate_network_subnet
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
         if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then

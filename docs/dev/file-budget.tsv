@@ -46,7 +46,7 @@ docs/tools/recovery-config-builder.html	424
 lib/pithead/12-firstboot-wizard.sh	426
 lib/pithead/21-doctor-stack-checks.sh	413
 lib/pithead/28-parse-and-validate-config.sh	464
-lib/pithead/33-render-env.sh	479
+lib/pithead/33-render-env.sh	480
 lib/pithead/36-quadlet-units.sh	417
 lib/pithead/48-os-update-verbs.sh	404
 scripts/build-pithead-selftest.sh	416
@@ -73,6 +73,7 @@ tests/os/failure-evidence.sh	567
 tests/os/phases/install-restore.sh	414
 tests/os/phases/rig.sh	448
 tests/os/phases/update.sh	413
+tests/os/run.sh	401
 tests/os/selftest-miner-recovery.sh	412
 tests/os/selftest-run-modules.sh	462
 tests/stack/appliance/test-appliance-boot-remint.sh	445

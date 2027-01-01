@@ -225,6 +225,15 @@ def test_topology_clearnet_link_bypasses_the_tor_hub(_edge, _topo):
     assert not any(e["to"] == "tor" and e["from"] == "p2pool" for e in topo["edges"])
 
 
+def test_topology_internet_node_is_never_named_after_tor(_topo):
+    topo = _topo(p2pool_clearnet=True, firewall=False)
+    internet = next(n for n in topo["nodes"] if n["id"] == "internet")
+    assert internet["label"] == "Internet"
+    assert "tor" not in internet["label"].lower()
+    assert next(n for n in topo["nodes"] if n["id"] == "tor")["label"] == "tor"
+    assert any(e["to"] == "tor" and e["route"] == TOR for e in topo["edges"])
+
+
 def test_topology_clearnet_choice_with_firewall(_edge, _topo):
     topo = _topo(p2pool_clearnet=True, firewall=True)
     edge = _edge(topo, "p2pool", "internet")

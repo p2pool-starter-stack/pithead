@@ -65,8 +65,6 @@ build_images() {
             --label "org.opencontainers.image.source=$SOURCE_URL"
             --label "org.opencontainers.image.created=$BUILD_DATE"
         )
-        # The dashboard bakes the version badge from build args; a release build flags PITHEAD_RELEASE=1
-        # so the badge shows the clean vX.Y.Z instead of "dev · branch @ hash" (#58).
         if [ "$suffix" = "dashboard" ]; then
             args+=(
                 --build-arg "PITHEAD_VERSION=$STACK_VERSION"
