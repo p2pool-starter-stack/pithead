@@ -1,44 +1,4 @@
 # shellcheck shell=bash
-#
-# Declarative config matrix for the integration suite (issue #54).
-#
-# Each scenario is a NAME and a set of `dotted.path=value` overrides applied to the box's
-# baseline config.json (see lib.sh:render_scenario_config). Keeping the matrix as data — not
-# code — means adding a case is a one-line edit, and selftest.sh can prove that every value
-# of every axis is exercised at least once (an acceptance criterion of #54).
-#
-# The full cross-product is large; we cover the realistic combinations and guarantee each
-# axis value appears once. Axes (from the issue):
-#   monero.mode .............. local | remote
-#   monero.prune ............. true (pruned) | false (full)
-#   monero.rpc_lan_access .... false (127.0.0.1) | true (LAN bind)
-#   p2pool.pool .............. main | mini | nano
-#   xvb.enabled .............. true | false
-#   dashboard.secure ......... true (Caddy TLS) | false
-#   dashboard.tari_required .. true (blocking) | false (non-blocking)
-#   monero/tari.clearnet_initial_sync (#183) .. true (clearnet IBD) | false (Tor, the default)
-#   network.subnet (#180/#201) .. default 172.28.0.0/24 | a moved /24 (e.g. 10.84.0.0/24)
-#   tari.mode ................ local | remote (#103) | off (#1855 — declines merge-mining)
-#   p2pool.stratum_tls ........ false | true (#261)
-#   network.tor_egress_firewall .. true (default) | false (#270)
-#   payout confirmation ...... unset (default) | monero.view_key (+ optional tari pair, #381/#462)
-#
-# The clearnet_initial_sync `false` value is the default exercised by every other scenario (they
-# never set the key); only the `true` value needs a dedicated case, so axis_coverage lists just
-# the `true`s — run.sh asserts the rendered Tor-vs-clearnet config for both states on every run.
-# tari.mode/stratum_tls/tor_egress_firewall follow the same rule: only the non-default value gets
-# a dedicated case. The clearnet scenario keeps the default firewall on; only the selected nodes
-# get temporary egress exceptions, removed before the #234 Tor restart (#2678).
-#
-# Prerequisite-gated axes (skipped-with-a-loud-log, never silently, when the box can't host
-# them — see run.sh):
-#   * monero.prune=false (full) and =true (pruned) are different on-disk DBs. We only flip
-#     prune when a matching synced data dir is available; otherwise the case is reported
-#     SKIPPED so we never silently drop coverage or mutate the canonical chain.
-#   * monero.mode=remote needs a reachable external node (REMOTE_MONERO_HOST); the natural
-#     choice is the box's own synced monerod on its LAN address.
-#   * tari.mode=remote (#103) needs its own reachable external node (REMOTE_TARI_HOST) — the
-#     same shape as monero's, an already-synced Tari node.
 
 scenario_matrix() {
     cat <<'EOF'
