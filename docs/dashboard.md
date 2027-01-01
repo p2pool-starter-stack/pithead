@@ -817,7 +817,9 @@ The host then:
    saying whether one is (a rate limit or a server error other than `503`, which RigForge answers
    while it has no recorded change), or if the name has more than one `workers.list[]` entry. A rig
    that cannot be reached, or an entry that cannot be dialled, cannot be checked: no release call
-   is sent, and an upgrade this Pithead queued in the last 30 minutes still refuses the removal. An OS update the rig accepted but has not started is not visible to this check.
+   is sent. An upgrade this Pithead queued in the last 30 minutes also refuses the removal until the
+   rig reports that change as finished, which an unreachable or undiallable rig cannot do. An OS
+   update the rig accepted but has not started is not visible to this check.
 2. Records `log pull: not available`. No RigForge release serves its logs yet.
 3. Calls the rig's `POST /release`, which mints a new token and turns remote control off on the
    rig.
@@ -849,7 +851,8 @@ RigForge's config from its own `rig.json`
 
 The [audit log](#access-log-and-recent-config-changes) gets one entry for each outcome:
 `remove-log-pull`, `remove-release` and `remove-forget`, then `worker-remove` with the final status.
-Each names the rig.
+Each names the rig, keeping up to 128 characters and only letters, digits, spaces, `.`, `_` and
+`-`.
 A removed rig that still mines to this Pithead keeps its row in the Workers table, as a rig with no
 entry.
 

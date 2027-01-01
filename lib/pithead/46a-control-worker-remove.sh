@@ -38,10 +38,11 @@ _wr_in_flight() {
         esac
     done
     while IFS= read -r f; do
-        change_id=$(jq -r --arg w "$worker" 'select(.worker == $w and .status == "accepted" and .version != null) | .change_id // ""' "$f" 2>/dev/null)
-        [[ "$change_id" =~ ^[0-9a-f]{16}$ ]] || continue
+        jq -e --arg w "$worker" '.worker == $w and .status == "accepted" and .version != null' "$f" >/dev/null 2>&1 || continue
+        change_id=$(jq -r '.change_id // ""' "$f" 2>/dev/null)
+        [[ "$change_id" =~ ^[0-9a-f]{16}$ ]] || return 0
         code=$(_wr_dial "$host" "$cport" "/status?change_id=$change_id" "$token" "$bodyf")
-        [ "$code" = 200 ] && jq -e '.status | IN("applied", "noop", "throttled", "rolled_back", "failed", "rejected", "superseded")' "$bodyf" >/dev/null 2>&1 && continue
+        [ "$code" = 200 ] && jq -e --arg c "$change_id" '.change_id == $c and (.status | IN("applied", "noop", "throttled", "rolled_back", "failed", "rejected", "superseded"))' "$bodyf" >/dev/null 2>&1 && continue
         return 0
     done < <(find "$results" -maxdepth 1 -type f -name '*.json' -mmin -30 2>/dev/null)
     return "$unread"
@@ -107,7 +108,7 @@ _wr_locked() (
     trap mutation_lock_release EXIT
     entry=$(jq -c --arg n "$worker" "$WORKER_LIST_JQ"'[worker_list[] | select(.name == $n)] | if length == 1 then .[0] else empty end' "$CONFIG_FILE" 2>/dev/null)
     if [ -z "$entry" ]; then
-        _wr_reject "$results" "$auditf" "$id" "$actor" "worker '$worker' needs exactly one record in workers.list[] to be removed. Nothing was changed." "$worker"
+        _wr_reject "$results" "$auditf" "$id" "$actor" "worker '$worker' needs exactly one record in workers.list[] to be removed. Nothing was changed." "${worker:0:128}"
         return 0
     fi
     resolve_worker_target "$worker" "remove" || true
@@ -116,12 +117,12 @@ _wr_locked() (
     case "$rc" in
     0)
         rm -f "$bodyf"
-        _wr_reject "$results" "$auditf" "$id" "$actor" "an update is in flight on worker '$worker' — remove it after the update has finished. Nothing was changed." "$worker"
+        _wr_reject "$results" "$auditf" "$id" "$actor" "an update is in flight on worker '$worker' — remove it after the update has finished. Nothing was changed." "${worker:0:128}"
         return 0
         ;;
     2)
         rm -f "$bodyf"
-        _wr_reject "$results" "$auditf" "$id" "$actor" "worker '$worker' did not report its update state — retry in a minute. Nothing was changed." "$worker"
+        _wr_reject "$results" "$auditf" "$id" "$actor" "worker '$worker' did not report its update state — retry in a minute. Nothing was changed." "${worker:0:128}"
         return 0
         ;;
     3)
@@ -139,42 +140,42 @@ _wr_locked() (
     if [ "$release" = released ] && [ "$(jq -r '.duplicate_identity // false' "$file")" = "true" ]; then
         release="released-one-copy"
     fi
-    control_audit "$auditf" "$id" "$actor" "remove-log-pull" "not-available" "$worker"
-    control_audit "$auditf" "$id" "$actor" "remove-release" "$release" "$worker"
+    control_audit "$auditf" "$id" "$actor" "remove-log-pull" "not-available" "${worker:0:128}"
+    control_audit "$auditf" "$id" "$actor" "remove-release" "$release" "${worker:0:128}"
     if ! _wr_forget "$entry" "$cdir"; then
-        control_audit "$auditf" "$id" "$actor" "remove-forget" "failed" "$worker"
-        control_audit "$auditf" "$id" "$actor" "worker-remove" "failed" "$worker"
+        control_audit "$auditf" "$id" "$actor" "remove-forget" "failed" "${worker:0:128}"
+        control_audit "$auditf" "$id" "$actor" "worker-remove" "failed" "${worker:0:128}"
         control_write_result "$results" "$id" "$(jq -n --arg w "$worker" --arg r "$release" \
             '{status:"failed",worker:$w,release:$r,log_pull:"not available",error:"the record changed or could not be written, so it was kept",ts:(now|floor)}')"
         return 0
     fi
-    control_audit "$auditf" "$id" "$actor" "remove-forget" "forgotten" "$worker"
+    control_audit "$auditf" "$id" "$actor" "remove-forget" "forgotten" "${worker:0:128}"
     local status="removed-not-revoked" revoked=false
     if [ "$release" = released ]; then
         status="removed" revoked=true
     fi
     control_write_result "$results" "$id" "$(jq -n --arg s "$status" --arg w "$worker" --arg r "$release" --argjson v "$revoked" \
         '{status:$s,worker:$w,release:$r,revoked:$v,log_pull:"not available",ts:(now|floor)}')"
-    control_audit "$auditf" "$id" "$actor" "worker-remove" "$status" "$worker"
+    control_audit "$auditf" "$id" "$actor" "worker-remove" "$status" "${worker:0:128}"
 )
 
 control_worker_remove() {
     local file="$1" id="$2" actor="$3" cdir="$4"
     local results="$cdir/results" auditf="$cdir/audit/control.log" worker
     worker=$(jq -r '.worker // ""' "$file")
-    control_audit "$auditf" "$id" "$actor" "worker-remove" "started" "$worker"
+    control_audit "$auditf" "$id" "$actor" "worker-remove" "started" "${worker:0:128}"
     if ! jq -e --arg n "$worker" "$WORKER_LIST_JQ"'any(worker_list[]; .name == $n)' "$CONFIG_FILE" >/dev/null 2>&1; then
-        _wr_reject "$results" "$auditf" "$id" "$actor" "worker '$worker' has no record in workers.list[] — there is nothing to remove." "$worker"
+        _wr_reject "$results" "$auditf" "$id" "$actor" "worker '$worker' has no record in workers.list[] — there is nothing to remove." "${worker:0:128}"
         return 0
     fi
     if [ "${CONTROL_WA_BUDGET:-0}" -le 0 ]; then
-        _wr_reject "$results" "$auditf" "$id" "$actor" "too many worker changes in one cycle — retry in a moment." "$worker"
+        _wr_reject "$results" "$auditf" "$id" "$actor" "too many worker changes in one cycle — retry in a moment." "${worker:0:128}"
         return 0
     fi
     CONTROL_WA_BUDGET=$((CONTROL_WA_BUDGET - 1))
     control_write_result "$results" "$id" "$(jq -n --arg w "$worker" '{status:"running",worker:$w,ts:(now|floor)}')"
     if ! _wr_locked "$file" "$id" "$actor" "$cdir" "$worker"; then
-        control_audit "$auditf" "$id" "$actor" "worker-remove" "failed" "$worker"
+        control_audit "$auditf" "$id" "$actor" "worker-remove" "failed" "${worker:0:128}"
         control_write_result "$results" "$id" "$(jq -n '{status:"failed",error:"the removal did not finish (another pithead operation may be running) — check the audit log and retry.",ts:(now|floor)}')"
     fi
 }

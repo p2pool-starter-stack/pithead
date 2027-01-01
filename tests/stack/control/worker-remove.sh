@@ -32,7 +32,8 @@ case "$url" in
     [ "$WR_MODE" != garbled ] || { code=200 body='<html>'; } ;;
 */status\?change_id=1111111111111111)
     code=200 body='{"change_id":"1111111111111111","status":"pending"}'
-    [ "$WR_MODE" != superseded-queued ] || body='{"change_id":"1111111111111111","status":"superseded"}' ;;
+    [ "$WR_MODE" != superseded-queued ] || body='{"change_id":"1111111111111111","status":"superseded"}'
+    [ "$WR_MODE" != stale-queued ] || body='{"change_id":"2222222222222222","status":"applied"}' ;;
 */status\?change_id=*)
     case "$WR_MODE" in
     release-failed) code=200 body='{"change_id":"0123456789abcdef","status":"failed"}' ;;
@@ -68,7 +69,8 @@ wr_run() {
     jq -n --argjson d "${3:-{\"name\":\"rig1\",\"host\":\"10.0.0.9\",\"token\":\"tok-rig1\"\}}" \
         '{workers:{list:[$d,{name:"rig2",host:"10.0.0.8",token:"tok-rig2"}]}}' >"$WR_CASE/config.json"
     [[ "$1" != *-queued ]] ||
-        printf '{"status":"accepted","worker":"rig1","version":"v1.20.0","change_id":"1111111111111111"}' >"$WR_CASE/results/prior.json"
+        printf '{"status":"accepted","worker":"rig1","version":"v1.20.0","change_id":"%s"}' \
+            "$([ "$1" = unnamed-queued ] || printf 1111111111111111)" >"$WR_CASE/results/prior.json"
     jq -n --arg i "$WR_ID" --argjson x "${2:-{\}}" '{id:$i,action:"worker-remove",actor:"admin",worker:"rig1"} + $x' >"$WR_CASE/req.json"
     (
         export PATH="$WR/bin:$PATH" WR_MODE="$1" WR_DIR="$WR_CASE"
@@ -106,7 +108,7 @@ wr_removed local-address not-attempted removed-not-revoked '' '{"name":"rig1","h
 wr_removed cloned released-one-copy removed-not-revoked '{"duplicate_identity":true}'
 wr_removed tokenless not-attempted removed-not-revoked '' '{"name":"rig1","host":"10.0.0.9"}'
 
-for wr_mode in updating rebooting upgrading upgrading-queued unreachable-queued limited broken garbled; do
+for wr_mode in updating rebooting upgrading upgrading-queued unreachable-queued stale-queued unnamed-queued limited broken garbled; do
     wr_run "$wr_mode"
     assert_eq "$wr_mode: removal refused" "$(wr_result '.status')" "rejected"
     assert_eq "$wr_mode: record kept" "$(wr_names)" "rig1,rig2"
@@ -142,6 +144,10 @@ assert_eq "over-budget: no rig dialled" "$(cat "$WR_CASE/calls" 2>/dev/null)" ""
 
 assert_eq "the temporary config copy is ignored by git" \
     "$(git -C "$HERE/../.." check-ignore --no-index config.json.remove.AbCdEf0123)" "config.json.remove.AbCdEf0123"
+
+wr_run long-name "$(jq -n '{worker:("x" * 4000)}')"
+assert_eq "long-name: removal refused" "$(wr_result '.status')" "rejected"
+assert_eq "long-name: the audit entry is bounded" "$(jq -r '.keys | length' "$WR_CASE/audit/control.log" | sort -u | tr '\n' ' ')" "128 "
 
 wr_run no-record '{"worker":"ghost"}'
 assert_eq "no-record: removal refused" "$(wr_result '.status')" "rejected"
