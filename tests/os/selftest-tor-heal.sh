@@ -171,4 +171,30 @@ grep -o 'contains("[^"]*")' "$ROOT/tests/os/tor-heal-guest.sh" | sed 's/^contain
 while IFS= read -r text; do
     grep -Fq "$text" "$work/heal-texts"
 done <"$work/guest-texts"
+recovery_case() (
+    set -e
+    data="$work/recovery-$1" control="$work/recovery-$1"
+    work="$work/recovery-$1/work"
+    mkdir -p "$work"
+    echo 1 >"$control/tor-recovery-at"
+    printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$data/state.backup.1"
+    if [ "$1" = saturated ]; then cp "$data/state.backup.1" "$data/state"; else echo 'TotalBuildTimes 5' >"$data/state"; fi
+    : >"$work/identities"
+    printf '%s\n' '{"text":"circuit-build-time history is saturated"}' '{"text":"reset circuit state and guards"}' >"$work/alerts.jsonl"
+    # shellcheck disable=SC2034 # the extracted stage reads it.
+    before=0
+    backup_count() { echo 1; }
+    identities() { :; }
+    docker() { :; }
+    sleep() { :; }
+    eval "$(sed -n '/^saturated() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
+    eval "$(sed -n '/^stage=verify-recovery$/,$p' "$ROOT/tests/os/tor-heal-guest.sh")"
+)
+recovery_case clean >/dev/null
+# A child shell, because an `if` around the call would switch errexit off inside it.
+set +e
+recovery_case saturated >"$work/recovery-output" 2>&1
+rc=$?
+set -e
+[ "$rc" = 1 ]
 echo 'tor-heal harness controls PASS'

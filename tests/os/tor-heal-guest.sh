@@ -214,7 +214,8 @@ stage=verify-recovery
 [ "$(backup_count)" -gt "$before" ]
 stamp=$(cat "$control/tor-recovery-at")
 saturated "$data/state.backup.$stamp"
-[ -s "$data/state" ] && ! saturated "$data/state"
+[ -s "$data/state" ]
+if saturated "$data/state"; then false; fi
 identities >"$work/after-identities"
 cmp "$work/identities" "$work/after-identities"
 docker exec tor /usr/local/bin/tor-healthcheck.sh
