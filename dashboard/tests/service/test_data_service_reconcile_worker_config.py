@@ -157,9 +157,27 @@ class TestReconcileWorkerConfig:
         finally:
             sm.close()
 
+    def test_replaced_change_reconciles_as_superseded_from_control_history(self):
+        svc, sm = self._svc_with_real_storage()
+        try:
+            self._seed(sm, "accepted", change_id="cid-a")
+            self._seed(sm, "accepted", change_id="cid-b")
+            worker_results = [
+                {
+                    "rigforge": {
+                        "control": {"change_id": "cid-b", "status": "applied"},
+                        "control_history": [
+                            {"change_id": "cid-a", "status": "superseded", "reason": None},
+                        ],
+                    }
+                }
+            ]
+            asyncio.run(svc._reconcile_worker_config(self._workers("rig1"), worker_results))
+            assert self._status_of(sm, change_id="cid-a")["status"] == "superseded"
+        finally:
+            sm.close()
+
     def test_unknown_control_history_entry_is_not_flagged_rig_edit(self):
-        # History reconciles existing rows; only `control` (the current slot) creates rig-edit
-        # events for changes this dashboard never spooled.
         svc, sm = self._svc_with_real_storage()
         try:
             worker_results = [

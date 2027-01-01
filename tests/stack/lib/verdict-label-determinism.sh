@@ -173,6 +173,8 @@ test-manual-qa-oracle.sh|id
 test-monero-tari.sh|_vjs
 test-monero-tari.sh|_vn
 test-monero-tari.sh|_vp
+test-network-subnet.sh|padded
+test-network-subnet.sh|prefix
 test-onion-apply-password.sh|label
 test-payout-wallet-pairs.sh|chain
 test-payout-wallet-pairs.sh|field

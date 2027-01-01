@@ -7,6 +7,7 @@ ensure_onion_password() {
     validate_config_document
     [ "$(config_bool '.dashboard.onion.enabled' false)" == "true" ] || return 0
     [ -z "$(jq -r '.dashboard.auth.password // ""' "$CONFIG_FILE")" ] || return 0
+    validate_network_subnet
     local gen tmp
     gen=$(generate_node_password) || return 1
     tmp=$(mktemp) || error "Could not create a temp file to save the generated dashboard password."
