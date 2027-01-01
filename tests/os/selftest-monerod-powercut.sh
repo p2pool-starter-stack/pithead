@@ -356,6 +356,6 @@ phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
 [ "$(grep -c 'StartedAt.Unix' "$phase_file")" = 1 ] || fail "the StartedAt parse is written more than once"
 bash -n "$phase_file"
 grep -qF 'monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut' "$ROOT/tests/os/run.sh" || fail "phase is not dispatched"
-grep -q "usage='tests/os/run.sh --image .*|monerod-powercut|.*all\]" "$ROOT/tests/os/run.sh" || fail "phase is not in the usage text"
+grep -q "printf 'tests/os/run.sh --image .*|monerod-powercut|.*all\]" "$ROOT/tests/os/run.sh" || fail "phase is not in the usage text"
 grep -qF -- '--- monerod evidence (#2471) ---' "$ROOT/tests/os/phases/provision-power-cut.sh" || fail "evidence block moved"
 echo 'selftest-monerod-powercut: PASS'
