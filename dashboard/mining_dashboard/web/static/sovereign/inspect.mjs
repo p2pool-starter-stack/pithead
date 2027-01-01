@@ -23,7 +23,7 @@ export class Topology extends Component {
           ? html`<${StackTopology} topology=${{ nodes, edges }} />
       <ul>${edges.filter((edge) => edge.kind !== "internal").map(connection)}</ul>
       <div class="topology-nodes">${nodes
-        .filter((entry) => !entry.internal)
+        .filter(({ internal }) => !internal)
         .map(
           ({ id, label }) =>
             html`<button type="button" aria-pressed=${id === selected} onClick=${() => this.setState({ selected: id })}>${label || id}</button>`,
