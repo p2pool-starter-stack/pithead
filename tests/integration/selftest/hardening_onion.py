@@ -50,11 +50,10 @@ if not args.selftest:
     outside = sorted(
         f
         for f in changed
-        if not f.startswith(("tests/integration/", "docs/"))
-        and f not in ("CHANGELOG.md", "tests/proof-manifest.json")
+        if not f.startswith(("tests/integration/", "docs/")) and f != "CHANGELOG.md"
     )
     report(
-        "C1 changes touch tests/integration/ and stay in it and docs/ (CHANGELOG.md and tests/proof-manifest.json allowed)",
+        "C1 changes touch tests/integration/ and stay in it and docs/ (CHANGELOG.md allowed)",
         not outside and any(f.startswith("tests/integration/") for f in changed),
         f"changed: {sorted(changed)}",
     )

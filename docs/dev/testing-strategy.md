@@ -111,7 +111,9 @@ round preparation, with retained-config retry and installer controls.
 `tests/proof-manifest.json` is the versioned contract of what each required gate runs
 today. `scripts/lint/proof-manifest.py` generates it from the workflows, the `Makefile`
 and the bench drivers; nothing in it is written by hand. Files come from `git ls-files`,
-so untracked local files never enter it.
+so untracked local files never enter it. The file is git-ignored: run
+`python3 scripts/lint/proof-manifest.py` where you read it. A committed copy went stale when
+two pull requests that each added to it merged one after the other (#5112).
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the job's `if:` condition, the pull-request path and branch filters
@@ -142,14 +144,12 @@ so untracked local files never enter it.
 - `unknown_change_policy` keeps every gate required for a change no entry maps to or that
   touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
 
-`make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
-standalone job fails when the committed file differs from a fresh generation. Dropping a
-Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a KVM leg call, a
-module the harness sources itself or a harness call to one of its functions shows up as a
-manifest diff in review. After an intended
-change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
-`scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
-manifest fails the check, that an untracked workflow file changes nothing, and that deleting
+Dropping a Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a KVM leg
+call, a module the harness sources itself or a harness call to one of its functions changes the
+manifest; to see it, generate the file on the base and on the head and compare the two.
+`make test-tools` runs `scripts/lint/test-proof-manifest.py`, which generates the manifest and
+checks the required entries, that the file is not tracked, that an untracked workflow file
+changes nothing, and that deleting
 one source line regenerates a different entry: a stack-block suite, a KVM phase dispatch, the
 `phase_update_dashboard`, `rig_update_leg`, `_phase_reset_config` (in an `if`), the stack
 phase's `miner_backup_trial`,

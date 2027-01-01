@@ -82,10 +82,6 @@ class CheckerScopeTests(unittest.TestCase):
         self.assertIn("PASS  C1", self.check_scope("--base-ref", "lane-base"))
         self.assertIn("FAIL  C1", self.check_scope())
 
-    def test_proof_manifest_registration_is_in_scope(self):
-        self.write_commit("tests/proof-manifest.json")
-        self.assertIn("PASS  C1", self.check_scope("--base-ref", "lane-base"))
-
     def test_lane_base_still_rejects_outside_scope(self):
         self.write_commit("unrelated.py")
         self.assertIn("FAIL  C1", self.check_scope("--base-ref", "lane-base"))

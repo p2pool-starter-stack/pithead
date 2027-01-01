@@ -17,13 +17,17 @@ def fail(message):
     sys.exit(1)
 
 
-committed = json.loads((ROOT / "tests/proof-manifest.json").read_text())
-if committed["version"] != pm.VERSION:
-    fail("committed manifest version differs from the generator")
-if pm.main(["--check"]) != 0:
-    fail("committed manifest differs from a fresh generation")
+# A committed copy goes stale when two merges add to it, so it is only ever generated.
+if "tests/proof-manifest.json" in pm.TRACKED:
+    fail("tests/proof-manifest.json is tracked; it must stay generated")
+with tempfile.TemporaryDirectory() as tmp:
+    pm.MANIFEST = Path(tmp) / "proof-manifest.json"
+    pm.main()
+    manifest = json.loads(pm.MANIFEST.read_text())
+if manifest["version"] != pm.VERSION:
+    fail("generated manifest version differs from the generator")
 
-gates = {g["id"]: g for g in committed["github_gates"]}
+gates = {g["id"]: g for g in manifest["github_gates"]}
 for required in (
     "ci/dashboard",
     "ci/frontend",
@@ -57,11 +61,11 @@ if len(gates["shell/shell-fragment"]["tests"]) != 9:
 for gate in gates.values():
     if "harness_calls" not in gate and any("/lib" in t for t in gate["tests"]):
         fail(f"{gate['id']} lists a helper without a harness that sources it")
-if "--rigforge" not in committed["bench_tiers"]["tier4-e2e"]["borrowed_miner_flags"]:
+if "--rigforge" not in manifest["bench_tiers"]["tier4-e2e"]["borrowed_miner_flags"]:
     fail("borrowed-miner e2e flags missing")
 if "tests/os/phases/pool-heal.sh" not in [
     t
-    for p in committed["bench_tiers"]["tier4-kvm"]["phases"]
+    for p in manifest["bench_tiers"]["tier4-kvm"]["phases"]
     if p["phase"] == "p2pool-heal"
     for t in p["tests"]
 ]:
@@ -73,7 +77,7 @@ if "tests/os/soak-probe.sh" not in gates["shell/soak-macos"]["tests"]:
 if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone-shard"]["tests"]:
     fail("globbed OS selftests missing from the standalone gate")
 
-kvm = {p["phase"]: p for p in committed["bench_tiers"]["tier4-kvm"]["phases"]}
+kvm = {p["phase"]: p for p in manifest["bench_tiers"]["tier4-kvm"]["phases"]}
 if kvm["stack"]["tests"] == kvm["image-upgrade"]["tests"]:
     fail("stack and image-upgrade resolve to the same files")
 if "tests/os/run.sh" in kvm["stack"]["tests"]:
@@ -81,24 +85,12 @@ if "tests/os/run.sh" in kvm["stack"]["tests"]:
 signing = pm.parse_functions("tests/os/phases/update-signing-legs.sh")[0]
 if "SIGNING_MAPPED" not in signing["_update_signing_chain_leg"][0]:
     fail("a column-0 brace inside a heredoc closed the function body")
-phases = [p["phase"] for p in committed["bench_tiers"]["tier4-kvm"]["phases"]]
+phases = [p["phase"] for p in manifest["bench_tiers"]["tier4-kvm"]["phases"]]
 for phase in ("boot", "update", "install", "reset", "image-upgrade", "stack"):
     if phase not in phases:
         fail(f"tier4-kvm phase {phase} missing")
-if sorted(committed["bench_tiers"]["tier4-e2e"]["modes"]) != ["check", "matrix", "targeted"]:
+if sorted(manifest["bench_tiers"]["tier4-e2e"]["modes"]) != ["check", "matrix", "targeted"]:
     fail("tier4-e2e modes missing")
-
-with tempfile.TemporaryDirectory() as tmp:
-    dropped = json.loads(json.dumps(committed))
-    dropped["github_gates"][1]["tests"].pop()
-    stale = Path(tmp) / "proof-manifest.json"
-    stale.write_text(pm.render(dropped))
-    pm.MANIFEST = stale
-    if pm.main(["--check"]) != 1:
-        fail("a manifest with a dropped test passed the check")
-    stale.unlink()
-    if pm.main(["--check"]) != 1:
-        fail("a missing manifest passed the check")
 
 SOURCE_DROPS = (
     ("tests/stack/run.sh", 'source "$HERE/doctor/test-doctor.sh"', "shell/shell-block"),
@@ -137,8 +129,8 @@ with tempfile.TemporaryDirectory() as tmp:
             target.write_bytes((ROOT / path).read_bytes())
     pm.ROOT = copy
     baseline = pm.build()
-    if pm.render(baseline) != pm.render(committed):
-        fail("generation from the copied sources differs from the committed manifest")
+    if pm.render(baseline) != pm.render(manifest):
+        fail("generation from the copied sources differs from generation in the checkout")
     untracked = copy / ".github/workflows/local-proof.yml"
     untracked.write_text((copy / ".github/workflows/browser.yml").read_text())
     if pm.render(pm.build()) != pm.render(baseline):
