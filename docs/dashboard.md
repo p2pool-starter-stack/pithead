@@ -2399,7 +2399,7 @@ of an update.
 
 ### Rebooting and shutting down the appliance
 
-The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
+The control channel carries the host power actions `power-reboot` and `power-shutdown` for an
 appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only
 for an installed update. Each request carries exactly the keys `action`, `actor`, `confirm` and
 `id`; the host checks the typed word itself, `REBOOT` for a reboot and `SHUTDOWN` for a shutdown,
@@ -2407,7 +2407,11 @@ so a missing or wrong word is rejected whatever the page sent. A shutdown leaves
 until someone presses its power button; there is no Wake-on-LAN. Mining and payouts stop while it
 is off.
 
-The host refuses, with a reason in the result and a line in the control log, when:
+The lean preview's **Reboot** and **Power off** buttons send `sys-reboot` and `sys-poweroff`
+instead. For these the host checks that the install is an appliance and applies the one-per-drain
+and five-minute limits, but not the update-step, in-flight or host-lock refusals below.
+
+For `power-reboot` and `power-shutdown` the host refuses, with a reason in the result and a line in the control log, when:
 
 - the install is not a Pithead OS appliance;
 - the saved update step is downloading, installing, verifying or reboot-pending;

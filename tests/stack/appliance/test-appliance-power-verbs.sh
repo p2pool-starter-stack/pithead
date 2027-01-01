@@ -62,6 +62,7 @@ pwreset() {
 UP1="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 UP2="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 UP3="dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+UP4="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 pwreset
 
 pwintent "$UP1" power-reboot REBOOT
@@ -203,14 +204,25 @@ sleep 1
 pwintent "$UP2" restart
 sleep 1
 pwintent "$UP3" power-shutdown SHUTDOWN
+sleep 1
+pwintent "$UP4" sys-poweroff
 pwrun >/dev/null
 assert_eq "no request is left queued after an ordered power command" "$(find "$PWREQS" -name '*.json' | wc -l)" "0"
 assert_eq "a queued verb after an ordered power command is rejected" "$(pwstatus "$UP2")" "rejected"
 assert_contains "the queued verb refusal says a power action is under way" "$(pwerror "$UP2")" "under way"
 assert_eq "a queued power verb after an ordered one is rejected" "$(pwstatus "$UP3")" "rejected"
 assert_contains "the queued power refusal says a power action is under way" "$(pwerror "$UP3")" "under way"
+assert_contains "an accepted power-reboot also stops a queued sys-poweroff" "$(pwerror "$UP4")" "under way"
 assert_eq "the queue was already empty when the power command was ordered" "$(tr -d ' ' <"$PWC/order.log.left")" "0"
 assert_eq "no other verb ran after the ordered power command" "$(tr '\n' '|' <"$PWC/order.log")" "[docker] compose stop|[systemctl] reboot|"
+pwreset
+
+sed -i.bak 's/^DASHBOARD_CONTROL_ENABLED=true$/DASHBOARD_CONTROL_ENABLED=false/' "$PWC/.env"
+pwintent "$UP1" power-reboot REBOOT
+pwrun >/dev/null
+assert_contains "the export-only channel refuses power-reboot" "$(pwerror "$UP1")" "control channel is off"
+assert_eq "no power command from the export-only channel" "$(pwpower)" "0"
+mv "$PWC/.env.bak" "$PWC/.env"
 pwreset
 
 pwintent "$UP2" power-shutdown SHUTDOWN
@@ -311,4 +323,4 @@ assert_eq "the power command was ordered after the stop error" "$(pwpower)" "1"
 
 unset -f pwrun pwintent pwstatus pwerror pwpower pwreset
 rm -rf "$PWC"
-unset PWC PWREQS PWRES PWAUDIT PWOS UP1 UP2 UP3 PWHOLDER bad_confirm step n
+unset PWC PWREQS PWRES PWAUDIT PWOS UP1 UP2 UP3 UP4 PWHOLDER bad_confirm step n
