@@ -487,9 +487,9 @@ provision() {
         [ -n \"\$d\" ] && d=\$(readlink -f -- \"\$d\") && [ -d \"\$d\" ] &&
         jq -r --arg d \"\$d\" --arg default '$E2E_DIR/data/tor' '
             if ((.tor.data_dir // \"auto\") | IN(\"\", \"auto\", \"DYNAMIC_DATA\")) and \$d != \$default
-            then \"Tor fixture: default path would change the live mount (#2951)\"
-            else \"Tor fixture: live mount preserved (#2951)\" end' '$E2E_DIR/config.json' &&
-        jq --arg d \"\$d\" '.tor.data_dir = \$d' '$E2E_DIR/config.json' > '$E2E_DIR/config.json.e2e' &&
+            then \"Tor fixture: default path would change the live mount\"
+            else \"Tor fixture: live mount preserved\" end' '$E2E_DIR/config.json' &&
+        (umask 077 && jq --arg d \"\$d\" '.tor.data_dir = \$d' '$E2E_DIR/config.json' > '$E2E_DIR/config.json.e2e') &&
         mv '$E2E_DIR/config.json.e2e' '$E2E_DIR/config.json'" || die "Could not preserve the live Tor data directory."
 }
 backup_stack() {
