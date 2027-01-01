@@ -2029,7 +2029,9 @@ answers from a new boot, then says the machine is back. The host stops the stack
 so the dashboard can still answer for a while; an answer from the old boot does not reload the page.
 If the host reports that the reboot failed, its reason is shown. After a shutdown is accepted the
 window says the machine has shut down and stays off until you press its power button, and it does
-not try to reconnect. A refusal by the host is shown in place of either message.
+not try to reconnect. If the dashboard stops answering before the host has confirmed the shutdown,
+the window says so and asks you to check the machine. A refusal by the host is shown in place of
+either message.
 
 The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
 appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only

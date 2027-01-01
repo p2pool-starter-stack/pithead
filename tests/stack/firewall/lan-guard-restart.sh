@@ -35,6 +35,7 @@ docker() {
         *PortBindings*) echo 0.0.0.0:1 ;;
         *FinishedAt*) echo "$(node "$name" id) $(node "$name" finished)" ;;
         *'.Id'*) node "$name" id ;;
+        *'.Name'*) echo "/$name" ;;
         *Running*) [ "$(node "$name" status)" = running ] && echo true || echo false ;;
         *ExitCode*) node "$name" code ;;
         esac
@@ -116,11 +117,28 @@ for _ in 1 2 3 4 5; do
 done
 assert_eq "a crash-looping node is restarted three times, then left down" "$(lg_started)" "tari tari tari "
 assert_contains "the give-up names the node and the way back" "$lg_out" "lan-guard:node-crash-loop — tari exited with code 139 after 3 restarts in a row, so it is left down. Fix the cause and run './pithead up'."
+echo "t1 3 0" >"$LGD/data/lan-guard/crashed-tari"
 echo "running 0 t1 11" >"$LG_NODES/tari"
 lg_tick >/dev/null 2>&1
 echo "exited 139 t1 12" >"$LG_NODES/tari"
 lg_tick >/dev/null 2>&1
-assert_eq "a node that stayed up across a check is restarted again" "$(lg_started)" "tari tari tari tari "
+assert_eq "a node that stayed up past the crash window is restarted again" "$(lg_started)" "tari tari tari tari "
+
+lg_nodes_reset
+for _ in 1 2 3 4 5; do
+    echo "exited 139 t1 11" >"$LG_NODES/tari"
+    lg_tick >/dev/null 2>&1
+    echo "running 0 t1 11" >"$LG_NODES/tari"
+    lg_tick >/dev/null 2>&1
+done
+assert_eq "a node that dies between checks is left down after three restarts too" "$(lg_started)" "tari tari tari "
+
+lg_nodes_reset
+rm -f "$LGD/data/lan-guard/enforced"
+lgn lan_guard_stop_published >/dev/null 2>&1
+assert_eq "a failed rule install stops both nodes" "$(lg_node_states)" "exited 0 / exited 143"
+lg_tick >/dev/null 2>&1
+assert_eq "a node stopped while the rule could not be installed is started again" "$(lg_node_states)" "running 0 / running 0"
 
 rm -rf "$LG_NODES"
 rm -f "$LGD"/data/lan-guard/stopped-* "$LGD"/data/lan-guard/crashed-* "$LGD/nodes.sh"

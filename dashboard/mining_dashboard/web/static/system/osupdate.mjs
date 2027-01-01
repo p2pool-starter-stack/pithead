@@ -42,14 +42,15 @@ export async function pollOsResult(id, onProgress, max = OS_POLL_MAX, gone = () 
     try {
       res = await fetch(`/api/control/result?id=${encodeURIComponent(id)}`);
     } catch {
-      if (gone()) return null;
+      if (gone(true)) return null;
       continue;
     }
-    if (res.status === 202) continue;
     if ([502, 503, 504].includes(res.status)) {
-      if (gone()) return null;
+      if (gone(true)) return null;
       continue;
     }
+    gone(false);
+    if (res.status === 202) continue;
     await requirePreviewResponse(res);
     const out = await res.json();
     if (out.status === "downloading" || out.status === "installing") {

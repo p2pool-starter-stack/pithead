@@ -5,10 +5,9 @@ import { waitForDashboard } from "./osreboot.mjs";
 
 const POLL_MS = 2000;
 const RECONNECT_MAX = 900;
-const RESULT_MAX = 30;
-const GONE_MAX = 3;
+const GONE_MAX = 5;
 export const BACK_KEY = "pitheadPowerBack";
-const LOCKED = ["sending", "rebooting", "shut-down"];
+const LOCKED = ["sending", "rebooting", "shut-down", "unconfirmed"];
 
 const ACTIONS = {
   "power-reboot": {
@@ -111,10 +110,14 @@ export class PowerControl extends Component {
     this.move({ phase: "sending", error: "" });
     let id;
     let out;
-    let gone = 0;
+    let missed = 0;
+    const gone = (lost) => {
+      missed = lost ? missed + 1 : 0;
+      return missed >= GONE_MAX;
+    };
     try {
       id = await powerAction(action, confirm);
-      out = await this.props.poll(id, null, RESULT_MAX, () => ++gone >= GONE_MAX);
+      out = await this.props.poll(id, null, RECONNECT_MAX, gone);
     } catch (error) {
       this.fail(error);
       return;
@@ -124,7 +127,7 @@ export class PowerControl extends Component {
       return;
     }
     if (action === "power-shutdown") {
-      this.move({ phase: "shut-down" });
+      this.move({ phase: out ? "shut-down" : "unconfirmed" });
       return;
     }
     this.move({ phase: "rebooting" });
@@ -166,13 +169,18 @@ export class PowerControl extends Component {
   confirmPane() {
     const { action, confirm } = this.state;
     const { word, label, warning } = ACTIONS[action];
+    const { os, phase: update } = this.props;
+    const reason = powerOffered(os, update)
+      ? powerBlockReason(os, update)
+      : "An OS update is in progress.";
     return html`<p>${warning}</p>
+      ${reason ? html`<p class="text-muted">Unavailable: ${reason}</p>` : null}
       <label class="config-confirm-type">Type <code>${word}</code> to confirm:
           <input type="text" value=${confirm}
               onInput=${(e) => this.setState({ confirm: e.target.value })} /></label>
       <div class="config-modal-actions">
           <button class="btn-toggle" onClick=${() => this.move({ phase: "idle" })}>Cancel</button>
-          <button class="btn-toggle active" disabled=${confirm !== word}
+          <button class="btn-toggle active" disabled=${confirm !== word || !!reason}
               onClick=${() => this.order()}>${label} now</button>
       </div>`;
   }
@@ -187,6 +195,9 @@ export class PowerControl extends Component {
           Leave it open.</p>`;
     if (phase === "shut-down")
       return html`<p role="status">The machine has shut down. It stays off until you press the power button.</p>`;
+    if (phase === "unconfirmed")
+      return html`<p role="status">The dashboard stopped answering before the host confirmed the shutdown.
+          Check the machine: once it is off, it stays off until you press the power button.</p>`;
     if (phase === "error")
       return html`<p class="status-bad" role="alert">${error}</p>
           <div class="config-modal-actions">

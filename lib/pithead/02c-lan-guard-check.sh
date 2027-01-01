@@ -45,6 +45,7 @@ lan_guard_holds() {
 }
 
 LAN_GUARD_CRASH_LIMIT=3
+LAN_GUARD_CRASH_WINDOW=1800
 lan_guard_record() {
     local tmp
     mkdir -p "${1%/*}" || return 1
@@ -82,20 +83,23 @@ lan_guard_restart_crashed() {
     local f id was="" tries=0
     f=$(lan_guard_node_record crashed "$1")
     id=$(docker inspect -f '{{.Id}}' "$1" 2>/dev/null) || id=""
-    [ ! -f "$f" ] || read -r was tries <"$f" || true
+    [ ! -f "$f" ] || read -r was tries _ <"$f" || true
     [[ "$was" == "$id" && "$tries" =~ ^[0-9]+$ ]] || tries=0
     if [ "$tries" -ge "$LAN_GUARD_CRASH_LIMIT" ]; then
         warn "lan-guard:node-crash-loop — $1 exited with code $2 after $tries restarts in a row, so it is left down. Fix the cause and run './pithead up'."
         return 0
     fi
-    lan_guard_record "$f" "$id $((tries + 1))" || true
+    lan_guard_record "$f" "$id $((tries + 1)) $(date +%s)" || true
     lan_guard_start_node "$1" "exited with code $2" || true
 }
 
 lan_guard_forget_running() {
-    local f
+    local f at
     for f in "${LAN_GUARD_MARKER%/*}"/crashed-*; do
         [ -f "$f" ] || continue
+        read -r _ _ at <"$f" || true
+        [[ "$at" =~ ^[0-9]+$ ]] || at=0
+        [ "$(($(date +%s) - at))" -ge "$LAN_GUARD_CRASH_WINDOW" ] || continue
         [ "$(docker inspect -f '{{.State.Running}}' "${f##*/crashed-}" 2>/dev/null)" != true ] || lan_guard_forget "$f" || true
     done
 }

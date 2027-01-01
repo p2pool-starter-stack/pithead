@@ -268,7 +268,7 @@ test("shutdown ends on the terminal message and never polls to reconnect", async
   );
 });
 
-test("a shutdown whose answer is lost with the dashboard still ends on the terminal message", async () => {
+test("a shutdown whose answer is lost says it was not confirmed and stops polling", async () => {
   const { pollOsResult } = await import(
     "../../../mining_dashboard/web/static/system/osupdate.mjs"
   );
@@ -280,10 +280,43 @@ test("a shutdown whose answer is lost with the dashboard still ends on the termi
     async (host) => {
       const c = control(undefined, { poll: pollOsResult });
       await confirmed(c, "power-shutdown", "SHUTDOWN");
-      assert.ok(html(c).includes(SHUT_DOWN));
-      assert.equal(host.calls.length, 4);
+      assert.match(html(c), /stopped answering before the host confirmed the shutdown/);
+      assert.ok(!html(c).includes(SHUT_DOWN));
+      assert.equal(host.calls.length, 6);
+      assert.equal(c.locks.at(-1), true);
     },
   );
+});
+
+test("a queued request outlasts long waits and scattered lost polls, then shows the refusal", async () => {
+  const { pollOsResult } = await import(
+    "../../../mining_dashboard/web/static/system/osupdate.mjs"
+  );
+  let polls = 0;
+  await withHost(
+    (url) => {
+      if (submitted(url)) return submitted(url);
+      polls += 1;
+      if (polls > 60) return json({ status: "rejected", error: "the machine is busy" });
+      if (polls % 5) throw new TypeError("offline");
+      return json({ status: "pending" }, 202);
+    },
+    async () => {
+      const c = control(undefined, { poll: pollOsResult });
+      await confirmed(c, "power-shutdown", "SHUTDOWN");
+      assert.match(html(c), /the machine is busy/);
+    },
+  );
+});
+
+test("a step that starts blocking disables the open confirm pane and says why", () => {
+  const c = control();
+  c.choose("power-reboot");
+  c.state.confirm = "REBOOT";
+  assert.equal(buttons(c).at(-1).props.disabled, false);
+  c.props.os = { step: "installing", boot_id: "boot-1" };
+  assert.equal(buttons(c).at(-1).props.disabled, true);
+  assert.match(html(c), /An OS update is installing\./);
 });
 
 test("a host refusal shows its reason instead of either post-action page", async () => {
