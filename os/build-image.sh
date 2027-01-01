@@ -16,6 +16,7 @@
 #                  stop before docker: the CI rootfs scan runs the Dockerfile itself and needs
 #                  exactly this step first, since the Dockerfile COPYs from that directory.
 #   PITHEAD_RIGFORGE_REF=<40-hex-commit> temporarily tests an unreleased immutable RigForge tree.
+#   PITHEAD_ROOTFS_BUILD_ARGS=<args> adds whitespace-separated `docker build` arguments to the rootfs build.
 # The compose file is NOT taken from the working tree when the release it names already exists:
 # stage_compose below copies it from the tag STACK_VERSION resolves to, and falls back to the tree
 # only while that tag does not exist yet (mid release-prep). See the function for why.
@@ -75,6 +76,8 @@ if [ -n "${PITHEAD_RIGFORGE_REF:-}" ]; then
     }
     rigforge_build_args=(--build-arg "RIGFORGE_REF=$PITHEAD_RIGFORGE_REF")
 fi
+
+read -r -d '' -a rootfs_build_args <<<"${PITHEAD_ROOTFS_BUILD_ARGS:-}" || true
 
 is_immutable_image_ref() { [[ "$1" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; }
 head_commit() { git rev-parse -q --verify HEAD 2>/dev/null; }
@@ -334,6 +337,7 @@ if ! docker build -f os/rootfs/Dockerfile -t "$ROOTFS_TAG" \
     --build-arg PITHEAD_BUILD_TIME="$BUILD_TIME" \
     --build-arg PITHEAD_BUILD_KIND="$BUILD_KIND" \
     "${rigforge_build_args[@]}" \
+    "${rootfs_build_args[@]}" \
     --build-arg APT_INDEX_STAMP="$apt_index_stamp" . 2>&1 | tee "$build_log"; then
     apt_fetch_failure_hint "$(cat "$build_log")"
     exit 1
