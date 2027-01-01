@@ -10,7 +10,16 @@ lan_guard_prepare_up() {
         warn "A node with an old published bind could not be stopped; the LAN rule was rechecked."
         return 1
     }
-    lan_guard_check_keep_running || return 1
+}
+
+lan_guard_stop() {
+    case " ${PITHEAD_KEEP_RUNNING:-} " in
+    *" $1 "*)
+        warn "lan-guard:kept-running — Cannot keep $1 running behind its LAN rule, and PITHEAD_KEEP_RUNNING forbids stopping it. Refusing; its port may be exposed."
+        return 1
+        ;;
+    esac
+    docker stop "$2"
 }
 
 # A staged rule has no start marker. Stop any already-running LAN node before even the first
@@ -27,27 +36,12 @@ lan_guard_stop_published() {
                 return 1
             }
         for id in $ids; do
-            if ! docker stop "$id"; then
+            if ! lan_guard_stop "$c" "$id"; then
                 warn "lan-guard:stop-failed — could not stop $c; its ports may still be exposed."
                 return 1
             fi
             [[ " ${LAN_GUARD_STOPPED_SERVICES[*]} " == *" $c "* ]] || LAN_GUARD_STOPPED_SERVICES+=("$c")
         done
-    done
-}
-
-# The e2e keep-running promise cannot survive a stopped LAN node. Refuse rather than silently
-# recreate one that the harness said must continue uninterrupted.
-lan_guard_check_keep_running() {
-    local stopped
-    [ -n "${PITHEAD_KEEP_RUNNING:-}" ] || return 0
-    for stopped in "${LAN_GUARD_STOPPED_SERVICES[@]}" "${LAN_GUARD_REBOUND_SERVICES[@]}"; do
-        case " $PITHEAD_KEEP_RUNNING " in
-        *" $stopped "*)
-            warn "Cannot keep $stopped running: its LAN rule is unavailable; it was stopped for safety."
-            return 1
-            ;;
-        esac
     done
 }
 

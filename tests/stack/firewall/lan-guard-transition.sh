@@ -88,7 +88,8 @@ printf 'tari\n' >"$LG_RUNNING_FILE"
 lg_out="$(PITHEAD_KEEP_RUNNING=tari LG_LIVE=1 lg 'compose_up -d tor')"
 lg_rc=$?
 assert_eq "a switch-off stop refuses the keep-running promise" "$lg_rc" "1"
-assert_contains "the stopped node is named" "$lg_out" "Cannot keep tari running"
+assert_contains "the kept node is named" "$lg_out" "Cannot keep tari running"
+assert_eq "...and is left running" "$(cat "$LG_RUNNING_FILE")" "tari"
 assert_eq "a kept node is not silently restarted" "$(cat "$LG_ARGS_LOG")" ""
 
 mv "$LGD/.env.transition-original" "$LGD/.env"

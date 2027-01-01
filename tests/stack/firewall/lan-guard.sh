@@ -396,3 +396,5 @@ lg_out="$(LG_LIVE=1 lg 'lan_guard_mark; mutation_lock_acquire() { :; }; docker()
 assert_eq "a down whose stop fails leaves the marker (the nodes may still run)" "$(test -e "$LGD/data/lan-guard/enforced" && echo present)" "present"
 # shellcheck source=tests/stack/firewall/lan-guard-check.sh
 source "$ROOT/tests/stack/firewall/lan-guard-check.sh"
+# shellcheck source=tests/stack/firewall/lan-guard-keep.sh
+source "$ROOT/tests/stack/firewall/lan-guard-keep.sh"
