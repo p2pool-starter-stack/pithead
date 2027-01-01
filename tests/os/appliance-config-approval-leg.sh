@@ -133,10 +133,9 @@ password_commit_via_host() {
     return 1
 }
 
-phase_provision_sensitive_regressions() { # <dashboard-user> <dashboard-password>
+phase_provision_sensitive_regressions() {
     local DASH_USER="$1" DASH_PASS="$2" live proposed preview result rid before after audit settled
 
-    # Attribute an unreadable dashboard to the earlier leg that left this precondition false.
     live=$(sensitive_live_config) || {
         bad "sensitive config NOT exercised: the dashboard never served /api/config (20 tries over ~60s) — an earlier leg left it unreadable; this is not a verdict on the sensitive-commit path"
         return

@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Hostname assertions for the provisioned appliance (#1957/#1966). Sourced by tests/os/run.sh;
-# --self-test exercises the pure identity verdict without a guest.
 
 # shellcheck source=tests/os/appliance-hostname-snapshot.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appliance-hostname-snapshot.sh"
 
-hostname_identity_verdict() { # <label> <ip> <kernel> <static> <env-host> <state-host> <cert-san> <avahi-state> <mdns-ip> <card> <named-code>
+hostname_identity_verdict() {
     local label="$1" ip="$2" kernel="$3" static="$4" env_host="$5" state_host="$6" sans="$7" avahi="$8" mdns="$9"
     local card="${10}" named_code="${11}"
     [ "$kernel" = "$label" ] || {
@@ -191,13 +189,9 @@ assert_appliance_hostname_identity() { # <label> <context> <dashboard-user> <das
     return 1
 }
 
-phase_provision_hostname_regressions() { # <dashboard-user> <dashboard-password>
+phase_provision_hostname_regressions() {
     local DASH_USER="$1" DASH_PASS="$2" before after live proposed preview settled configured
-    # The card the operator actually read is the wizard's own handoff, and it exists only here —
-    # $handoff_body is the initial leg's local, reached the way pv_user/pv_pass are (#2350). Hand
-    # it to the shared verdict so the wizard point judges the real artifact; every later point
-    # composes the same card from the live source instead.
-    # shellcheck disable=SC2154  # handoff_body is the initial leg's local (dynamic scope)
+    # shellcheck disable=SC2154
     assert_appliance_hostname_identity fixture-box "wizard hostname" "$DASH_USER" "$DASH_PASS" "$handoff_body" || return
 
     if dashboard_curl -fsSk -m 8 "https://$ip/api/config" 2>/dev/null |
