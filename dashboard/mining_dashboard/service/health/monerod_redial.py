@@ -32,10 +32,15 @@ _REASON_TEXT = {
 }
 
 
+async def _started_at(fallback=None):
+    state = (await get_container_health()).get("monerod") or {}
+    return state.get("started_at") or fallback
+
+
 def _not_run_again(before):
     async def check():
-        state = (await get_container_health()).get("monerod") or {}
-        return state.get("started_at") in (None, before)
+        state = (await get_container_health()).get("monerod")
+        return state is not None and state.get("started_at") in (None, before)
 
     return check
 
@@ -46,7 +51,6 @@ def _still_down(before):
         # Restart policy "no" means the LAN-access guard may be holding this node down.
         return (
             state is not None
-            and not state.get("running")
             and not state.get("unsupervised")
             and state.get("started_at") == before
         )
@@ -97,7 +101,7 @@ class MonerodRestartBudget:
                 DAILY_CAP,
             )
 
-    async def cycle_after_tor_restart(self, docker, now, before=None) -> None:
+    async def cycle_after_tor_restart(self, docker, now) -> None:
         if not self.allow(now):
             self.warn_cap()
             logger.info(
@@ -105,6 +109,7 @@ class MonerodRestartBudget:
                 "budget (#4076)."
             )
             return
+        before = await _started_at()
         try:
             m_stopped = await docker.stop(
                 "monerod",
@@ -123,6 +128,8 @@ class MonerodRestartBudget:
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
+        # The stop can wait on the host lock, so monerod may have run again before it.
+        before = await _started_at(before)
         m_started = await _start_monerod(docker, before)
         if m_stopped and not m_started and before is not None:
             self.pending_start = (now, before, "tor-heal")
@@ -275,9 +282,7 @@ class MonerodRedial:
         if self._budget.pending_start is None:
             return
         since, before, reason = self._budget.pending_start
-        if monerod.get("started_at") not in (None, before):
-            await self._finish_pending_start("monerod ran again")
-        elif now - since >= MONEROD_START_RECOVERY_SEC:
+        if now - since >= MONEROD_START_RECOVERY_SEC:
             self._budget.pending_start = None
             logger.warning(
                 "monerod was not started within %d minutes after an automatic restart stopped "
@@ -322,7 +327,8 @@ class MonerodRedial:
             self._budget.count(),
             DAILY_CAP,
         )
-        before = self._monerod_started
+        # The stop can wait on the host lock, so monerod may have run again before it.
+        before = await _started_at(self._monerod_started)
         started = await _start_monerod(self._docker, before)
         audit_reason = f"{reason}: {detail}" if detail else reason
         if stopped and not started and before is not None:
