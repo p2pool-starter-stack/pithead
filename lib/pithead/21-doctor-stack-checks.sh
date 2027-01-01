@@ -40,7 +40,7 @@ check_egress_firewall_installed() {
     enabled=$(env_get TOR_EGRESS_FIREWALL 2>/dev/null)
     [ -n "$enabled" ] || enabled=true
     if [ "$(normalize_bool "$enabled")" != "true" ]; then
-        dr_info tor-egress-firewall "Tor-egress firewall check skipped — opted out (network.tor_egress_firewall=false)."
+        dr_info tor-egress-firewall "Tor-egress firewall check skipped — opted out (network.tor_egress_firewall=false). The container fence is off; only Tor-routed commands are claimed."
         return 0
     fi
     if ! container_is_running tor; then
@@ -61,7 +61,7 @@ check_egress_firewall_installed() {
         fi
         ;;
     1) dr_fail_surface tor-egress-firewall "Tor-only egress firewall is MISSING while the stack runs — clearnet egress is NOT fail-closed. On a DIY host $TOR_EGRESS_BOOT_UNIT restores it at boot, ahead of the containers; see 'systemctl status $TOR_EGRESS_BOOT_UNIT'. Run './pithead up' to reinstall the rules and the unit." "Tor-only egress firewall is MISSING while the stack runs — clearnet egress is NOT fail-closed. This happens after a reboot in which the rules were lost but the containers came back. Restarting this machine reinstalls them." ;;
-    2) dr_fail_surface tor-egress-firewall "Tor-only egress CANNOT be enforced — the $how backend's command is not installed on this host, so nothing is dropping clearnet dials from the stack. Install it and run './pithead up', or set network.tor_egress_firewall=false to acknowledge running without it." "Tor-only egress CANNOT be enforced on this machine — the firewall command it needs is missing, so clearnet dials from the stack are not being dropped." ;;
+    2) dr_fail_surface tor-egress-firewall "Tor-only egress CANNOT be enforced — the $how backend's command is not installed on this host, so nothing is dropping clearnet dials from the stack. Install it and run './pithead up'. A DIY host can instead set network.tor_egress_firewall=false to acknowledge running without it; the appliance cannot." "Tor-only egress CANNOT be enforced on this machine — the firewall command it needs is missing, so clearnet dials from the stack are not being dropped." ;;
     4) dr_fail_surface tor-egress-firewall "Tor-only egress rules are present in DOCKER-USER but NOTHING JUMPS TO IT — the chain is orphaned, so clearnet dials from the stack are NOT being dropped. This is what a container engine that does not add the FORWARD jump (or a firewall manager that removed it) leaves behind. Run './pithead up' to reinstall, and check that the engine manages iptables." "Tor-only egress rules exist but are not being applied to traffic — the firewall chain is not connected, so clearnet dials from the stack are not being dropped. Restarting this machine reinstalls them." ;;
     5) dr_fail_surface tor-egress-firewall "Tor-egress rules are installed, but a rule that is not ours sits ABOVE the DROP in DOCKER-USER — iptables is first-match-wins, so the DROP may never be reached and clearnet egress is NOT provably fail-closed. Inspect with 'sudo iptables -S DOCKER-USER'." "Tor-egress rules are installed, but another firewall rule takes precedence over them, so clearnet egress cannot be confirmed as blocked on this machine." ;;
     *) dr_info_surface tor-egress-firewall "Tor-egress firewall check skipped — reading the rules needs passwordless sudo. Verify manually: '$reread'." "Tor-egress firewall check skipped — the firewall rules could not be read on this machine." ;;
@@ -328,7 +328,7 @@ check_monerod_synchronized() {
     url=$(env_get MONERO_RPC_URL 2>/dev/null)
     [ -n "$url" ] || url="http://127.0.0.1:18081"
     if [ -n "$user" ]; then
-        body=$(curl -fsS --max-time 8 --digest -u "$user:$pass" "$url/get_info" 2>/dev/null)
+        body=$(printf 'user = %s\n' "$(printf '%s:%s' "$user" "$pass" | jq -Rs .)" | curl -fsS --max-time 8 --digest --config - "$url/get_info" 2>/dev/null)
     else
         body=$(curl -fsS --max-time 8 "$url/get_info" 2>/dev/null)
     fi
@@ -356,4 +356,24 @@ check_clearnet_initial_sync() {
     else
         dr_ok clearnet-initial-sync "No clearnet initial sync active — all node P2P is Tor-only."
     fi
+}
+
+check_host_egress_audit() {
+    local arc=0 cj wd
+    cj=$(host_egress_audit_counters) || arc=$?
+    case "$arc" in
+    0)
+        wd=$(printf '%s' "$cj" | jq -r '.would_drop // "unknown"' 2>/dev/null)
+        dr_ok host-egress-audit "Log-only host egress audit (inet $HOST_EGRESS_AUDIT_NFT_TABLE) is loaded — would_drop counter at ${wd:-unknown} flows; the table drops nothing."
+        ;;
+    1)
+        if ! is_appliance && [ ! -r data/egress-map.tsv ]; then
+            dr_info host-egress-audit "Host egress audit check skipped — this install does not include the audit; it loads on the appliance and on source checkouts."
+        else
+            dr_warn_surface host-egress-audit "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine."
+        fi
+        ;;
+    2) dr_info host-egress-audit "Host egress audit check skipped — nft is not installed." ;;
+    *) dr_info host-egress-audit "Host egress audit check skipped — the audit table could not be read on this machine; nothing is dropped." ;;
+    esac
 }

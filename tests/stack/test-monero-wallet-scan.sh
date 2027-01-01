@@ -45,14 +45,14 @@ ws_curl 0 1000
 ws_hc >/dev/null
 assert_eq "wallet healthcheck: unreadable monerod count clears the marker, strict by default (#2720)" "$(ws_marker)" "cleared"
 
-# ws_start reopen: run the real entrypoint on an existing wallet with monero-wallet-rpc stubbed.
 printf '#!/bin/sh\nexit 0\n' >"$WS_BIN/monero-wallet-rpc"
 chmod +x "$WS_BIN/monero-wallet-rpc"
 ws_start() { (
     d="$SANDBOX/ws-start-$1"
     mkdir -p "$d"
     if [ "$1" = reopen ]; then : >"$d/payout-wallet"; fi
-    PATH="$WS_BIN:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+    echo deadbeefdeadbeef >"$d/view-key"
+    PATH="$WS_BIN:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" MONERO_VIEW_KEY_FILE_IN="$d/view-key" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
     if [ -f "$d/.payout-scanning" ]; then echo armed; else echo missing; fi
 ); }
 # test-monero-tari.sh covers arming on create and reopen (#2756). A restart must not re-arm an
@@ -70,11 +70,13 @@ assert_contains "wallet entrypoint keeps the ringdb in the wallet volume (#2720)
 echo "== monero wallet: remote node trust and proxy flags (#2866) =="
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" >"$ARGS_OUT"\nexit 0\n' >"$WS_BIN/monero-wallet-rpc"
 chmod +x "$WS_BIN/monero-wallet-rpc"
+WS_VIEW_KEY=feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface
 ws_args() { (
     d="$SANDBOX/ws-args-$1"
     mkdir -p "$d"
     shift
-    env PAYOUT_SCAN_HEIGHT=100 "$@" PATH="$WS_BIN:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" ARGS_OUT="$d/args" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+    echo "$WS_VIEW_KEY" >"$d/view-key"
+    env PAYOUT_SCAN_HEIGHT=100 "$@" PATH="$WS_BIN:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" MONERO_VIEW_KEY_FILE_IN="$d/view-key" ARGS_OUT="$d/args" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
     tr '\n' ' ' <"$d/args"
 ); }
 local_args="$(ws_args local MONERO_NODE_HOST=172.28.0.26)"
@@ -94,9 +96,10 @@ assert_contains "a proxied wallet passes the flag monero-wallet-rpc requires to 
 assert_not_contains "a direct wallet keeps certificate checks" "$direct_args" "--daemon-ssl-allow-any-cert"
 v6_args="$(ws_args v6 PAYOUT_NODE_REMOTE=true MONERO_NODE_HOST=2001:db8::1)"
 assert_contains "an IPv6 node is bracketed for the wallet" "$v6_args" "--daemon-address [2001:db8::1]:18081"
-key_args="$(ws_args key PAYOUT_NODE_REMOTE=true MONERO_VIEW_KEY=feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface)"
+key_args="$(ws_args key PAYOUT_NODE_REMOTE=true)"
 assert_contains "the view-key wallet stub ran" "$key_args" "--generate-from-json"
 assert_not_contains "no wallet argument carries the view key" "$key_args" "feedface"
+assert_eq "a remote wallet is created with the key from its secret file (#4198)" "$(jq -r .viewkey "$SANDBOX/ws-args-key/gen.json")" "$WS_VIEW_KEY"
 
 ws_curl_log() {
     cat >"$WS_BIN/curl" <<'EOS'
@@ -130,3 +133,12 @@ assert_eq "an unreadable remote node keeps the scan marker armed" "$([ -f "$WS_D
 : >"$WS_DIR/.payout-scanning"
 CURL_LOG="$CURL_LOG" MONERO_NODE_HOST=172.28.0.26 PATH="$WS_BIN:$PATH" WALLET_DIR="$WS_DIR" sh "$ROOT/build/monero/wallet-healthcheck.sh" >/dev/null 2>&1
 assert_eq "an unreadable local node still clears the scan marker" "$([ -f "$WS_DIR/.payout-scanning" ] && echo kept || echo cleared)" cleared
+: >"$SANDBOX/empty-view-key"
+WALLET_DIR="$SANDBOX/ws-empty-view-key" GEN_JSON="$SANDBOX/ws-empty-view-key.json" MONERO_VIEW_KEY_FILE_IN="$SANDBOX/empty-view-key" \
+    PATH="$WS_BIN:$PATH" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+assert_rc "wallet entrypoint refuses an empty view key file (#4198)" "$?" 1
+assert_eq "wallet entrypoint starts no scan with an empty view key file (#4198)" "$([ -f "$SANDBOX/ws-empty-view-key/.payout-scanning" ] || echo gone)" "gone"
+WALLET_DIR="$SANDBOX/ws-no-view-key" GEN_JSON="$SANDBOX/ws-no-view-key.json" MONERO_VIEW_KEY_FILE_IN="$SANDBOX/no-view-key" \
+    PATH="$WS_BIN:$PATH" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+assert_rc "wallet entrypoint refuses a missing view key file (#4198)" "$?" 1
+assert_eq "wallet entrypoint starts no scan with a missing view key file (#4198)" "$([ -f "$SANDBOX/ws-no-view-key/.payout-scanning" ] || echo gone)" "gone"

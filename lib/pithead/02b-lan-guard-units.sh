@@ -153,8 +153,14 @@ EOF
     cat <<EOF
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target docker.service
 EOF
+}
+
+start_lan_guard_hold() {
+    tor_egress_boot_unit_applies && [ -e "$(control_unit_dir)/$LAN_GUARD_HOLD_UNIT" ] && lan_guard_marker_current || return 0
+    sudo systemctl start "$LAN_GUARD_HOLD_UNIT" >/dev/null 2>&1 ||
+        warn "lan-guard:hold-start-failed — could not start $LAN_GUARD_HOLD_UNIT; a Docker restart will not bring the nodes back until it runs."
 }
 
 # Write and enable <unit> with <text>, or leave it when it already matches and is enabled.
@@ -166,7 +172,6 @@ install_lan_guard_unit() { # <unit dir> <unit> <text>
         sudo systemctl daemon-reload && sudo systemctl enable "$2" >/dev/null 2>&1
 }
 
-# Install both units for <port>... and hand compose restart "no"; 1 when either fails. Not --now.
 provision_lan_guard_boot_unit() { # <port>...
     tor_egress_boot_unit_applies || return 0
     local ipt docker unit_dir p c containers=()
@@ -182,6 +187,7 @@ provision_lan_guard_boot_unit() { # <port>...
     install_lan_guard_unit "$unit_dir" "$LAN_GUARD_BOOT_UNIT" "$(render_lan_guard_boot_unit "$ipt" "$PWD/$LAN_GUARD_MARKER" "$@")" &&
         install_lan_guard_unit "$unit_dir" "$LAN_GUARD_HOLD_UNIT" "$(render_lan_guard_hold_unit "$docker" "$ipt" "$@")" ||
         return 1
+    systemctl is-active --quiet "$LAN_GUARD_BOOT_UNIT" || sudo systemctl start "$LAN_GUARD_BOOT_UNIT" >/dev/null 2>&1 || return 1
     for c in "${containers[@]}"; do
         if [ "$c" = tari ]; then export TARI_RESTART=no; else export MONERO_RESTART=no; fi
     done

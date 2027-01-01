@@ -1,3 +1,14 @@
+write_secret_sidecar() {
+    local file="$1" target="$2" enabled="$3" label="$4" tmp foreign ok=false
+    tmp=$(umask 077 && mktemp "$(dirname "$file")/.$(basename "${file%.*}").XXXXXX") || error "Could not create a temp file in $(dirname "$file")."
+    printf '%s\n' "$5" >"$tmp" &&
+        foreign=$(find "$tmp" -maxdepth 0 ! -uid "$APP_UID" -print) &&
+        { [ -z "$foreign" ] || chown "$APP_UID:$APP_GID" "$tmp" 2>/dev/null || sudo chown "$APP_UID:$APP_GID" "$tmp"; } &&
+        mv -fT -- "$tmp" "$target" && ok=true
+    [ "$ok" = true ] || { rm -f "$tmp" && [ "$target" = "$file" ] && [ "$enabled" != true ]; } ||
+        error "Could not write $file owned by uid $APP_UID for the $label; the previous file is kept."
+}
+
 render_env() {
     local target="${1:-$ENV_FILE}" project profile
     profile=$(profile_name)
@@ -75,13 +86,8 @@ render_env() {
         [ "$prep_threads" -gt 8 ] && prep_threads=8
     fi
 
-    # Outbound peer target (#595): over Tor, each outbound peer is roughly one long-lived circuit,
-    # so out-peers is the biggest steady-state knob on Tor's CPU (circuit maintenance + rebuild).
-    # The default STAYS 48 — more peers means more aggregate bandwidth during a Tor initial sync,
-    # and a new operator's first run is exactly that. Once synced, 32 (P2Pool's clearnet
-    # recommendation) cuts monerod's circuit count by a third with no mining impact.
     local out_peers
-    out_peers=$(jq -r '.monero.out_peers // 48' "$CONFIG_FILE")
+    out_peers=$(jq -r '.monero.out_peers // 24' "$CONFIG_FILE")
     if ! [[ "$out_peers" =~ ^[0-9]+$ ]] || [ "$out_peers" -lt 8 ] || [ "$out_peers" -gt 1024 ]; then
         error "monero.out_peers must be an integer between 8 and 1024 (got \"$out_peers\")."
     fi
@@ -125,7 +131,7 @@ render_env() {
     xvb_enabled=$(config_get .xvb.enabled)
     xvb_tor=$(normalize_bool "$(config_bool '.xvb.tor' true)")
     xvb_url=$(jq -r '.xvb.url // empty' "$CONFIG_FILE")
-    [ -z "$xvb_url" ] && xvb_url="na.xmrvsbeast.com:4247"
+    [ -z "$xvb_url" ] && xvb_url="eu.xmrvsbeast.com:4247"
     xvb_donor=$(jq -r '.xvb.donor_id // empty' "$CONFIG_FILE")
     case "$xvb_donor" in
     "" | auto | DYNAMIC_ID) xvb_donor="${MONERO_WALLET:0:8}" ;;
@@ -188,17 +194,10 @@ render_env() {
     # Local time (HH:MM) for the daily digest; default 08:00.
     tg_summary_time=$(jq -r '.telegram.daily_summary_time // "08:00"' "$CONFIG_FILE")
 
-    # Webhook + ntfy alert sinks (#380). Push-only siblings of the Telegram alerter: every alert
-    # also POSTs to each notifications.webhooks URL (as JSON) and to the notifications.ntfy.url
-    # topic (as the message body). All off by default — no URLs, nothing runs. The URLs and the
-    # ntfy token are secrets (webhook query strings often carry tokens): they live only in the
-    # owner-only .env and are never echoed or logged. notifications.tor (default true) keeps the
-    # POSTs on Tor so endpoints see a Tor exit, not this host's IP; false is the LAN carve-out.
-    local notify_webhooks ntfy_url ntfy_token notify_tor
+    local notify_webhooks ntfy_url ntfy_token
     notify_webhooks=$(jq -r '(.notifications.webhooks // []) | join(" ")' "$CONFIG_FILE")
     ntfy_url=$(jq -r '.notifications.ntfy.url // empty' "$CONFIG_FILE")
     ntfy_token=$(jq -r '.notifications.ntfy.token // empty' "$CONFIG_FILE")
-    notify_tor=$(config_bool '.notifications.tor' true)
 
     #     exceed physical RAM and the host OOMs before Tari's own limit ever fires.
     #   - a ~25% reserve (>=2 GB) of what's left, for monerod/p2pool/Tor/the dashboard/the OS/page
@@ -247,19 +246,13 @@ render_env() {
 
     log "Monero block-prep threads: $prep_threads | pool: $pool_type | mode: $MONERO_MODE"
 
-    local tari_secret_file="$PWD/data/tari-wallet-secret.env" tari_secret_tmp tari_foreign tari_secret_ok=false
-    local tari_secret_target="${2:-$tari_secret_file}"
+    local tari_secret_file="$PWD/data/tari-wallet-secret.env" monero_secret_file="$PWD/data/monero-view-key.secret"
     if [ "$target" != "$PITHEAD_ENV_DRYRUN" ]; then
         mkdir -p "$PWD/data"
-        tari_secret_tmp=$(umask 077 && mktemp "$PWD/data/.tari-wallet-secret.XXXXXX") || error "Could not create a temp file in $PWD/data."
-        printf 'MINOTARI_WALLET_VIEW_PRIVATE_KEY=%s\nMINOTARI_WALLET_SPEND_KEY=%s\nMINOTARI_WALLET_PASSWORD=%s\n' \
-            "$TARI_VIEW_KEY" "$TARI_SPEND_PUBLIC_KEY" "$TARI_WALLET_PASSWORD" >"$tari_secret_tmp" &&
-            tari_foreign=$(find "$tari_secret_tmp" -maxdepth 0 ! -uid "$APP_UID" -print) &&
-            { [ -z "$tari_foreign" ] || chown "$APP_UID:$APP_GID" "$tari_secret_tmp" 2>/dev/null || sudo chown "$APP_UID:$APP_GID" "$tari_secret_tmp"; } &&
-            mv -fT -- "$tari_secret_tmp" "$tari_secret_target" && tari_secret_ok=true
-        # An owner that cannot be checked or corrected keeps the previous file, and fails an enabled wallet.
-        [ "$tari_secret_ok" = true ] || { rm -f "$tari_secret_tmp" && [ "$tari_secret_target" = "$tari_secret_file" ] && [ "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" != true ]; } ||
-            error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
+        write_secret_sidecar "$tari_secret_file" "${2:-$tari_secret_file}" "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" "Tari payout wallet" \
+            "$(printf 'MINOTARI_WALLET_VIEW_PRIVATE_KEY=%s\nMINOTARI_WALLET_SPEND_KEY=%s\nMINOTARI_WALLET_PASSWORD=%s' \
+                "$TARI_VIEW_KEY" "$TARI_SPEND_PUBLIC_KEY" "$TARI_WALLET_PASSWORD")"
+        write_secret_sidecar "$monero_secret_file" "${3:-$monero_secret_file}" "${PAYOUT_CONFIRM_ENABLED:-false}" "Monero payout wallet" "$MONERO_VIEW_KEY"
     fi
 
     (
@@ -276,6 +269,7 @@ P2POOL_BACKUP_ARGS_B64=$(dotenv_render_value "$(monero_backup_args)")
 MONERO_BACKUP_NODES=$(dotenv_render_value "$(jq -c '.monero.backup_nodes // []' "$CONFIG_FILE")")
 MONERO_WALLET_ADDRESS=$(dotenv_render_value "$MONERO_WALLET")
 MONERO_VIEW_KEY=$(dotenv_render_value "$MONERO_VIEW_KEY")
+MONERO_VIEW_KEY_FILE=$(dotenv_render_value "$monero_secret_file")
 PAYOUT_SCAN_HEIGHT=$(dotenv_render_value "$PAYOUT_SCAN_HEIGHT")
 PAYOUT_CONFIRM_ENABLED=$(dotenv_render_value "$PAYOUT_CONFIRM_ENABLED")
 WALLET_RPC_USERNAME=wallet
@@ -328,7 +322,6 @@ TELEGRAM_DAILY_SUMMARY_TIME=$(dotenv_render_value "$tg_summary_time")
 NOTIFY_WEBHOOK_URLS=$(dotenv_render_value "$notify_webhooks")
 NTFY_URL=$(dotenv_render_value "$ntfy_url")
 NTFY_TOKEN=$(dotenv_render_value "$ntfy_token")
-NOTIFY_TOR=$(dotenv_render_value "$notify_tor")
 MONERO_MEM_LIMIT=$(dotenv_render_value "$monero_mem_limit")
 P2POOL_URL=$(dotenv_render_value "${NETWORK_PREFIX}.28:3333")
 NETWORK_SUBNET=$(dotenv_render_value "$NETWORK_SUBNET")

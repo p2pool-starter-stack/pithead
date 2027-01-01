@@ -118,6 +118,8 @@ class SourceFetchTest(unittest.TestCase):
         command = command.replace(
             "/usr/local/bin/fetch-go-source", str(ROOT / "os/rootfs/fetch-go-source.sh")
         )
+        command = command.replace("/tools/module-version.sh", str(self.bin / "module-version"))
+        self.write_tool("module-version", f'printf "%s\\n" "{version}"\n')
         self.env[f"{tool.upper()}_COMMIT"] = commit or self.commit
         self.env[f"{tool.upper()}_VERSION"] = version
         return subprocess.run(  # noqa: S603
@@ -186,8 +188,42 @@ class SourceFetchTest(unittest.TestCase):
         result = self.fetch()
         self.assert_clean_failure(result)
         self.assertLess(time.monotonic() - started, 20)
-        self.assertEqual(result.stderr.count("failed (exit 124)"), 3)
+        self.assertEqual(result.stderr.count("failed (exit 124)"), 3, result.stderr)
         self.assertEqual(self.sleep_log.read_text(), "5\n10\n")
+
+    def test_late_cleanup_of_a_killed_attempt_spares_the_next(self):
+        self.write_tool(
+            "timeout",
+            f'echo "$$" > "{self.root}/deadline"\nexec "{shutil.which("timeout")}" "$@"\n',
+        )
+        self.write_tool(
+            "git",
+            f"""cd "{self.root}"
+case " $* " in *" clone "*) ;; *) exec "{shutil.which("git")}" "$@" ;; esac
+await() {{
+    tries=0
+    until [ -e "$1" ] || [ "$tries" -ge 500 ]; do
+        tries=$((tries + 1))
+        "{shutil.which("sleep")}" 0.02 || :
+    done
+}}
+for target; do :; done
+if mkdir killed 2>/dev/null; then
+    trap 'await cloned; rm -rf "$target"; : > cleaned; exit 143' TERM
+    kill -ALRM "$(cat deadline)"
+    await never
+fi
+"{shutil.which("git")}" "$@"
+: > cloned
+await cleaned
+""",
+        )
+        result = self.fetch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.root / "cleaned").exists())
+        self.assertIn("attempt 1/3 failed (exit 124)", result.stderr)
+        self.assertNotIn("attempt 3/3", result.stderr)
+        self.assertEqual((self.destination / "payload").read_text(), "pinned source\n")
 
     def test_wrong_tag_fails_without_retry(self):
         result = self.fetch(version="v2")
@@ -208,7 +244,7 @@ class SourceFetchTest(unittest.TestCase):
         copied = dockerfile.index(
             "COPY os/rootfs/fetch-go-source.sh /usr/local/bin/fetch-go-source"
         )
-        self.assertLess(copied, dockerfile.index("RUN sh /usr/local/bin/fetch-go-source"))
+        self.assertLess(copied, dockerfile.index("sh /usr/local/bin/fetch-go-source https://"))
 
 
 if __name__ == "__main__":
