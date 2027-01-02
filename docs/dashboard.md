@@ -570,8 +570,8 @@ confirmation. Two modes edit the same set of keys and submit the same `{worker, 
 
 Either way, click **Apply to rig**; RigForge validates the change, applies it, and — if the miner
 doesn't come back to a live hashrate — rolls it back on its own. The panel shows the outcome
-(applied / rejected / rolled back — or failed with the rig's reason, when its own rollback
-path broke) and appends it to the history.
+(applied / rejected / rolled back / superseded by a newer change — or failed with the rig's reason,
+when its own rollback path broke) and appends it to the history.
 
 > NOTE: An appliance rig defaults `DONATION` to 0 and honours any value from 0 up; the compiled
 > minimum is 0 from RigForge 1.18.1. Worker Inspect shows the value in the rig's `config.json`, not
@@ -609,7 +609,8 @@ When the rig's [new-release badge](#workers-alive) shows and the rig is editable
 rig…** button appears beside it: arm it, confirm, and the rig upgrades its own RigForge to the
 latest release — the per-worker twin of the stack's one-click upgrade. The rig may rebuild its
 miner (about ten minutes when the XMRig pin changed) and rolls itself back if the miner doesn't
-come back live. The panel shows the outcome (applied / already up to date / rolled back / failed);
+come back live. The panel shows the outcome (applied / already up to date / rolled back / superseded
+by a newer change / failed);
 a repeat click inside the rig's own six-hour upgrade window reads as "throttled — retry later",
 not an error. Like a config apply, the outcome appends to the change history — with the version it
 moved to — so it isn't lost once the dialog closes, and both the hashrate chart above and the
@@ -2016,6 +2017,24 @@ a working system; wallets, settings, and chain data live on the data partition a
 of an update.
 
 ### Rebooting and shutting down the appliance
+
+On an appliance with the control channel on, the **System update** window (the header's
+**OS updates** control) carries **Reboot machine** and **Shut down machine**. A Compose install has
+neither. Each asks for its typed word first. Both are greyed out, with the reason shown, while the
+window is checking, downloading, verifying or installing an update, while the saved update step is
+downloading, installing or reboot-pending, and while this page is still waiting on another request to
+the host, such as **Restart all**, **Reset Tor state**, a backup or a configuration apply. A request
+sent from another browser tab is not seen here. The buttons are not shown while a new version is
+being verified after its reboot.
+
+After a reboot is accepted the window stays open and the page reloads itself once the machine
+answers from a new boot, then says the machine is back. The host stops the stack before it reboots,
+so the dashboard can still answer for a while; an answer from the old boot does not reload the page.
+If the host reports that the reboot failed, its reason is shown. After a shutdown is accepted the
+window says the machine has shut down and stays off until you press its power button, and it does
+not try to reconnect. If the dashboard stops answering before the host has confirmed the shutdown,
+the window says so and asks you to check the machine. A refusal by the host is shown in place of
+either message.
 
 The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
 appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only

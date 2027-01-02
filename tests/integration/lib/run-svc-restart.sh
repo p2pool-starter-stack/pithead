@@ -10,6 +10,23 @@ _svc_restart_request() {
     SVC_RESTART_STATUS="$(_wait_control_status "$cdir" "$id" "" "${3:-120}" || echo timeout)"
 }
 
+_svc_restart_dashboard_api() {
+    rx "sed -n 's/^DASHBOARD_PROXY_SECRET=/X-Pithead-Proxy-Secret: /p' .env | curl -sS --max-time 15 --noproxy '*' --header @- $1" 2>/dev/null
+}
+
+_power_route_diy_rows() {
+    local cdir="$1" id status
+    it_step "power route on a DIY stack: the intent is submitted and the host refuses it (#4085)…"
+    id="$(_svc_restart_dashboard_api "-X POST -H 'Content-Type: application/json' -H 'X-Pithead-Control: 1' --data '{\"action\":\"power-reboot\",\"confirm\":\"REBOOT\"}' http://127.0.0.1:8000/api/control/power" | jq -r '.id // empty' 2>/dev/null)"
+    assert_ne "the dashboard's power route submits an intent (#4085)" "$id" ""
+    status="$(_wait_control_status "$cdir" "${id:-none}" "" 120 || echo timeout)"
+    assert_eq "the host rejects a power action off the appliance (#4085)" "$status" "rejected"
+    assert_contains "the power refusal names the appliance (#4085)" \
+        "$(rx "jq -r '.error // empty' $(quote_arg "$cdir/results/$id.json") 2>/dev/null")" "apply only to a Pithead OS appliance"
+    assert_eq "a DIY dashboard has no appliance state, so it renders no power control (#4085)" \
+        "$(_svc_restart_dashboard_api http://127.0.0.1:8000/api/state | jq -r '[.control_enabled, .os_update] | tojson' 2>/dev/null)" "[true,null]"
+}
+
 run_svc_restart() {
     # shellcheck disable=SC2034
     IT_CURRENT_SCENARIO="svc-restart"
@@ -32,6 +49,7 @@ run_svc_restart() {
     if [ -z "$cdir" ] || ! rx "systemctl is-enabled pithead-control.path >/dev/null 2>&1"; then
         it_fail "control runner is installed for the svc-restart phase (#4062)" "CONTROL_DIR unset or pithead-control.path not enabled; see $OUT_DIR/svc-restart.apply.log"
     else
+        _power_route_diy_rows "$cdir"
         local started_before started_after
         started_before="$(rx 'docker inspect xmrig-proxy --format "{{.State.StartedAt}}"' 2>/dev/null)"
         it_step "svc-restart xmrig-proxy through the control spool…"

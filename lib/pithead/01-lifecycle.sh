@@ -77,8 +77,10 @@ resolve_pull_policy() {
 compose_up() {
     local build_args=()
     is_source_checkout || build_args+=(--no-build)
+    local proxy_rules=build/socket-proxy/haproxy.cfg.template
+    chmod a+r "$proxy_rules" 2>/dev/null || [ ! -e "$proxy_rules" ] || [ -n "$(find -L "$proxy_rules" -perm -0004)" ] ||
+        warn "The dashboard may not be able to watch, start or stop containers: not every user can read $proxy_rules. Run: sudo chmod a+r '$PWD/$proxy_rules'"
     lan_guard_prepare_up || return 1
-    # Reapply egress above the LAN jump; retain choice markers until live removal is proved.
     local egress_rc=0 choice_marker selected_ips firewall_enabled choice_active=0
     choice_marker=$(tor_egress_choice_marker)
     selected_ips=$(tor_egress_sync_ips)
@@ -242,6 +244,7 @@ stack_up() {
     apply_tor_egress_firewall
     provision_egress_check_units
     provision_lan_guard_check_units
+    lan_guard_forget_crashes
     verify_release_images
     if [ "${PITHEAD_HOLD_CHAIN:-0}" = 1 ]; then
         local dashboard_dir
