@@ -26,7 +26,8 @@ tor_egress_choice_active() {
     xvb) [ "$(env_get XVB_ENABLED 2>/dev/null)" = true ] &&
         [ "$(env_get XVB_TOR_ENABLED 2>/dev/null)" = false ] ;;
     donation) [ "$(env_get DONATION_ENABLED 2>/dev/null)" = true ] &&
-        [ "$(env_get DONATION_TOR_ENABLED 2>/dev/null)" = false ] ;;
+        [ "$(env_get DONATION_TOR_ENABLED 2>/dev/null)" = false ] &&
+        donation_destination_is_clearnet ;;
     *) tor_egress_choice_active p2pool || tor_egress_choice_active xvb || tor_egress_choice_active donation ;;
     esac
 }

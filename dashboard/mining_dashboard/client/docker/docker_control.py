@@ -86,7 +86,9 @@ class DockerControl:
             defer_if_busy=defer_if_busy,
         )
 
-    async def start(self, container, quiet=False, request_timeout=None, queue_if_busy=False):
+    async def start(
+        self, container, quiet=False, request_timeout=None, queue_if_busy=False, only_if=None
+    ):
         return await self._post(
             f"/containers/{container}/start",
             params=None,
@@ -95,6 +97,7 @@ class DockerControl:
             quiet=quiet,
             request_timeout=request_timeout,
             queue_if_busy=queue_if_busy,
+            only_if=only_if,
         )
 
     async def _post(
@@ -108,6 +111,7 @@ class DockerControl:
         defer_if_busy=False,
         queue_if_busy=False,
         queued=False,
+        only_if=None,
     ) -> bool:
         if action == "start" and not queued and container in self._pending_starts:
             return False
@@ -124,12 +128,15 @@ class DockerControl:
             if defer_if_busy:
                 raise LockBusy(container, action) from None
             if queue_if_busy:
-                self._queue(path, params, action, container, quiet, request_timeout)
+                self._queue(path, params, action, container, quiet, request_timeout, only_if)
             return False
         except OSError as e:
             logger.error(f"Container {container} {action} refused: pithead lock unavailable: {e}")
             return False
         try:
+            if only_if is not None and not await only_if():
+                logger.info(f"Container {container} {action} not sent: its state changed.")
+                return False
             async with aiohttp.ClientSession() as session:
                 async with session.post(
                     url, params=params, timeout=request_timeout or self.timeout
@@ -155,12 +162,21 @@ class DockerControl:
         finally:
             lock.close()
 
-    def _queue(self, path, params, action, container, quiet, request_timeout):
+    def _queue(self, path, params, action, container, quiet, request_timeout, only_if):
         logger.warning(
             f"Container {container} {action} will be sent once the pithead lock is free."
         )
         task = asyncio.create_task(
-            self._post(path, params, action, container, quiet, request_timeout, queued=True)
+            self._post(
+                path,
+                params,
+                action,
+                container,
+                quiet,
+                request_timeout,
+                queued=True,
+                only_if=only_if,
+            )
         )
         self._pending_starts[container] = task
         task.add_done_callback(lambda _task: self._pending_starts.pop(container, None))

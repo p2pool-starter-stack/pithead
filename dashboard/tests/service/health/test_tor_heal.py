@@ -298,8 +298,6 @@ class TestCheck:
         assert docker.calls == [("stop", "tor"), ("start", "tor")]
 
     async def test_failed_monerod_cycle_warns_but_keeps_the_tor_attempt(self, caplog):
-        # monerod failing to cycle must not refund the tor budget slot — the tor restart DID
-        # happen; the warning points at the manual leg and the stale alert is the backstop.
         class _MonerodFailingDocker(_FakeDocker):
             async def start(self, container, **kwargs):
                 self.calls.append(("start", container))
@@ -317,6 +315,7 @@ class TestCheck:
                 return_value={"status": "applied"},
             ),
             caplog.at_level("WARNING", logger="TorHeal"),
+            patch("mining_dashboard.service.health.monerod_redial.asyncio.sleep"),
         ):
             await h.check()
             for _ in range(MAX_ATTEMPTS + 1):

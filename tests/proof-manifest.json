@@ -8298,6 +8298,7 @@
         "dashboard/tests/service/health/test_mining_guard.py",
         "dashboard/tests/service/health/test_monero_health.py",
         "dashboard/tests/service/health/test_monerod_redial.py",
+        "dashboard/tests/service/health/test_monerod_start_recovery.py",
         "dashboard/tests/service/health/test_node_alert.py",
         "dashboard/tests/service/health/test_node_health.py",
         "dashboard/tests/service/health/test_observe_tari.py",
@@ -9678,6 +9679,14 @@
         "pull_request",
         "push"
       ],
+      "harness_calls": {
+        "tests/stack/standalone/test_tor_recovery.sh": []
+      },
+      "harness_sources": {
+        "tests/stack/standalone/test_tor_recovery.sh": [
+          "tests/stack/standalone/tor-recovery-operator-cases.sh"
+        ]
+      },
       "id": "shell/shell-standalone-shard",
       "job": "shell-standalone-shard",
       "make_targets": [
@@ -10018,6 +10027,7 @@
         "tests/stack/standalone/test_tor_reset.sh",
         "tests/stack/standalone/test_tor_saturated_fixture.py",
         "tests/stack/standalone/test_tor_unsaturated_reset.sh",
+        "tests/stack/standalone/tor-recovery-operator-cases.sh",
         "tests/watch/test-find-open-issue.sh",
         "tests/watch/test-pin-watch-report.sh",
         "tests/watch/test-stale-bump-branches.sh",

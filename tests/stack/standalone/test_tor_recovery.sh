@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/pithead-tor-recovery.XXXXXX")
 WORK=$(cd "$WORK" && pwd -P)
-trap 'chmod 700 "$WORK/tor" 2>/dev/null || true; chmod 700 "$WORK/tor/p2pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'chmod 700 "$WORK/cli-control" 2>/dev/null || true; chmod 700 "$WORK/tor" 2>/dev/null || true; chmod 700 "$WORK/tor/p2pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 # shellcheck source=lib/pithead/02e-tor-recovery.sh
 source "$ROOT/lib/pithead/02e-tor-recovery.sh"
 # shellcheck source=lib/pithead/02f-tor-recovery-reasons.sh
@@ -40,7 +40,6 @@ evidence)
     tor_recovery_bootstrap_stalled() { return 1; }
     ;;
 esac
-# Direct dispatch under production errexit, never in an if/|| that disables it.
 main tor-recover "$MODE"
 printf 'continued\n'
 SH
@@ -54,7 +53,9 @@ cli_case() { # <case> <mode> <status> <message> <unexpected diagnostic: yes/no>
     cooldown) date +%s >"$WORK/cli-control/tor-recovery-at" ;;
     invalid-cooldown) printf 'invalid\n' >"$WORK/cli-control/tor-recovery-at" ;;
     esac
+    eval "${PREPARE:-}"
     output=$(bash "$WORK/cli-fixture.sh" "$ROOT/pithead" "$scenario" "$mode" "$WORK" 2>&1) || rc=$?
+    chmod 700 "$WORK/cli-control"
     [ "$rc" = "$expected" ] || {
         printf '%s: expected exit %s, got %s\n%s\n' "$scenario" "$expected" "$rc" "$output" >&2
         exit 1
@@ -83,7 +84,6 @@ for mode in check apply; do
 done
 cli_case cooldown apply 1 'six-hour cooldown is active' no
 cli_case ordinary check 0 'Read-only check passed' no
-# A sourced caller still receives a nonzero refusal rather than an exit from its shell.
 source_output=$(bash -c 'source "$1"; tor_recovery_refusal; printf "caller retained\n"' _ "$ROOT/pithead")
 [ "$source_output" = 'caller retained' ]
 sudo() { "$@"; }
@@ -95,7 +95,6 @@ printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/sta
 bad='{"status":"OK","synchronized":false,"height":42,"outgoing_connections_count":0}'
 good='{"status":"OK","synchronized":true,"height":43,"outgoing_connections_count":2}'
 tor_recovery_signature "$WORK/tor/state" "$bad" "$bad"
-# monerod keeps synchronized=true after losing every peer (#3033): peerless at one height is still stalled.
 stale_sync='{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":0}'
 tor_recovery_signature "$WORK/tor/state" "$stale_sync" "$stale_sync"
 moved='{"status":"OK","synchronized":true,"height":43,"outgoing_connections_count":0}'
@@ -239,6 +238,8 @@ chmod 600 "$WORK/tor/p2pool/hs_ed25519_secret_key"
 [ "$(tail -1 "$WORK/audit")" = applied ]
 if tor_recover apply; then exit 1; fi
 [ "$(wc -l <"$WORK/actions" | tr -d ' ')" = 3 ]
+# shellcheck source=tests/stack/standalone/tor-recovery-operator-cases.sh
+source "$ROOT/tests/stack/standalone/tor-recovery-operator-cases.sh"
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
 rm "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"

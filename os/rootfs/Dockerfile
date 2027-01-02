@@ -93,10 +93,7 @@ RUN set -e; \
 # STACK_VERSION tag's copy when that tag exists, else the tree's (#1215, staged by build-image.sh).
 COPY os/rootfs/BUILD_COMMIT os/build/stage/docker-compose.yml os/build/stage/COMPOSE_SOURCE /opt/pithead/
 COPY pithead pithead-completion.bash VERSION config.reference.json config.core-keys.json config.minimal.json cosign.pub /opt/pithead/
-# ONLY the build/ paths services bind-mount at runtime (config templates and wrapper entrypoints).
-# dashboard/Dockerfile isn't among them (moved out of build/, #1106; see
-# KNOWN-ISSUES.md) — is_source_checkout() keys off its presence here, so shipping one by accident
-# would make the appliance think it's a dev checkout, tag :dev, never pull, and SKIP cosign.
+COPY dashboard/mining_dashboard/config/donation.json /opt/pithead/dashboard/mining_dashboard/config/donation.json
 COPY build/monero/bitmonero.conf.template /opt/pithead/build/monero/bitmonero.conf.template
 COPY build/tari/ /opt/pithead/build/tari/
 COPY build/tari-wallet/ /opt/pithead/build/tari-wallet/

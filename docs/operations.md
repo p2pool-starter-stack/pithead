@@ -1215,6 +1215,10 @@ identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a runn
 after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
 that existing node once Tor is healthy. The command verifies Tor health and Monero peers and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
+Run `apply` as the user who owns the control directory, with sudo rights for Tor state, or run
+the whole command with sudo. The command replaces a cooldown record and appends to an audit log
+that the root control runner left behind. A caller who cannot write the control directory is
+refused before Tor is stopped, with the record's path.
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
@@ -1330,8 +1334,13 @@ the dashboard logs once that it has stopped, and the manual fix stays:
 ```
 
 Only a running local monerod is cycled: a stopped one (held by the LAN-access guard on a DIY host, see #2749)
-is never started, and a remote node is never touched. The cap and spacing are held in the dashboard's
-memory, so a dashboard restart clears them.
+is never started, and a remote node is never touched. The one exception is a monerod that an automatic
+restart stopped itself and could not start after three requests: once per check the dashboard sends the
+start again, for up to 30 minutes, then gives up and leaves the manual fix above. It sends none once
+monerod has run again or been removed, while its state cannot be read, or where Docker does not restart
+the node (the LAN-access guard's setting). It cannot tell a `docker stop` of the already stopped container
+from its own stop. The cap, spacing and any pending start are held in the dashboard's memory, so a
+dashboard restart clears them.
 
 The clocks start when the dashboard first sees the node and again whenever it stops answering, so
 a dashboard restart or a monerod restart never reads as a stall; a node that does not answer shows
