@@ -105,6 +105,10 @@ compose_up() {
     local rc=0
     lan_guard_compose_up "${build_args[@]}" "$@" || rc=$?
     restore_recreate_names
+    if [ "$rc" = 0 ] && [ "${LAN_GUARD_FALLBACK:-0}" = 1 ]; then
+        warn "lan-guard:degraded — requested LAN binding(s) ${LAN_GUARD_FALLBACK_BINDINGS:-} are held on 127.0.0.1, so they are not reachable on the LAN."
+        return "${COMPOSE_UP_DEGRADED_RC:-3}"
+    fi
     return "$rc"
 }
 
@@ -182,7 +186,7 @@ scope_keep_running() { # <compose up flags and services...>
 
 compose_up_checked() {
     local tmp out rc _attempt
-    COMPOSE_UP_ERROR=""
+    COMPOSE_UP_ERROR="" COMPOSE_UP_DEGRADED_RC=""
     if [ -n "${PITHEAD_KEEP_RUNNING:-}" ]; then
         scope_keep_running "$@" || return 1
         [ "${#KEEP_SCOPED_ARGS[@]}" -gt 0 ] || return 0
@@ -213,9 +217,8 @@ compose_up_checked() {
         out="$(<"$tmp")"
         rm -f "$tmp"
         [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
         case "$out" in
-        # #3300: a stop that outlives its grace period is SIGKILLed and Podman answers 500 on the exit
-        # file; the container is stopped by the second pass.
         *"must be in Created or Stopped state to be started"* | *"timed out waiting for file /run/libpod/exits/"*)
             [ "$_attempt" -eq 1 ] && {
                 warn "Compose hit a container still changing state after a prior recreate — retrying once in 3s."
@@ -243,6 +246,7 @@ stack_up() {
     provision_egress_check_units
     provision_lan_guard_check_units
     verify_release_images
+    STACK_UP_RC=0
     if [ "${PITHEAD_HOLD_CHAIN:-0}" = 1 ]; then
         local dashboard_dir
         dashboard_dir=$(env_get DASHBOARD_DATA_DIR)
@@ -254,12 +258,12 @@ stack_up() {
         [ -n "$services" ] || error "Could not list compose services for the chain hold."
         log "Data migration pending — holding chain services ($REVENUE_CHAIN_CONTAINERS) until the slot commits."
         services=$(printf '%s\n' "$services" | grep -vxF "${filter[@]}")
-        # shellcheck disable=SC2086 # word-splitting the service list is the point
-        if ! compose_up_checked -d $services; then
-            error "Stack failed to start — see the error above."
-        fi
-    elif ! compose_up_checked -d; then
-        error "Stack failed to start — see the error above."
+        # shellcheck disable=SC2086
+        compose_up_checked -d $services || STACK_UP_RC=$?
+        [ "$STACK_UP_RC" = 0 ] || [ "$STACK_UP_RC" = 3 ] || error "Stack failed to start — see the error above."
+    else
+        compose_up_checked -d || STACK_UP_RC=$?
+        [ "$STACK_UP_RC" = 0 ] || [ "$STACK_UP_RC" = 3 ] || error "Stack failed to start — see the error above."
     fi
     if is_appliance; then
         reconcile_compose_images || error "Stack failed to converge containers to their declared images."
@@ -267,7 +271,11 @@ stack_up() {
     if [ "${PITHEAD_HOLD_CHAIN:-0}" != 1 ] && [ "${PITHEAD_DEFER_LOCAL_MINER:-0}" != 1 ]; then
         provision_local_miner || true
     fi
-    log "Stack started successfully!"
+    if [ "$STACK_UP_RC" = 3 ]; then
+        log "Stack started, but requested LAN binding(s) $(lan_guard_published | paste -sd' ') are held on 127.0.0.1."
+    else
+        log "Stack started successfully!"
+    fi
     print_clearnet_banner
     announce_dashboard_url
     print_first_run_epilogue

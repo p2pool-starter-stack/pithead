@@ -25,14 +25,17 @@ LAN_GUARD_NFT_TABLE="pithead_lan"
 LAN_GUARD_SOURCES="127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10"
 # <.env bind key>:<port>. The ports are fixed on both sides in docker-compose.yml and the quadlet units.
 LAN_GUARD_BINDS="MONERO_RPC_BIND:18081 MONERO_ZMQ_BIND:18083 TARI_GRPC_BIND:18142"
-# The host's boot id, kept only while the rule is live (#2749). The node entrypoints (./data/lan-guard,
-# read-only) refuse a LAN bind unless it matches the running boot, so a reboot invalidates it. The
-# boot unit's copy is root's; replace it through a sibling temp file so a timer never sees a gap.
 LAN_GUARD_MARKER="data/lan-guard/enforced"
 BOOT_ID_FILE="${PITHEAD_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
+lan_guard_marker_dir() {
+    local dir="${LAN_GUARD_MARKER%/*}"
+    mkdir -p "$dir" 2>/dev/null || return 1
+    [ -w "$dir" ] && return 0
+    sudo -n chown "$(id -u):$(id -g)" "$dir" 2>/dev/null && [ -w "$dir" ]
+}
 lan_guard_mark() {
     local tmp
-    mkdir -p "${LAN_GUARD_MARKER%/*}" || return 1
+    lan_guard_marker_dir || return 1
     tmp=$(mktemp "${LAN_GUARD_MARKER}.XXXXXX") || return 1
     if ! cat "$BOOT_ID_FILE" >"$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$LAN_GUARD_MARKER"; then
         rm -f "$tmp"
@@ -236,10 +239,9 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     LAN_GUARD_STAGED=0
     LAN_GUARD_STOPPED_SERVICES=()
     LAN_GUARD_FALLBACK=0
-    # Compose defaults to "no"; provision_lan_guard_boot_unit sets it where it counts. The nodes
-    # bind-mount the marker dir, and podman does not create a missing bind source.
+    LAN_GUARD_FALLBACK_BINDINGS=""
     export MONERO_RESTART=unless-stopped TARI_RESTART=unless-stopped
-    mkdir -p "${LAN_GUARD_MARKER%/*}" 2>/dev/null || true
+    lan_guard_marker_dir 2>/dev/null || true
     if [ "$#" -gt 0 ]; then
         watched=$(printf '%s\n' "$@")
     else
@@ -267,10 +269,8 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     fi
     if [ "$rc" = 0 ]; then
         lan_guard_enforced "${ports[@]}" || rc=$?
-        # 4 before the first network exists: Docker adds the FORWARD jump when compose creates it.
         if [ "$rc" = 4 ]; then
             LAN_GUARD_STAGED=1
-            LAN_GUARD_FALLBACK=1
             rc=0
         fi
     fi
@@ -299,6 +299,7 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     }
     for kp in $published; do export "${kp%%:*}=127.0.0.1"; done
     LAN_GUARD_FALLBACK=1
+    LAN_GUARD_FALLBACK_BINDINGS="${published% }"
     warn "lan-guard:not-installed — could not enforce LAN-only sources on port(s) ${ports[*]} ($(lan_guard_reason "$rc")). Holding them on 127.0.0.1 until it can; see './pithead doctor'."
 }
 

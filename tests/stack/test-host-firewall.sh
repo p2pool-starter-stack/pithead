@@ -12,3 +12,5 @@ source "$HERE/firewall/lan-guard-entrypoints.sh" || return $?
 source "$HERE/firewall/lan-guard-first-network.sh" || return $?
 # shellcheck source=tests/stack/firewall/lan-guard-teardown.sh
 source "$HERE/firewall/lan-guard-teardown.sh" || return $?
+# shellcheck source=tests/stack/firewall/lan-guard-status.sh
+source "$HERE/firewall/lan-guard-status.sh" || return $?

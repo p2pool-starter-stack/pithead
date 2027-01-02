@@ -132,6 +132,8 @@ source "$HERE/lib/run-connection-announcements.sh" || exit $?
 source "$HERE/lib/run-reset-restore.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-support-bundle.sh
 source "$HERE/lib/run-support-bundle.sh" || exit $?
+# shellcheck source=tests/integration/lib/onion-lan-proof.sh
+source "$HERE/lib/onion-lan-proof.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-lifecycle.sh
 source "$HERE/lib/run-lifecycle.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-reset-dashboard.sh

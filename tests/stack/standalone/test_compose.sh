@@ -421,6 +421,13 @@ jq_assert "internal p2pool stratum stays :3333 under a custom port (#172)" \
 jq_assert "proxy upstream (P2POOL_URL) stays the internal :3333 (#172)" \
     '.services["xmrig-proxy"].command | any(. == "172.28.0.28:3333")' "$PORT_JSON"
 
+ONION_ENV="$(mktemp)"
+sed 's/^TARI_ONION_ADDRESS=.*/TARI_ONION_ADDRESS=moved.onion/' "$ENV_FILE" >"$ONION_ENV"
+ONION_JSON="$(docker compose --env-file "$ONION_ENV" -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null)"
+rm -f "$ONION_ENV"
+jq_assert "a changed Tari onion address changes the tari definition, so compose recreates it (#2951)" \
+    '.services.tari.environment.TARI_ONION_ADDRESS == "moved.onion"' "$ONION_JSON"
+
 if [ "$fails" -ne 0 ]; then
     echo "  ✗ $fails hardening check(s) failed"
     exit 1

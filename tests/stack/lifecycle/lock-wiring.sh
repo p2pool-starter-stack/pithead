@@ -27,6 +27,7 @@ SUDOEOF
 chmod +x "$LKW/bin/sudo"
 lock_wiring_fixture() {
     mkdir -p "$1/data/tor" "$1/data/dashboard"
+    seed_node_onion_state "$1/data/tor"
     cat >"$1/.env" <<'ENVEOF'
 TOR_EGRESS_FIREWALL=false
 MONERO_ONION_ADDRESS=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion

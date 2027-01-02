@@ -23,7 +23,7 @@ apply_retry_run() {
     STACK="$STACK" AR="$AR" AR_LOG="$AR_LOG" NEXT_WALLET="$wallet" \
         NEXT_MONERO_HOST="$monero_host" NEXT_TARI_MODE="$tari_mode" \
         INJECT_FAIL="$inject_fail" COMPOSE_FAIL="$compose_fail" APPLY_YES="$assume_yes" \
-        MARKER_WRITE_FAIL="${MARKER_WRITE_FAIL:-0}" \
+        MARKER_WRITE_FAIL="${MARKER_WRITE_FAIL:-0}" NEXT_TOR_DIR="${NEXT_TOR_DIR:-}" \
         "$BASH" -Eeuo pipefail -s <<'EOF'
 cd "$AR"
 # shellcheck disable=SC1090
@@ -46,7 +46,8 @@ render_env() {
         "MONERO_WALLET_ADDRESS=$NEXT_WALLET" \
         "MONERO_NODE_HOST=$NEXT_MONERO_HOST" \
         "TARI_MODE=$NEXT_TARI_MODE" \
-        "DASHBOARD_DATA_DIR=$AR/data/dashboard" >"${1:-$ENV_FILE}"
+        "DASHBOARD_DATA_DIR=$AR/data/dashboard" \
+        ${NEXT_TOR_DIR:+"TOR_DATA_DIR=$NEXT_TOR_DIR"} >"${1:-$ENV_FILE}"
 }
 describe_change() { printf 'DEST\t%s changed\n' "$1"; }
 mutation_lock_acquire() { :; }
@@ -64,7 +65,7 @@ echo() {
 }
 carry_dashboard_data_move() { :; }
 lan_guard_arm_transition() { return 0; }
-provision_node_onions() { :; }
+provision_node_onions() { printf 'onions:%s\n' "$1" >>"$AR_LOG"; }
 inject_service_configs() {
     printf 'inject\n' >>"$AR_LOG"
     [ "$INJECT_FAIL" -eq 0 ] || return 23
@@ -183,3 +184,51 @@ for scope in rearm-tari-only rearm-sync-gate; do
     assert_eq "$scope marker write failure reaches no injection" "$(apply_retry_count inject)" 0
     assert_eq "$scope marker write failure cleans its staging file" "$(find "$AR" -name '.env.apply-incomplete.*' | wc -l)" 0
 done
+
+apply_retry_reset
+printf 'TOR_DATA_DIR=%s\n' "$AR/tor-old" >>"$AR/.env"
+NEXT_TOR_DIR="$AR/tor-new" apply_retry_run identity-a identity-a local 0 1 >/dev/null 2>&1
+assert_rc "moved Tor data compose failure is red" "$?" 1
+assert_eq "moved Tor data asks for onion reconciliation" "$(apply_retry_count onions:1)" 1
+assert_eq "moved Tor data compose failure retains the reconciliation" "$(cat "$AR/.env.apply-incomplete" 2>/dev/null)" reconcile-tor-onions
+: >"$AR_LOG"
+NEXT_TOR_DIR="$AR/tor-new" apply_retry_run >/dev/null 2>&1
+assert_rc "moved Tor data retry succeeds" "$?" 0
+assert_eq "moved Tor data retry asks for onion reconciliation again" "$(apply_retry_count onions:1)" 1
+
+apply_retry_reset
+NEXT_TOR_DIR="$AR/tor-new" apply_retry_run >/dev/null 2>&1
+assert_rc "first recorded Tor data folder applies" "$?" 0
+assert_eq "first recorded Tor data folder is not a move" "$(apply_retry_count onions:0)" 1
+
+upg_tor_moved() {
+    (
+        mkdir -p "$AR/upg-tor" && cd "$AR/upg-tor" || exit
+        # shellcheck disable=SC1090
+        source "$STACK"
+        set +e
+        printf '%s\n' "$1" >.env
+        require_env() { :; }
+        ensure_onion_password() { :; }
+        parse_and_validate_config() { :; }
+        load_preserved_state() { :; }
+        ensure_directories() { :; }
+        resolve_dashboard_host() { :; }
+        render_env() { printf 'TOR_DATA_DIR=/tor-new\n' >"$1"; }
+        tari_upgrade_space_precheck() { :; }
+        provision_node_onions() { echo "moved:$1"; }
+        inject_service_configs() { :; }
+        generate_caddyfile() { :; }
+        provision_control_runner() { :; }
+        migrate_compose_project() { :; }
+        is_source_checkout() { return 1; }
+        log() { :; }
+        docker() { :; }
+        apply_tor_egress_firewall() { :; }
+        compose_up_checked() { :; } && wait_services_healthy() { return 0; }
+        stack_upgrade
+    ) 2>/dev/null | grep '^moved:'
+}
+assert_eq "upgrade reconciles onions when the Tor data folder moved (#2951)" "$(upg_tor_moved TOR_DATA_DIR=/tor-old)" "moved:1"
+assert_eq "upgrade reads no move from an .env with no Tor data folder (#2951)" "$(upg_tor_moved OTHER=1)" "moved:0"
+unset -f upg_tor_moved

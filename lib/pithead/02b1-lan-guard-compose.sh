@@ -97,10 +97,14 @@ finish_lan_guard_after_up() { # <original compose up arguments>
     for p in $(lan_guard_watched_ports); do ports+=("$p"); done
     lan_guard_enforced "${ports[@]}" || check_rc=$?
     if [ "$check_rc" != 0 ]; then
+        LAN_GUARD_FALLBACK=1
+        LAN_GUARD_FALLBACK_BINDINGS="$(lan_guard_published | paste -sd' ')"
         warn "lan-guard:not-installed — LAN-only rule stayed inactive after compose up ($(lan_guard_reason "$check_rc")); node ports stay on 127.0.0.1."
         return 0
     fi
     lan_guard_mark 2>/dev/null || {
+        LAN_GUARD_FALLBACK=1
+        LAN_GUARD_FALLBACK_BINDINGS="$(lan_guard_published | paste -sd' ')"
         warn "lan-guard:marker-kept — could not write $LAN_GUARD_MARKER; node ports stay on 127.0.0.1."
         return 0
     }

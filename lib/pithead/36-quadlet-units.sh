@@ -139,7 +139,7 @@ Network=mining.network
 IP=$prefix.27
 User=1000:1000
 DNS=127.0.0.1
-Environment=WAIT_FOR_TOR=1 $(_qenvq TARI_CLEARNET_SYNC)
+Environment=WAIT_FOR_TOR=1 $(_qenvq TARI_CLEARNET_SYNC) $(_qenvq TARI_ONION_ADDRESS)
 Entrypoint=/var/tari/config/entrypoint.sh
 Exec=--disable-splash-screen --non-interactive
 Volume=$(_qenv TARI_DATA_DIR):/var/tari/node

@@ -161,8 +161,11 @@ done
 assert_eq "#2627: tari runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QLOCAL/tari.container")" "1"
 assert_contains "local render passes TARI_MODE to the dashboard" \
     "$(sed -n 's/^Environment=//p' "$QLOCAL/dashboard.container")" '"TARI_MODE=local"'
-# The payout-confirm variant (bench-proven 2026-07-24): both wallet profiles, 13 files, the
-# dashboard gains the payout env keys only in this set (the others stay byte-identical).
+QMOVED="$SANDBOX/quadlet-tari-onion-out"
+sed 's/^TARI_ONION_ADDRESS=.*/TARI_ONION_ADDRESS=moved-tari-onion.onion/' "$ROOT/os/quadlet/local/fixture.env" >"$SANDBOX/tari-onion.env"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/tari-onion.env" "$QMOVED" >/dev/null
+assert_contains "a changed Tari onion address changes the tari unit (#2951)" \
+    "$(sed -n 's/^Environment=//p' "$QMOVED/tari.container")" '"TARI_ONION_ADDRESS=moved-tari-onion.onion"'
 QPAY="$SANDBOX/quadlet-payout-out"
 run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/payout/fixture.env" "$QPAY" >/dev/null
 for f in mining.network proxy.network tor.container monerod.container tari.container \

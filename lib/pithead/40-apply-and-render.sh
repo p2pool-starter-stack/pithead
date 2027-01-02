@@ -194,12 +194,13 @@ apply() {
         [ -n "$key" ] && changed+=("$key")
     done < <(env_changed_keys "$ENV_FILE" "$newenv")
 
-    local apply_marker="${ENV_FILE}.apply-incomplete" incomplete=0 rearm_sync_gate=0
+    local apply_marker="${ENV_FILE}.apply-incomplete" incomplete=0 rearm_sync_gate=0 tor_moved=0
     [ -f "$apply_marker" ] && incomplete=1
     local caddy_marker="${ENV_FILE}.caddy-restart-pending" caddy_pending=0
     [ -f "$caddy_marker" ] && caddy_pending=1
     grep -qx rearm-tari-only "$apply_marker" 2>/dev/null && rearm_sync_gate=2
     grep -qx rearm-sync-gate "$apply_marker" 2>/dev/null && rearm_sync_gate=1
+    grep -qx reconcile-tor-onions "$apply_marker" 2>/dev/null && tor_moved=1
 
     local destructive=0 caddy_changed=0 caddy_before="" caddy_had=0 wallet_keys=() line flag msg
     local dashboard_data_dir_old=""
@@ -207,6 +208,7 @@ apply() {
         echo ""
         log "The following changes will be applied:"
         for key in "${changed[@]}"; do
+            [ "$key" != TOR_DATA_DIR ] || [ -z "$(env_get_file "$ENV_FILE" "$key")" ] || tor_moved=1
             case "$key" in MONERO_WALLET_ADDRESS | TARI_WALLET_ADDRESS) wallet_keys+=("$key") ;; esac
             [ "$key" != "DASHBOARD_DATA_DIR" ] || dashboard_data_dir_old=$(env_get_file "$ENV_FILE" "$key")
             case "$key" in
@@ -256,11 +258,14 @@ apply() {
         local marker_stage
         marker_stage=$(mktemp "${apply_marker}.XXXXXX") || error "Could not stage the apply recovery marker."
         if ! {
-            case "$rearm_sync_gate" in
-            1) echo rearm-sync-gate ;;
-            2) echo rearm-tari-only ;;
-            *) : ;;
-            esac >"$marker_stage" &&
+            {
+                case "$rearm_sync_gate" in
+                1) echo rearm-sync-gate ;;
+                2) echo rearm-tari-only ;;
+                *) : ;;
+                esac &&
+                    { [ "$tor_moved" -eq 0 ] || echo reconcile-tor-onions; }
+            } >"$marker_stage" &&
                 python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$marker_stage" "$apply_marker"
         }; then
             rm -f "$marker_stage"
@@ -310,7 +315,7 @@ apply() {
         apply_publish_tari_secret
         lock_held=1
     fi
-    provision_node_onions
+    provision_node_onions "$tor_moved"
     inject_service_configs
     if [ -f "Caddyfile" ]; then
         caddy_had=1
@@ -337,15 +342,14 @@ apply() {
             [ -f "$DASHBOARD_DIR/sync-gate-reset" ] && [ ! -L "$DASHBOARD_DIR/sync-gate-reset" ] ||
             error "Could not re-arm the sync gate ($DASHBOARD_DIR/sync-gate-reset); re-run '$0 apply' to retry."
     fi
-    # Recreate changed services; compose_up_checked also removes inactive profiles (#795).
-    if ! compose_up_checked -d --remove-orphans; then
+    local _apply_rc=0
+    compose_up_checked -d --remove-orphans || _apply_rc=$?
+    if [ "$_apply_rc" != 0 ] && [ "$_apply_rc" != 3 ]; then
         warn "Config files were updated but containers were NOT recreated ('docker compose up' failed)."
         warn "Fix the cause shown above, then re-run '$0 apply' (it will retry the recreate) — or '$0 up'."
-        # A recreate that failed mid-stop leaves the dashboard stopped, and with it the terminal
-        # result the operator is waiting on (#3300). Bring only it back; the failure still stands.
-        compose_up_checked -d --no-deps dashboard ||
+        compose_up_checked -d --no-deps dashboard || [ "$?" -eq 3 ] ||
             warn "The dashboard could not be restarted either — run '$0 up' to bring it back."
-        exit 1 # leave $apply_marker in place so the retry re-attempts the recreate
+        exit 1
     fi
     if [ "$dashboard_carry_recovery" -eq 1 ]; then
         trap cleanup_env_staging EXIT

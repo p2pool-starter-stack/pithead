@@ -131,9 +131,13 @@ describe_change() {
             msg="$key: $old → $new — any dashboard database at $old (history and the payout-wallet alarm baseline) is copied there and verified, and the old copy stays in place; only the automatic join of the default under the shared data root moves it instead. A non-empty target refuses the move."
         fi
         ;;
-    MONERO_DATA_DIR | TARI_DATA_DIR | P2POOL_DATA_DIR | TOR_DATA_DIR)
+    MONERO_DATA_DIR | TARI_DATA_DIR | P2POOL_DATA_DIR)
         flag=CONFIRM
         msg="$key: $old → $new — the service will use the new (empty) directory and RE-SYNC from scratch; old data is left in place."
+        ;;
+    TOR_DATA_DIR)
+        flag=CONFIRM
+        msg="$key: $old → $new — Tor will make new onion keys in the new directory, so the Monero, Tari, P2Pool and dashboard onion addresses change (the dashboard one when it is enabled); old data is left in place."
         ;;
     *_DATA_DIR)
         flag=DEST
