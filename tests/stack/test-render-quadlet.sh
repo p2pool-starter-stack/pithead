@@ -236,7 +236,9 @@ assert_eq "#4252: the refusal happens before any unit file is created" \
 proxy_rules="$ROOT/build/socket-proxy/haproxy.cfg.template"
 assert_eq "the shipped socket proxy rules bound the events backend at the 10m default (#4159)" \
     "$(awk '/^backend docker-events/ {b = 1; next} /^(backend|frontend)/ {b = 0} b && $1 == "timeout" && $2 == "server" {print $3}' "$proxy_rules")" "10m"
-assert_eq "no client, connect or server timeout in the shipped socket proxy rules is zero (#4159)" \
-    "$(awk '$1 == "timeout" && $2 ~ /^(client|connect|server)$/ && $3 + 0 == 0' "$proxy_rules" | wc -l | tr -d ' ')" "0"
-assert_eq "both Quadlet socket proxies mount the shipped rules and keep the image's start command (#4159)" \
-    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -c -e '/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro$' -e '^Exec=')" "2"
+assert_eq "the shipped socket proxy rules set client, connect and server timeouts in their defaults and none anywhere is zero (#4159)" \
+    "$(awk '/^[a-z]/ {d = ($1 == "defaults")} $1 == "timeout" && $2 ~ /^(client|connect|server)$/ {if ($3 + 0 == 0) z++; else if (d) s = s $2 " "} END {print s z + 0}' "$proxy_rules")" "connect client server 0"
+assert_eq "both Quadlet socket proxies mount the shipped rules (#4159)" \
+    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -c '/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro$')" "2"
+assert_eq "no socket proxy replaces the image's start command, on Quadlet or Compose (#4159)" \
+    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -c '^Exec='):$(awk '/^  [a-z]/ {p = ($1 ~ /^docker-(proxy|control):$/)} p && $1 ~ /^(command|entrypoint):/' "$ROOT/docker-compose.yml" | wc -l | tr -d ' ')" "0:0"
