@@ -185,7 +185,7 @@ db_unzip "$DB/ctl/results/d4130d41-0000-4000-8000-000000000001.zip" "$DB/x3"
 assert_contains "the control zip carries a container log" "$(cat "$DB/x3/bundle/containers/stack-beta-1.log")" "beta: stopped container marker"
 assert_contains "the control zip carries a DIY unit journal" "$(cat "$DB/x3/bundle/logs/pithead-egress.service.log")" "egress: journal marker"
 
-SW="$SANDBOX/bundlewindow"
+export SW="$SANDBOX/bundlewindow"
 mkdir -p "$SW/bin"
 
 echo "== support bundle: an engine that cannot list containers is a failure in the manifest (#4595) =="
@@ -200,6 +200,19 @@ chmod +x "$SW/eng/bin/podman"
 )
 assert_contains "the failed container listing is a containers step failure" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "containers	failed	podman ps exit 125: cannot connect to the podman socket"
 assert_not_contains "…with the engine's address redacted" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "192.168.77.5"
+
+mkdir -p "$SW/hf/bin" "$SW/hf/tmp"
+printf '#!/bin/sh\necho "unable to interpret time value" >&2\nexit 125\n' >"$SW/hf/bin/podman"
+chmod +x "$SW/hf/bin/podman"
+(
+    # shellcheck source=/dev/null
+    source "$ROOT/pithead" >/dev/null 2>&1
+    container_engine() { echo podman; }
+    bundle_support_cap_py >"$SW/hf/tmp/cap.py"
+    PATH="$SW/hf/bin:$PATH" bundle_support_podman_health_events "$SW/hf/tmp" 1024 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z"
+)
+assert_contains "the failed events read is listed with its reason" "$(cat "$SW/hf/tmp/steps.tsv" 2>/dev/null)" "podman-events/health.log	failed	exit 125: unable to interpret time value"
+assert_eq "the failed events file shows as empty, not ok" "$(jq -r .state "$SW/hf/tmp/meta/podman-events__health.log.json" 2>/dev/null)" "empty"
 
 echo "== support bundle: a journal over the cap keeps every boot and names what it dropped (#4595) =="
 (
@@ -319,6 +332,26 @@ echo "== support bundle: container logs and earlier-boot kernel lines are collec
 cat >"$SW/bin/podman" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
+events*)
+    ev_since="" ev_until="" ev_filter="" ev_stream="" ev_format=""
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+        --since) ev_since="$2"; shift 2 ;;
+        --until) ev_until="$2"; shift 2 ;;
+        --until=*) ev_until="${1#--until=}"; shift ;;
+        --filter) ev_filter="$2"; shift 2 ;;
+        --stream) ev_stream="$2"; shift 2 ;;
+        --stream=*) ev_stream="${1#--stream=}"; shift ;;
+        --format) ev_format="$2"; shift 2 ;;
+        *) shift ;;
+        esac
+    done
+    printf '%s\n' "events --since $ev_since --until $ev_until --filter $ev_filter --stream $ev_stream" >>"$SW/podman-events.log"
+    ev_rfc() { case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;; *) echo "unable to interpret time value '$1'" >&2; exit 125 ;; esac; }; ev_rfc "$ev_since"
+    [ "$ev_filter" = "event=health_status" ] && [ "$ev_stream" = "false" ] && [ "$ev_format" = json ] || { echo "bad events options" >&2; exit 125; }
+    [ -z "$ev_until" ] || [ "$(date -u -d "$ev_until" +%s)" -gt "$(($(date +%s) + 3600))" ] || exit 0
+    printf '{"Name":"%s","time":%s,"health_status":"%s","Attributes":{"cmd":"%s"}}\n' tor 1795694400 healthy x monerod 1795694460 unhealthy 'monerod --rpc-login rpcuser:podpassvalue' late 4070908800 unhealthy x
+    ;;
 "ps -a --format {{.Names}}") printf 'tor\nwallet-rpc\ntari-wallet\n' ;;
 logs*)
     name="${*: -1}"
@@ -356,5 +389,13 @@ assert_not_contains "a boot with no kernel lines leaves no empty header" "$(cat 
 assert_contains "each boot of the kernel log starts at a boot line the cap can split on" "$(cat "$SW/x/bundle/journal/kernel.log")" "-- Boot -1 --"
 assert_eq "the manifest lists the kept range of the whole journal" \
     "$(jq -r '.files[] | select(.path == "journal/all.log") | .kept_range.since != null' "$SW/x/bundle/manifest.json")" "true"
+assert_contains "a failing health event is collected from podman events" "$(cat "$SW/x/bundle/podman-events/health.log")" '"health_status":"unhealthy"'
+assert_not_contains "healthy health events are dropped" "$(cat "$SW/x/bundle/podman-events/health.log")" '"health_status":"healthy"'
+assert_not_contains "an event after the window end is dropped" "$(cat "$SW/x/bundle/podman-events/health.log")" '"Name":"late"'
+assert_eq "the manifest lists the podman health events file" "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .state' "$SW/x/bundle/manifest.json")" "ok"
+assert_not_contains "the podman health events file is redacted like the other captures" "$(cat "$SW/x/bundle/podman-events/health.log")" "podpassvalue"
+assert_eq "podman events was asked for the window start in RFC 3339, with no end time" "$(grep -cE -- '--since [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z --until  --filter' "$SW/podman-events.log")" "1"
+assert_contains "podman events was filtered to health_status only" "$(cat "$SW/podman-events.log")" "--filter event=health_status"
+assert_eq "the kept range carries the RFC 3339 stamp" "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .kept_range.since' "$SW/x/bundle/manifest.json")" "2026-11-26T12:01:00"
 assert_eq "a unit that is not installed is reported as missing" \
     "$(jq -r '.files[] | select(.path == "logs/docker-control.service.log") | .state' "$SW/x/bundle/manifest.json")" "missing"

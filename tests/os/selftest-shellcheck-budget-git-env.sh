@@ -39,4 +39,6 @@ run_inherited GIT_INDEX_FILE GIT_INDEX_FILE="$control/.git/index"
 run_inherited GIT_DIR GIT_DIR="$control/.git" GIT_WORK_TREE="$control"
 run_inherited GIT_COMMON_DIR GIT_COMMON_DIR="$control/.git" GIT_OBJECT_DIRECTORY="$control/.git/objects"
 
+run_inherited MAKEFLAGS MAKEFLAGS=w MAKELEVEL=1
+
 printf 'selftest-shellcheck-budget-git-env: PASS\n'

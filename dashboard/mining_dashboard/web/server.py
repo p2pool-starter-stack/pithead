@@ -9,7 +9,7 @@ from functools import partial
 
 from aiohttp import web
 
-from mining_dashboard.client.rigforge_freshness import feed_stale
+from mining_dashboard.client.rigforge_freshness import api_report, feed_stale
 from mining_dashboard.client.xmrig_client import strip_sentinel_credentials
 from mining_dashboard.config import config, documents
 from mining_dashboard.service import audit_service, control_service
@@ -19,7 +19,12 @@ from mining_dashboard.service.workers import worker_adopt, worker_refresh
 from mining_dashboard.web import auth, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
-from mining_dashboard.web.views import diagnostics_views, download_views, egress_audit_views
+from mining_dashboard.web.views import (
+    diagnostics_views,
+    download_views,
+    egress_audit_views,
+    worker_remove_views,
+)
 from mining_dashboard.web.views.charts import canonical_window, parse_window
 from mining_dashboard.web.views.power_views import handle_control_power
 from mining_dashboard.web.views.prometheus import CONTENT_TYPE as PROMETHEUS_CONTENT_TYPE
@@ -407,7 +412,7 @@ async def handle_worker_upgrade(request):
         raise web.HTTPBadRequest(text="'version' must look like vX.Y.Z.")
     data = request.app["latest_data"] or {}
     live = next((w for w in data.get("workers", []) if w.get("name") == worker), None)
-    rigforge = (live or {}).get("rigforge") or {}
+    rigforge = api_report(live or {})
     appliance = bool(rigforge.get("appliance"))
     running = None if feed_stale(rigforge) else rigforge.get("version")
     if running and parse_semver(running) and parse_semver(running) == parse_semver(version):
@@ -591,8 +596,6 @@ def create_app(state_manager, latest_data_ref):
             *egress_audit_views.egress_audit_routes(),
         ]
     )
-    # Control channel (#33): routes exist only when the feature is on — off means 404, not 403.
-    # Read at call time (not import) so tests can flip the flag per-app.
     if config.DASHBOARD_CONTROL_ENABLED:
         app.add_routes(
             [
@@ -602,20 +605,15 @@ def create_app(state_manager, latest_data_ref):
                 web.post("/api/control/upgrade", handle_control_upgrade),
                 web.get("/api/control/result", handle_control_result),
                 web.get("/api/audit", handle_audit_log),
-                # Worker Inspect (#185): read a worker's detail + config history, and push a
-                # writable-key change to its rig. Gated with the rest of the control channel.
                 web.get("/api/worker", handle_worker_detail),
                 web.post("/api/control/worker-apply", handle_worker_apply),
-                # One-click rig upgrade (#597): spools name + confirmed version only; the host
-                # re-derives the real target and dials the rig. Same gate as the rest.
                 web.post("/api/control/worker-upgrade", handle_worker_upgrade),
-                # Encrypted backup + one-time emergency kit (#908): trigger, then stream the
-                # archive the host produced for the id it names in its result.
                 web.post("/api/control/backup", handle_control_backup),
                 web.get("/api/control/backup-download", download_views.handle_backup_download),
                 web.post("/api/control/os-update", handle_control_os_update),
                 web.post("/api/control/power", handle_control_power),
                 *diagnostics_views.control_routes(),
+                *worker_remove_views.control_routes(),
             ]
         )
 

@@ -1,25 +1,10 @@
-# Resolve a worker name to its dial target (host + control_port + token) from the HOST's OWN
-# config.json — never the caller's intent (#122 SSRF). Shared by control_worker_apply and
-# control_worker_upgrade, which had drifted this whole resolution+validation block out of sync
-# line-for-line: the worker-name charset pin, the three WORKER_LIST_JQ lookups, and the
-# host/port/token guards. On success sets RESOLVED_HOST/RESOLVED_CPORT/RESOLVED_TOKEN and returns
-# 0. On failure sets RESOLVE_WORKER_ERR to the operator-facing rejection message (leaving the
-# RESOLVED_* vars empty) and returns 1 — the caller writes its own rejected result/audit line with
-# that message, since worker-apply and worker-upgrade audit under different action names.
-resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.g. "edit"/"upgrade">
+resolve_worker_target() {
     local worker="$1" verb="$2"
-    RESOLVED_HOST="" RESOLVED_CPORT="" RESOLVED_TOKEN="" RESOLVE_WORKER_ERR=""
-    # The worker name is a config.json lookup key AND (in name-auth) a bearer; pin its charset.
-    # LC_ALL=C so [!-~] is the printable-ASCII BYTE range: under a UTF-8 locale GNU grep reads the
-    # range by collation order and rejects ordinary names like "rig1" (caught by the release gate on a
-    # UTF-8 box; CI runs under C and missed it). jq's test() above is codepoint-based and unaffected.
+    RESOLVED_HOST="" RESOLVED_CPORT="" RESOLVED_TOKEN="" RESOLVE_WORKER_ERR="" RESOLVE_WORKER_DIALABLE_HOST=""
     if ! printf '%s' "$worker" | LC_ALL=C grep -qE '^[!-~]{1,128}$'; then
         RESOLVE_WORKER_ERR="malformed or missing 'worker' name in the request."
         return 1
     fi
-    # Resolve the rig's ADDRESS + BEARER from the HOST's config.json — never the intent. A rig with no
-    # host or no token cannot be a target (fail closed): the rig's control path is bearer-mandatory and
-    # we only ever dial an operator-set host.
     local host cport token
     host=$(jq -r --arg n "$worker" "$WORKER_LIST_JQ"'worker_list[] | select(.name == $n) | .host // ""' "$CONFIG_FILE" 2>/dev/null | head -1)
     cport=$(jq -r --arg n "$worker" "$WORKER_LIST_JQ"'worker_list[] | select(.name == $n) | .control_port // 8082' "$CONFIG_FILE" 2>/dev/null | head -1)
@@ -41,8 +26,7 @@ resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.
         RESOLVE_WORKER_ERR="worker '$worker' has no token in workers.list[] — the rig's control API is bearer-mandatory."
         return 1
     fi
-    # Re-resolve at the point of use. A target that became local after its descriptor was approved
-    # must not receive a root-runner request or the masked bearer.
+    RESOLVE_WORKER_DIALABLE_HOST="$host"
     if _control_host_is_internal "$host"; then
         RESOLVE_WORKER_ERR="worker '$worker' resolves inside this host's own network — its control address must be a distinct rig."
         return 1

@@ -18,6 +18,9 @@ class _Client:
     def is_local_miner(self, ip, name):
         return False
 
+    def api_address(self, ip, name):
+        return None
+
 
 def _w(name, status):
     return {"name": name, "ip": "8.8.8.8", "status": status, "uptime": 0}

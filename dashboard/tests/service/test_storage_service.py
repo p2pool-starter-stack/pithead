@@ -35,8 +35,16 @@ class TestSharesAndHistory:
         state_manager.add_shares(3, ts, 500)
         shares = state_manager.get_shares()
         assert len(shares) == 3
-        assert len({s["ts"] for s in shares}) == 3  # all distinct timestamps
-        assert max(s["ts"] for s in shares) == pytest.approx(ts)  # most recent stamped at latest_ts
+        assert len({s["ts"] for s in shares}) == 3
+        assert max(s["ts"] for s in shares) == pytest.approx(ts)
+
+    def test_add_shares_keeps_every_share_at_a_half_millisecond(self, state_manager):
+        ts = int(time.time()) + 0.0005
+        state_manager.add_shares(75, ts, 500)
+        stamps = [s["ts"] for s in state_manager.get_shares()]
+        assert len(set(stamps)) == 75
+        assert max(stamps) == pytest.approx(ts, abs=0.001)
+        assert max(stamps) - min(stamps) == pytest.approx(0.074, abs=1e-6)
 
     def test_add_shares_count_zero_or_one(self, state_manager):
         ts = time.time()
