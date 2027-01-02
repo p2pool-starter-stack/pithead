@@ -285,6 +285,7 @@ _RECORDABLE_WORKER_STATUSES = (
     "failed",
     "noop",
     "throttled",
+    "superseded",
 )
 
 

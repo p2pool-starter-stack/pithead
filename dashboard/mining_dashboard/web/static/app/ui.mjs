@@ -24,15 +24,29 @@ const Badges = ({ badges }) => html`
         )}
     </div>`;
 
-// Build-version badge (Issue #58). Muted badge-outline so it reads as informative, not loud;
-// shown on every screen (the Header renders on both sync and main). The server resolves a clean
-// release to `vX.Y.Z` and any other build to `dev · branch @ hash`, so a dev build is
-// unmistakable. `dev` adds a marker class purely as a class hook (text already distinguishes it).
 const VersionBadge = ({ version }) =>
   version && version.text
     ? html`<span class=${"badge badge-outline version-badge ml-2" + (version.dev ? " version-dev" : "")}
                      title=${version.title || ""}>${version.text}</span>`
     : null;
+
+const DEV_FOOTER_FIELDS = [
+  ["footer_commit", "Commit"],
+  ["footer_branch", "Branch"],
+  ["footer_version", "VERSION"],
+  ["footer_build_time", "Built"],
+  ["footer_kind", "Kind"],
+  ["footer_slot", "Slot"],
+];
+
+const DevFooter = ({ version }) => {
+  if (!version || !version.dev) return null;
+  const lines = DEV_FOOTER_FIELDS.filter(([key]) => version[key]).map(
+    ([key, label]) =>
+      html`<span class="text-xs text-muted">${label}: <code>${version[key]}</code></span>`,
+  );
+  return html`<div class="dev-footer" aria-label="Dev build information">${lines}</div>`;
+};
 
 // New-release callout (#224). Shown only when the server reports a newer GitHub release is available
 // (`dashboard.check_for_updates`). Notify-only — a link to the release notes; the one-click upgrade
@@ -105,6 +119,7 @@ const HeroBand = ({ state }) => html`
 export {
   Badges,
   cVar,
+  DevFooter,
   HeroBand,
   HighUsage,
   netCls,

@@ -52,6 +52,11 @@ cs_stage() { # <tag> <dir> -> stdout+stderr of stage_compose, then "rc=N"
     )
 }
 CS_SHA=$(git -C "$CS/repo" rev-parse v0.0.1)
+git -c init.defaultBranch=main init -q "$CS/unborn"
+# shellcheck disable=SC1091
+cs_head() (dir="$1" && set -- && export PITHEAD_BUILD_IMAGE_TEST=1 && source "$ROOT/os/build-image.sh" && set +e && cd "$dir" && { head_commit || echo unknown; })
+assert_eq "an unborn HEAD is stamped unknown, not HEAD" "$(cs_head "$CS/unborn")" "unknown"
+assert_eq "a checkout with a commit is stamped with the full hash" "$(cs_head "$CS/repo")" "$CS_SHA"
 cs_out=$(cs_stage v0.0.1 "$CS/tagged")
 assert_contains "a present tag is staged, and the line names the tag AND its commit" "$cs_out" "tag v0.0.1 $CS_SHA"
 assert_contains "the tag path exits 0" "$cs_out" "rc=0"

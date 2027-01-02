@@ -16,6 +16,7 @@ import {
   DEFAULT_API_PORT,
   DEFAULT_CONTROL_PORT,
   hostIsInternal,
+  isValidRigId,
   validateAdoptFields,
 } from "../../../mining_dashboard/web/static/workers/workeradoptlogic.mjs";
 
@@ -220,6 +221,14 @@ test("validateAdoptFields: rig_id is optional but must be 32-char lowercase hex 
   assert.match(validateAdoptFields("10.0.0.9", "8081", "8082", tok, "0A1B2C3D4E5F60718293A4B5C6D7E8F9"), /rig_id/);
   assert.match(validateAdoptFields("10.0.0.9", "8081", "8082", tok, "not-hex"), /rig_id/);
   assert.match(validateAdoptFields("10.0.0.9", "8081", "8082", tok, "0a1b2c3d4e5f60718293a4b5c6d7e8f"), /rig_id/);
+});
+
+test("isValidRigId: only 32-character lowercase hex ids qualify for prefill", () => {
+  assert.equal(isValidRigId("0a1b2c3d4e5f60718293a4b5c6d7e8f9"), true);
+  assert.equal(isValidRigId("shed-1"), false);
+  assert.equal(isValidRigId(""), false);
+  assert.equal(isValidRigId(undefined), false);
+  assert.equal(isValidRigId("0A1B2C3D4E5F60718293A4B5C6D7E8F9"), false);
 });
 
 test("buildAdoptedConfig: a valid rig_id rides on the new entry, trimmed and lowercased", () => {
