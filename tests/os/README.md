@@ -559,15 +559,22 @@ the host's `/etc`.
   enough to read the new slot before it reboots), installs it, and
   requires the bootloader to return the rig to the old slot, `rolled_back` in `rig-update.json`,
   the failed slot marked bad, mining and a second boot on the old slot. `rigmedia-revoke-leg.sh`
-  posts `POST /release` with the master token and requires `401` for the old token on the read
-  and control routes, `200` for the new token on the feed and mining to continue; it is a counted
-  `missing` skip while the baked RigForge has no such call (rigforge#681), and a bench job that
-  must run it passes `options.rigforge_ref` for a RigForge commit that has it. A probe for the call
-  that gets no answer or cannot read the control server fails the leg. The leg covers the rig-side
-  call only; Remove rig on the coordinator does not make it yet (pithead#4016). The verdicts are
-  pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
-  the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
-  runs last and re-keys the throwaway rig, so it restores nothing.
+  runs Remove rig from a coordinator and requires `released` with the record forgotten, `401` for
+  the old token on the read and control routes, `200` for the new token on the feed and mining to
+  continue. The coordinator is the checkout's own `worker-remove` host verb, run in a temporary
+  network namespace (`pht-coord`) on a veth enslaved to `virbr0`: from the bench host the guest
+  sits on a local bridge subnet, which the verb refuses to dial, while from the namespace it is a
+  LAN neighbour. It needs root, as the battery does, and builds that CLI and its one-rig config in a private temporary
+  directory it removes afterwards. The rig's control path is pinned to that
+  address before the removal and re-pinned after it, because the release disables control. The
+  leg is a counted `missing` skip while the baked RigForge has no `POST /release` (rigforge#681),
+  and a bench job that must run it passes `options.rigforge_ref` for a RigForge commit that has
+  it. A probe for the call that gets no answer or cannot read the control server fails the leg.
+  The verdicts are pinned by `selftest-rigmedia-refusal-verdict.sh`, the refusal and fallback
+  legs, the fallback wait and their cleanup on failure by `selftest-rigmedia-legs.sh`, and the
+  revoke leg by `selftest-rigmedia-revoke.sh`, which runs the real `worker-remove` verb against a
+  fake rig and fails when the release call is gone. The revoke leg runs last and re-keys the
+  throwaway rig, so it restores nothing on the guest.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same

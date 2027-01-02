@@ -8,8 +8,6 @@ source "$HERE/rigmedia-update-leg.sh"
 source "$HERE/rigmedia-refusal-leg.sh"
 # shellcheck source=tests/os/rigmedia-fallback-leg.sh
 source "$HERE/rigmedia-fallback-leg.sh"
-# shellcheck source=tests/os/rigmedia-revoke-leg.sh
-source "$HERE/rigmedia-revoke-leg.sh"
 # shellcheck source=tests/os/aged-version.sh
 source "$HERE/aged-version.sh"
 scratch=$(mktemp -d)
@@ -161,47 +159,10 @@ fallback_ssh() {
         ;;
     esac
 }
-revoke_ssh() {
-    local cmd="$1" phase
-    phase=$(cat "$scratch/phase" 2>/dev/null || echo 0)
-    case "$cmd" in
-    *"cap-rc="*)
-        [ "$SCEN" != probe-no-answer ] || return 255
-        [ "$SCEN" = probe-unreadable ] && printf 'cap-rc=2' && return 0
-        [ "$SCEN" = no-release-api ] && printf 'cap-rc=1' || printf 'cap-rc=0'
-        ;;
-    *"jq -r '.ACCESS_TOKEN"*)
-        if [ "$phase" -ge 1 ] && [ "$SCEN" != not-rotated ]; then printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'; else printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; fi
-        ;;
-    *"-X POST"*"/release"*)
-        printf '%s' "$([ "$SCEN" = release-refused ] && echo 403 || echo 202)"
-        [ "$SCEN" = release-refused ] || printf '1' >"$scratch/phase"
-        ;;
-    *"Bearer aaaa"*":8081/"* | *"Bearer aaaa"*"8081/1/summary"*)
-        if [ "$phase" -ge 1 ] && [ "$SCEN" != old-read-open ]; then printf '401'; else printf '200'; fi
-        ;;
-    *"Bearer bbbb"*"8081/1/summary"*) [ "$SCEN" = new-read-refused ] && printf '401' || printf '200' ;;
-    *"Bearer aaaa"*"8082/status?change_id="*)
-        if [ "$phase" -ge 2 ]; then
-            [ "$SCEN" = old-control-open ] && printf '200' || printf '401'
-        else printf '200'; fi
-        ;;
-    *"Bearer bbbb"*"8082/status?change_id="*) [ "$SCEN" = new-control-refused ] && printf '401' || printf '200' ;;
-    *"rigforge.sh apply"*)
-        [ "$SCEN" = repair-fails ] && return 1
-        printf '2' >"$scratch/phase"
-        ;;
-    *)
-        printf 'unexpected ssh: %s\n' "$cmd" >>"$scratch/unexpected"
-        return 1
-        ;;
-    esac
-}
 _ssh() {
     case "$LEG" in
     refusal) refusal_ssh "$*" ;;
     fallback) fallback_ssh "$*" ;;
-    revoke) revoke_ssh "$*" ;;
     esac
 }
 leg_boot_id() { printf 'boot-%s' "$(cat "$scratch/phase" 2>/dev/null || echo 0)"; }
@@ -253,7 +214,6 @@ run_leg() {
     case "$LEG" in
     refusal) rigmedia_refusal_leg "$scratch/target.img" >/dev/null 2>&1 ;;
     fallback) rigmedia_fallback_leg "$scratch/target.img" >/dev/null 2>&1 ;;
-    revoke) rigmedia_revoke_leg >/dev/null 2>&1 ;;
     esac
     LEG_RC=$?
     cases=$((cases + 1))
@@ -346,26 +306,6 @@ fallback|never-back|never came back on slot A
 fallback|serve-fails|never answered
 ROWS
 
-run_leg revoke pass
-want_rc pass 0
-want_no_row pass '^bad:'
-want_row pass '^ok: revoke: POST /release with the master token is accepted'
-want_row pass '^ok: revoke: the old token gets 401 on the read route and on the control route'
-want_row pass '^ok: revoke: the rig keeps mining'
-want_no_row pass '^skip:'
-want_no_cleanup pass
-cases=$((cases + 1))
-[ ! -e "$scratch/unexpected" ] || fail "revoke pass: unexpected guest commands: $(tr '\n' '|' <"$scratch/unexpected")"
-
-run_leg revoke no-release-api
-want_rc no-release-api 0
-want_row no-release-api '^skip: stick rig revoke: POST /release .*\| missing$'
-want_no_row no-release-api '^(ok|bad):'
-
-run_leg revoke release-refused
-want_row release-refused '^bad: revoke: POST /release was not accepted'
-want_no_row release-refused '^ok: revoke: the old token gets 401'
-
 while IFS='|' read -r leg scen want; do
     run_leg "$leg" "$scen"
     want_row "$scen" "$want"
@@ -382,19 +322,10 @@ fallback|failed-slot-not-bad|^bad: the failed slot B is not marked bad
 fallback|never-rolled-back|^bad: rig-update.json never settled as rolled_back
 fallback|never-committed|^bad: slot A lost its commit
 fallback|no-mining|^bad: the stick rig is not mining after the fallback
-revoke|probe-unreadable|^bad: revoke: could not tell whether this RigForge has POST /release .*cap-rc=2
-revoke|probe-no-answer|^bad: revoke: could not tell whether this RigForge has POST /release .*no answer
-revoke|old-read-open|^bad: revoke: the release did not revoke the old token
-revoke|old-control-open|^bad: revoke: the release did not revoke the old token
-revoke|new-read-refused|^bad: revoke: the release did not revoke the old token
-revoke|new-control-refused|^bad: revoke: the release did not revoke the old token
-revoke|not-rotated|^bad: revoke: the release did not revoke the old token
-revoke|repair-fails|^bad: revoke: re-pairing the control path
-revoke|no-mining|^bad: revoke: the rig stopped mining after the release
 ROWS
 
 if [ "$failures" -ne 0 ]; then
-    printf 'rigmedia refusal, fallback and revoke legs self-test: FAIL (%s of %s cases)\n' "$failures" "$cases" >&2
+    printf 'rigmedia refusal and fallback legs self-test: FAIL (%s of %s cases)\n' "$failures" "$cases" >&2
     exit 1
 fi
-printf 'rigmedia refusal, fallback and revoke legs self-test: PASS (%s cases)\n' "$cases"
+printf 'rigmedia refusal and fallback legs self-test: PASS (%s cases)\n' "$cases"

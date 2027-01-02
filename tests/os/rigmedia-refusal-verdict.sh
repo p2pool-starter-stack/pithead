@@ -47,5 +47,6 @@ rigmedia_revoke_verdict() {
         ($a | type) == "object" and
         $a.old_read == "401" and $a.old_control == "401" and
         $a.new_read == "200" and ($a.new_control == "200" or $a.new_control == "404") and
-        $a.rotated == true' >/dev/null 2>&1 || return 1
+        $a.rotated == true and
+        $a.remove == {status: "removed", release: "released", revoked: true, records: 0}' >/dev/null 2>&1 || return 1
 }
