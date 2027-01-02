@@ -119,6 +119,17 @@ test("the done modal names the rollback dir when the result carries one (#637)",
   assert.doesNotMatch(renderToString(inst.render()), /rollback copy/);
 });
 
+test("the done modal shows the host's upgrade warning (#5029)", () => {
+  const props = { update: UPDATE, enabled: true };
+  const inst = new UpgradeControl(props);
+  inst.props = props;
+  inst.state.phase = "done";
+  inst.state.result = { status: "upgraded", version: "v9.9.9", warning: "P2Pool waits for the Monero node" };
+  assert.match(renderToString(inst.render()), /P2Pool waits for the Monero node/);
+  inst.state.result = { status: "upgraded", version: "v9.9.9" };
+  assert.doesNotMatch(renderToString(inst.render()), /status-warn/);
+});
+
 test("the failed modal names the pre-upgrade config/.env copies when the result carries them (#637)", () => {
   const props = { update: UPDATE, enabled: true };
   const inst = new UpgradeControl(props);

@@ -7,7 +7,8 @@ WORK_BASE=${TMPDIR:-/tmp}
 WORK=$(mktemp -d "${WORK_BASE%/}/pithead-dir-lines.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 trap 'echo "FAIL at line $LINENO"; cat "$WORK/reset.log" 2>/dev/null || true' ERR
-mkdir -p "$WORK/bin" "$WORK/dashboard data" "$WORK/p2pool data"
+mkdir -p "$WORK/bin" "$WORK/dashboard data" "$WORK/p2pool data" "$WORK/units"
+export PITHEAD_UNIT_DIR="$WORK/units"
 cp "$ROOT/pithead" "$WORK/pithead"
 cp "$ROOT/config.reference.json" "$WORK/config.json"
 cat >"$WORK/bin/sudo" <<'STUB'

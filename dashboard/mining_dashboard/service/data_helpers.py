@@ -199,38 +199,39 @@ def _scaled(value, scale):
     return None if value is None else value * scale
 
 
-def _merge_direct_stats(workers, results, active_pool_port):
+def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
     local_hosts = mv.local_stratum_hosts()
     final_workers = []
     readings = {}
+    shared = mv.shared_apis(results)
     for w, extra_stats in zip(workers, results, strict=False):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
         if api_ok is not None:
             w["api_ok"], w["adopted"] = api_ok, bool(extra_stats.get("adopted"))
             w["identity_change"] = bool(extra_stats.get("identity_change"))
 
+        verdict = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
+        w["mining"], yielded = mv.row_verdict(verdict, w, proxy_fresh)
+        foreign_feed = yielded and extra_stats.get("endpoint") in shared
         rf = parse_rigforge(extra_stats) if extra_stats else None
-        if rf is not None:
-            w["rigforge"] = rf
-
-        w["mining"] = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
+        if rf is not None or foreign_feed:
+            w["rigforge"], w["shared_report"] = (None, rf) if foreign_feed else (rf, None)
         if extra_stats and extra_stats.get("local_miner"):
             w["local_miner"], w["ip"] = True, "this machine"
             if api_ok is False:
                 w["mining"] = {"state": mv.API_UNREACHABLE, "pool": None}
 
-        if api_ok:
+        if api_ok and not foreign_feed:
             w["uptime"] = extra_stats.get("uptime", w["uptime"])
-
             is_proxy = extra_stats.get("kind") == "proxy"
             hr_scale = _KHS_TO_HS if is_proxy else 1
-
             hr_total = extra_stats.get("hashrate", {}).get("total", [])
             if isinstance(hr_total, list) and len(hr_total) >= 3:
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
                 w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
                 w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
-                if not is_proxy and not (rf or {}).get("stale") and live_total.is_rate(hr_total[0]):
+                unusable = is_proxy or yielded or (rf or {}).get("stale")
+                if not unusable and live_total.is_rate(hr_total[0]):
                     api = extra_stats.get("endpoint", id(w))
                     readings.setdefault(api, []).append((w, float(hr_total[0])))
 

@@ -204,35 +204,18 @@ def _rig_writable_config(cfg):
     return mask_pool_credentials(out) or None
 
 
-# Terminal control outcomes the rig may mirror: applied/rejected/rolled_back/failed from a
-# control-apply (pithead control_worker_apply / rigforge#236), plus noop/throttled from a
-# control-upgrade (rigforge#320, v1.12.0). "started" (rigforge#320's in-flight upgrade marker) and
-# "accepted"/"running" (this dashboard's own still-polling placeholders) are non-terminal — never
-# reconciled from a read poll, only ever written while a change is still in flight. Mirrors
-# pithead's own control_worker_apply/control_worker_upgrade poll cases (#1001) so the mirror-side
-# and poll-side vocabularies can't drift apart again.
-_CONTROL_TERMINAL = ("applied", "rejected", "rolled_back", "failed", "noop", "throttled")
+_CONTROL_TERMINAL = (
+    "applied",
+    "rejected",
+    "rolled_back",
+    "failed",
+    "noop",
+    "throttled",
+    "superseded",
+)
 
 
 def parse_worker_control_status(payload):
-    """The rig's last control-apply/control-upgrade outcome, mirrored read-only into the SAME
-    enriched feed body under ``rigforge.control`` (#579, rigforge#346) — no new port, no token, it
-    rides the poll that already fetches the ``rigforge`` block for :func:`parse_rigforge`.
-
-    The host runner's synchronous ``/status`` poll after a worker-apply is capped at 20s
-    (rigforge#236's auto-rollback can take minutes); a change still mid-flight past that deadline
-    is honestly recorded ``accepted`` and nothing re-polls it. Rather than a new authenticated dial
-    to the rig's control port (the dashboard container never holds that token), a RigForge rig
-    mirrors its own last outcome into the already-open, unauthenticated read feed so the next
-    routine poll can catch up.
-
-    Returns ``{"change_id", "status", "reason"}`` only for a TERMINAL outcome: applied / rejected /
-    rolled_back / failed (rigforge#236), or noop (already on the target)/throttled (the rig's own
-    anti-beacon window — retry-later, not a fault) from rigforge#320. Returns ``None`` for a
-    still-in-flight change (``started``/``accepted``/``running``), a malformed block, or a rig that
-    doesn't mirror this yet (older RigForge, plain xmrig) — so a #185 history row is never
-    force-terminaled on bad or absent data.
-    """
     rf = payload.get("rigforge") if isinstance(payload, dict) else None
     ctrl = rf.get("control") if isinstance(rf, dict) else None
     if not isinstance(ctrl, dict):
@@ -369,19 +352,23 @@ class XMRigWorkerClient:
         entry = from_gateway(ip, _INTERNAL_NET) and _worker_override(token, None, source_ip=ip)
         return bool(entry and entry.get("local_miner"))
 
-    async def get_stats(self, ip, name):
+    def _probe_target(self, ip, name):
         name_token = name.split("+")[0].strip()[:_MAX_NAME_TOKEN] if name else ""
         safe_ip = _safe_probe_host(ip)
         override = _worker_override(name_token, safe_ip, source_ip=ip) or {}
+        host = override.get("host", safe_ip)
+        return name_token, safe_ip, override, host, override.get("port", XMRIG_API_PORT)
+
+    def api_address(self, ip, name):
+        *_, host, port = self._probe_target(ip, name)
+        return None if host is None else f"{host}:{port}"
+
+    async def get_stats(self, ip, name):
+        name_token, safe_ip, override, host, port = self._probe_target(ip, name)
         adopted = bool(override.get("token"))
-        if "host" in override:
-            host = override["host"]
-        elif safe_ip:
-            host = safe_ip
-        else:
+        if host is None:
             return {}
 
-        port = override.get("port", XMRIG_API_PORT)
         url = f"http://{host}:{port}/1/summary"
         if override.get("read_token"):
             headers = self._auth_header(name_token, override["read_token"])

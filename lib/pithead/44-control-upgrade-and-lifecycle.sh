@@ -100,8 +100,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
     fi
     control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" '{status:"running",version:$v,ts:(now|floor)}')"
     control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "started"
-    # Bundle URL built from the HOST-derived tag only; fetched over the same Tor SOCKS.
-    local bundle="$cdir/staged/.$id.tar.gz" logf="$cdir/staged/.$id.log"
+    local bundle="$cdir/staged/.$id.tar.gz" logf="$cdir/staged/.$id.log" noticef="$cdir/staged/.$id.notice"
     if ! curl -fsSL --proto =https --proto-redir =https --max-time 900 --max-filesize "$CURL_CAP_BUNDLE" --socks5-hostname "$GH_SOCKS" -o "$bundle" \
         "https://github.com/p2pool-starter-stack/pithead/releases/download/$tag/pithead.tar.gz" 2>/dev/null; then
         rm -f "$bundle"
@@ -230,17 +229,11 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
                 return 0
             fi
         done
-        # Run the NEW release's upgrade from the NEW dir: it re-renders the generated config
-        # (recomputing every $PWD-derived path, including CONTROL_DIR), re-provisions the
-        # control-runner units onto the new path, pulls the $tag images, and repoints
-        # `current ->` on success. The outcome goes to BOTH spools: the recreated dashboard
-        # mounts the new one, a failure before the recreate is read from the old one.
-        # #637: this dir — untouched by the whole deploy — is the restore point; name it in the
-        # result so the operator learns it exists without reading docs/operations.md first.
         local rdir
-        if (cd "$new_dir" && ./pithead upgrade) >"$logf" 2>&1; then
+        rm -f "$noticef"
+        if (cd "$new_dir" && PITHEAD_UPGRADE_NOTICE_FILE="$noticef" ./pithead upgrade) >"$logf" 2>&1; then
             for rdir in "$cdir" "$new_dir/data/control"; do
-                control_write_result "$rdir/results" "$id" "$(jq -n --arg v "$tag" --arg r "$cwd" '{status:"upgraded",version:$v,rollback:$r,ts:(now|floor)}')"
+                control_write_result "$rdir/results" "$id" "$(jq -n --arg v "$tag" --arg r "$cwd" --arg w "$(cat "$noticef" 2>/dev/null || true)" '{status:"upgraded",version:$v,rollback:$r,ts:(now|floor)} + (if $w == "" then {} else {warning:$w} end)')"
                 control_audit "$rdir/audit/control.log" "$id" "$actor" "upgrade" "upgraded"
             done
         else
@@ -250,24 +243,9 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
                 control_audit "$rdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
             done
         fi
-        rm -f "$logf"
+        rm -f "$logf" "$noticef"
         return 0
     fi
-    # #1482: everything below overwrites the RUNNING install — the two tar passes replace the whole
-    # tree, this script included — and it does so BEFORE the re-invocation, so the lock the
-    # re-invoked `pithead upgrade` takes cannot cover the overwrite. The window is held from the
-    # first snapshot write to the end of that re-invocation. The fresh-dir path above needs none of
-    # it: everything it writes is a sibling directory it created itself, and the `./pithead upgrade`
-    # it runs there takes its own window.
-    #
-    # Run in a subshell, and that is the design rather than a style choice. `mutation_lock_acquire`
-    # EXITS on timeout (PITHEAD_EX_LOCK_TIMEOUT) instead of returning, and this code runs inside the
-    # long-lived control runner: an exit here would kill the runner mid-request, leaving this result
-    # stuck at "running" and the claim never released. The subshell absorbs that exit so the status
-    # can be ROUTED — contention is "rejected", never a failed upgrade, for the same reason
-    # wizard_setup_failed refuses to call a timeout a bad config (#1391 F3). Its exit also closes
-    # fd 9, which IS the release: the `(setup)` idiom, one caller over. The re-invoked child
-    # inherits the exported PITHEAD_LOCK_HELD marker, so it does not block on its parent's hold.
     _upg_in_place() {
         # #637: unlike the fresh-dir path, this one has no surviving previous dir — and the new
         # release's `upgrade` below re-renders .env (and may migrate config.json). Keep a timestamped
@@ -324,11 +302,9 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
             return 0
         fi
         rm -f "$bundle"
-        # The extraction replaced this script on disk (the running copy keeps executing from its old
-        # inode); run the NEW pithead's `upgrade`, which re-renders the generated config and pulls the
-        # $tag images — exactly what the manual bundle update does.
-        if "$PWD/pithead" upgrade >"$logf" 2>&1; then
-            control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" '{status:"upgraded",version:$v,ts:(now|floor)}')"
+        rm -f "$noticef"
+        if PITHEAD_UPGRADE_NOTICE_FILE="$noticef" "$PWD/pithead" upgrade >"$logf" 2>&1; then
+            control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" --arg w "$(cat "$noticef" 2>/dev/null || true)" '{status:"upgraded",version:$v,ts:(now|floor)} + (if $w == "" then {} else {warning:$w} end)')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "upgraded"
         else
             control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" --arg e "$(tail -c 2000 "$logf")" \
@@ -336,7 +312,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
                 '{status:"failed",version:$v,backup:$b,log:$e,recovery:"Finish the upgrade from the host with ./pithead upgrade. Containers already recreated run the new images, and any not yet recreated keep running the previous ones.",ts:(now|floor)}')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
         fi
-        rm -f "$logf"
+        rm -f "$logf" "$noticef"
     }
     local iprc=0
     (

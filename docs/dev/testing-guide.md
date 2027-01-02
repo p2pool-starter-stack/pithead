@@ -71,7 +71,7 @@ See [development setup](../../CONTRIBUTING.md#dev-environment) for prerequisites
 | A client that parses a daemon (monerod RPC, Tari gRPC) | `tests/integration/fakes/test_contract.py` (+ extend the fakes) | 2 |
 | The control plane (sync-gate #35, failover #31) | `dashboard/tests/service/test_data_service_*.py` (+ a `mini-stack` scenario) | 1 + 3 |
 | `pithead` CLI behavior | Matching feature suite under `tests/stack/`, loaded by `run.sh` | 1 |
-| A compose **security/hardening** invariant (caps, `no-new-privileges`, no secret in a healthcheck, socket-proxy scope) | the #90 section of `tests/stack/standalone/test_compose.sh` | 1 |
+| A compose **security/hardening** invariant (caps, `no-new-privileges`, no secret in a healthcheck, socket-proxy scope) | the #90 section of `tests/stack/standalone/test_compose.sh`; which requests the socket proxies accept: `tests/stack/standalone/test_socket_proxy_rules.sh` | 1 |
 | A new `config.json` axis | one row in `tests/integration/scenarios.sh` | 4 |
 | A failure mode needing real containers | `run.sh` `--fault-injection` and/or a `mini-stack` scenario | 4 / 3 |
 | The integration harness's own logic | Matching `tests/integration/selftest/selftest-*.sh` | — |
@@ -173,7 +173,13 @@ structurally cannot.
   build a PATH that drops the inherited one. `test-harness-tooling.sh` runs a canary down each route and
   every block ends by checking the stubs still lead PATH. A fixture stubs everything else it reaches:
   other `sudo` commands, read-only `systemctl` queries, the dashboard on `127.0.0.1:8000`, the Avahi
-  config (`PITHEAD_AVAHI_CONF`). A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
+  config (`PITHEAD_AVAHI_CONF`). A privileged fragment passes `PITHEAD_UNIT_DIR` into its
+  `sudo -n env` line, and `host_fence_final_check` compares the checksums of
+  `/etc/systemd/system/pithead*` with the start of the run, so a fragment that reaches the live
+  unit directory fails the suite and names each changed file. The shell block jobs and the
+  recovery-contracts shard in `shell.yml` run on a disposable runner where
+  `tests/stack/lib/live-install.sh` first plants `pithead*` units and starts containers with large logs,
+  then compares the unit checksums and the containers afterwards. A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
   the fenced `iptables -S` reads as an absent rule and warns.
   A test that genuinely needs a tool (Go 1.21 or newer for the raise-watch self-test) fails by
   naming it and its version, and the release preflight requires it; it never skips.

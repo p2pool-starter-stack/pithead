@@ -469,13 +469,13 @@ holds a Pithead `data` partition. Expected: listed as "holds a previous install"
 re-syncing if it is wrong.*
 
 **M6 — configure by paste.** Complete the wizard using copy/paste for both addresses.
+Confirm a pasted **subaddress** (`8…`) is stopped on the page: Apply stays disabled, nothing is sent to the host, and the explanation shows beside the field (also when the address arrives through the JSON pane). A pasted address with leading or trailing whitespace is trimmed on paste.
 Expected: the stack provisions and the dashboard comes up.
 The refusals are automated (#4352). The `provision` KVM phase (`tests/os/paste-address-refusal-leg.sh`)
 submits a pasted subaddress (`8…`), a primary address with a trailing space and one with a trailing
 newline, and requires the host to refuse each with its explanation, keep the answer on the form and
-provision nothing. The tier-1 test `wizard-address-paste.test.mjs` requires the page to show the
-subaddress explanation as soon as it is pasted. The page does not stop that submit; the host refuses
-it after the request (#4735). What stays manual is the physical part: pasting both addresses from a
+provision nothing. The tier-1 test `wizard-address-paste.test.mjs` requires the page to stop a pasted
+subaddress before submitting and to submit a whitespace-padded address trimmed (#4735). What stays manual is the physical part: pasting both addresses from a
 real clipboard into a real browser on the hardware, and the provisioned stack that follows.
 
 **M7 — real update.** Build a `v+1` bundle, copy it to the machine, and install it with
@@ -524,10 +524,11 @@ preview and typed `APPLY`, pushes a `watchdog_interval_min` change to `applied` 
 fails if the rig's pools, pool address, user or password change (#4352). What it still does not
 prove: MSR tuning or hugepages via `doctor` (a KVM guest cannot take RandomX MSR writes), or
 firmware Restore-on-AC-Power-Loss on a real rig — those still need a real loaner box. M14 — run-from-USB, never installed — is now the `rigmedia` KVM phase
-(`tests/os/phases/rigmedia.sh`, #2069): it boots the image as removable media beside a blank
-internal disk and answers RigForge without installing, and asserts the rig mines from the stick,
-no containers, volatile journald, an unaided reboot returns it mining, and the blank disk stays
-untouched; it does not touch the bootloader "Set up again" path (#1318), which stays whatever
+(`tests/os/phases/rigmedia.sh`, #2069): it boots the image as removable media, once beside an internal disk that holds an
+existing OS (a GPT with an ESP and a root) and once with the stick alone, answers RigForge without
+installing, and asserts the rig mines from the stick, no containers, volatile journald, an unaided
+reboot returns it mining, the update cycle boots the new slot, and the internal disk stays
+byte-identical (#4545); it does not touch the bootloader "Set up again" path (#1318), which stays whatever
 reaches the wizard again from a stick-run rig needs by hand. No bench release e2e scenario for the
 rig role exists yet. What is left — M11's physical half and M13's Keep-everything pass — is tracked as #3995; the
 numbering here stays stable so old release records still point at the same steps once those land.

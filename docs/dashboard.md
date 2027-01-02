@@ -570,8 +570,8 @@ confirmation. Two modes edit the same set of keys and submit the same `{worker, 
 
 Either way, click **Apply to rig**; RigForge validates the change, applies it, and — if the miner
 doesn't come back to a live hashrate — rolls it back on its own. The panel shows the outcome
-(applied / rejected / rolled back — or failed with the rig's reason, when its own rollback
-path broke) and appends it to the history.
+(applied / rejected / rolled back / superseded by a newer change — or failed with the rig's reason,
+when its own rollback path broke) and appends it to the history.
 
 > NOTE: An appliance rig defaults `DONATION` to 0 and honours any value from 0 up; the compiled
 > minimum is 0 from RigForge 1.18.1. Worker Inspect shows the value in the rig's `config.json`, not
@@ -609,7 +609,8 @@ When the rig's [new-release badge](#workers-alive) shows and the rig is editable
 rig…** button appears beside it: arm it, confirm, and the rig upgrades its own RigForge to the
 latest release — the per-worker twin of the stack's one-click upgrade. The rig may rebuild its
 miner (about ten minutes when the XMRig pin changed) and rolls itself back if the miner doesn't
-come back live. The panel shows the outcome (applied / already up to date / rolled back / failed);
+come back live. The panel shows the outcome (applied / already up to date / rolled back / superseded
+by a newer change / failed);
 a repeat click inside the rig's own six-hour upgrade window reads as "throttled — retry later",
 not an error. Like a config apply, the outcome appends to the change history — with the version it
 moved to — so it isn't lost once the dialog closes, and both the hashrate chart above and the
@@ -803,6 +804,58 @@ samples yet (just applied) shows a dash rather than zero. This is a correlation 
 not a new measurement — no rig-side change was needed to add it — so use it to compare changes
 empirically ("v1.11 did 5.1 kH/s, v1.12 did 4.8 kH/s") rather than as a precise A/B test; a window
 can include restarts, sync gaps, or other noise the average doesn't separate out.
+
+#### Removing a rig
+
+**There is no on-screen control for this yet.** With the [control channel](#configuration-view) on,
+the dashboard API takes `POST /api/control/worker-remove`, with the `X-Pithead-Control: 1` header
+and the body `{"worker": "<name>", "confirm": "APPLY"}`. It answers with the outcome, or with
+`202` and an `id` to poll at `/api/control/result?id=<id>`.
+
+The host then:
+
+1. Refuses, and changes nothing, if an update is running on the rig, if the rig answers without
+   saying whether one is (a rate limit or a server error other than `503`, which RigForge answers
+   while it has no recorded change), or if the name has more than one `workers.list[]` entry. A rig
+   that cannot be reached, or an entry that cannot be dialled, cannot be checked: no release call
+   is sent. An upgrade this Pithead queued in the last 30 minutes also refuses the removal until the
+   rig reports that change as finished, which an unreachable or undiallable rig cannot do. An OS
+   update the rig accepted but has not started is not visible to this check.
+2. Records `log pull: not available`. No RigForge release serves its logs yet.
+3. Calls the rig's `POST /release`, which mints a new token and turns remote control off on the
+   rig.
+4. Deletes the rig's `workers.list[]` entry, whatever the release call returned. An entry
+   with an `api_token` leaves that read token in `.env` until the next `./pithead apply`.
+
+`release` in the answer says what happened to the old token. Only `released` means it no longer
+works; the status is then `removed`, and `removed-not-revoked` for every other value. A refusal
+answers `rejected`. `failed` means the removal did not finish or the entry was kept; check the
+audit log and retry.
+
+| `release` | Meaning |
+| --- | --- |
+| `released` | The rig reported the release as applied, or its read feed now rejects the old token. |
+| `released-one-copy` | The dashboard has seen two machines share this rig id. One answered; the other keeps the old token until you re-key it. The dashboard forgets that sighting when it restarts. |
+| `unsupported` | The rig's RigForge has no `POST /release`. RigForge v1.19.0, which the current appliance image carries, is one. |
+| `unconfirmed` | The rig accepted the call, but nothing showed the old token being rejected in time. |
+| `refused` | The rig rejected the token. A named `ACCESS_TOKENS` entry cannot release a rig. |
+| `failed` | The rig answered with an error or reported the release as failed. |
+| `unreachable` | The rig did not answer, or its hostname did not resolve. |
+| `not-attempted` | The entry had no usable host and token. An address on the Pithead machine itself is not usable. |
+
+**Unless `release` is `released`, treat the old token as valid until you re-key the rig.** That
+includes a rig that was offline when you removed it. To re-key it, set a new `ACCESS_TOKEN` in the
+rig's RigForge `config.json` and run `rigforge.sh apply`, or set up a stick rig again with a new
+token. A stick rig can also restore its old token after a successful release, when it next writes
+RigForge's config from its own `rig.json`
+([#4854](https://github.com/p2pool-starter-stack/pithead/issues/4854)).
+
+The [audit log](#access-log-and-recent-config-changes) gets one entry for each outcome:
+`remove-log-pull`, `remove-release` and `remove-forget`, then `worker-remove` with the final status.
+Each names the rig, keeping up to 128 characters and only letters, digits, spaces, `.`, `_` and
+`-`.
+A removed rig that still mines to this Pithead keeps its row in the Workers table, as a rig with no
+entry.
 
 ### Simple vs. Advanced view
 
@@ -1342,6 +1395,7 @@ wizard's pattern — the first page and the config tab now behave identically.) 
   here — a variable-length list has no single form control for it; edit the complete list in the
   Advanced JSON pane. Only an appended rig commits, behind the typed `APPLY` and the host's
   worker-target checks; repointing, reordering or removing an existing descriptor is refused.
+  To remove one, see [Removing a rig](#removing-a-rig).
   [Worker Inspect](#worker-inspect) is a different thing:
   it retunes the *rig's own* settings (pools, donation, autotune, watchdog, temperature cap)
   through that rig's control API, never the stack's descriptor list.
@@ -2016,6 +2070,24 @@ a working system; wallets, settings, and chain data live on the data partition a
 of an update.
 
 ### Rebooting and shutting down the appliance
+
+On an appliance with the control channel on, the **System update** window (the header's
+**OS updates** control) carries **Reboot machine** and **Shut down machine**. A Compose install has
+neither. Each asks for its typed word first. Both are greyed out, with the reason shown, while the
+window is checking, downloading, verifying or installing an update, while the saved update step is
+downloading, installing or reboot-pending, and while this page is still waiting on another request to
+the host, such as **Restart all**, **Reset Tor state**, a backup or a configuration apply. A request
+sent from another browser tab is not seen here. The buttons are not shown while a new version is
+being verified after its reboot.
+
+After a reboot is accepted the window stays open and the page reloads itself once the machine
+answers from a new boot, then says the machine is back. The host stops the stack before it reboots,
+so the dashboard can still answer for a while; an answer from the old boot does not reload the page.
+If the host reports that the reboot failed, its reason is shown. After a shutdown is accepted the
+window says the machine has shut down and stays off until you press its power button, and it does
+not try to reconnect. If the dashboard stops answering before the host has confirmed the shutdown,
+the window says so and asks you to check the machine. A refusal by the host is shown in place of
+either message.
 
 The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
 appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only

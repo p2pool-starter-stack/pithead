@@ -6,6 +6,8 @@ from mining_dashboard.config.config import (
     XVB_TIME_ALGO_MS,
 )
 
+MAX_DEBT_CYCLES = 3
+
 
 def plan_cycle(
     xvb_ms,
@@ -62,4 +64,4 @@ def plan_cycle(
         )
         if duration > 0
     ]
-    return segments, min(3 * cycle_ms, accrued_ms - project_ms)
+    return segments, min(MAX_DEBT_CYCLES * cycle_ms, accrued_ms - project_ms)

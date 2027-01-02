@@ -35,14 +35,12 @@ cp -r build "$WORK/"
 # wallet passwords. No canonical container belongs to this new project; apply renders its env.
 awk '/^(DEPLOYMENT_COMPLETED|P2POOL_ONION_ADDRESS|MONERO_ONION_ADDRESS|TARI_ONION_ADDRESS)=/' \
     .env >"$WORK/.env"
-# Build the exact source tree; no released image can substitute for the candidate.
 docker build -t pithead-payout-pair-monero:itest build/monero >"$WORK/monero-build.log" 2>&1
 docker build -t pithead-payout-pair-dashboard:itest dashboard >"$WORK/dashboard-build.log" 2>&1
 docker build --build-arg "PITHEAD_UID=$(id -u)" --build-arg "PITHEAD_GID=$(id -g)" \
-    --build-arg "SHELLCHECK_VERSION=$(make -s print-shellcheck-version)" \
-    --build-arg "SHFMT_VERSION=$(make -s print-shfmt-version)" \
+    --build-arg "SHELLCHECK_VERSION=$(make -s --no-print-directory print-shellcheck-version)" \
+    --build-arg "SHFMT_VERSION=$(make -s --no-print-directory print-shfmt-version)" \
     -t "$TOOLBOX" tests/runner >"$WORK/tools-build.log" 2>&1
-# Include dependencies from other profiles, and refuse a failed model before pulling.
 TARI_IMAGE="$(docker compose --profile '*' config --format json | jq -er '.services["tari-wallet"].image')"
 docker pull "$TARI_IMAGE" >"$WORK/tari-pull.log" 2>&1
 # Endpoint values stay private; they are read from the deployed local-node configuration.

@@ -27,6 +27,7 @@ probe() (
     apply_tor_egress_firewall() { :; }
     provision_egress_check_units() { :; }
     provision_lan_guard_check_units() { :; }
+    lan_guard_forget_crashes() { :; }
     verify_release_images() { :; }
     reconcile_compose_images() { :; }
     print_clearnet_banner() { :; }

@@ -12,7 +12,7 @@ import { Modal } from "../app/modal.mjs";
 import { Component, createRef, html } from "../app/preact.mjs";
 import { failureLog } from "../config/applyfailure.mjs";
 import { pollResult } from "../config/configview.mjs";
-import { controlFetch, requirePreviewResponse } from "../config/controlclient.mjs";
+import { controlFetch, requirePreviewResponse, tracked } from "../config/controlclient.mjs";
 import { fmtEpoch } from "./securityview.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
@@ -22,7 +22,7 @@ const BACKUP_TIMEOUT =
 const APPLIANCE_BACKUP_TIMEOUT =
   "Stopped waiting for the backup. The host keeps trying, but this dashboard did not return; restart the appliance to recover the normal startup path, then check Backup again.";
 
-export async function runBackup(appliance = false) {
+export const runBackup = tracked(async (appliance = false) => {
   const res = await controlFetch("/api/control/backup", {
     method: "POST",
     headers: CONTROL_HEADERS,
@@ -32,10 +32,8 @@ export async function runBackup(appliance = false) {
   const timeout = appliance ? APPLIANCE_BACKUP_TIMEOUT : BACKUP_TIMEOUT;
   const result = await pollResult(id, "running", BACKUP_POLL_MAX, timeout);
   return { id, ...result };
-}
+});
 
-// The downloadable kit as plain text — the archive name, when it was made, what it holds, and
-// the passphrase itself, so an operator has one file to store somewhere other than this host.
 export function buildKitText(result) {
   const lines = [
     "Pithead backup emergency kit",

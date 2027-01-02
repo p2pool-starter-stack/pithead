@@ -283,7 +283,6 @@ apply() {
     else
         rm -f "$newenv"
         if [ "$incomplete" -eq 0 ]; then
-            # Host state may change without an .env diff: converge units and local_miner (#3090).
             apply_lock_revision "$revision"
             apply_publish_tari_secret
             if [ "$caddy_pending" -eq 1 ]; then
@@ -294,10 +293,11 @@ apply() {
             provision_control_runner
             provision_firewall_check_units || error "Firewall check units could not be provisioned."
             reconcile_appliance_hostname
-            apply_refresh_appliance_tls # #1265: the mint doctor sends the operator here for
+            apply_refresh_appliance_tls
             render_local_miner_config
             provision_local_miner || true
             log "No configuration changes detected. Nothing to apply."
+            report_stopped_services
             mutation_lock_release
             announce_dashboard_url
             return 0

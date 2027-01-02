@@ -51,19 +51,43 @@ em_audit="$(awk -F '\t' '
 ' "$EGRESS_MAP" 2>/dev/null)"
 assert_eq "audit cells are '-' or '<allowlisted|choice:KEY> <tcp|udp> PORTS' on host-route rows" "$em_audit" ""
 
-em_overlap="$(awk -F '\t' '
-    NR == 1 || NF != 8 || $8 == "-" { next }
-    {
-        split($8, a, " "); cls = a[1] ~ /^choice:/ ? "choice" : "allowlisted"
-        m = split(a[3], ps, ",")
-        for (i = 1; i <= m; i++) {
-            pp = a[2] "/" ps[i]
-            if (pp in owner && owner[pp] != cls) print pp " is both " owner[pp] " and " cls
-            owner[pp] = cls
+em_overlap_of() {
+    awk -F '\t' '
+        function parse_port(tok,    dash, plo, phi) {
+            dash = index(tok, "-")
+            if (dash == 0) { plo = tok + 0; phi = plo } else { plo = substr(tok, 1, dash - 1) + 0; phi = substr(tok, dash + 1) + 0 }
+            if (plo < 1 || phi > 65535 || plo > phi) return 0
+            p_lo = plo; p_hi = phi; return 1
         }
-    }
-' "$EGRESS_MAP" 2>/dev/null)"
-assert_eq "no port-proto pair is both allowlisted and an operator choice, so the host counters never double-subtract" "$em_overlap" ""
+        NR == 1 || NF != 8 || $8 == "-" { next }
+        {
+            split($8, a, " "); k = a[1] ~ /^choice:/ ? "choice" : "allowlisted"
+            m = split(a[3], ps, ",")
+            for (i = 1; i <= m; i++) {
+                if (!parse_port(ps[i])) { print "line " NR " audit port \"" ps[i] "\" is not a port or a lo-hi range within 1-65535"; next }
+                n++; proto[n] = a[2]; lo[n] = p_lo; hi[n] = p_hi; cls[n] = k; tok[n] = ps[i]; ln[n] = NR
+            }
+        }
+        END {
+            for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) {
+                if (proto[i] != proto[j] || lo[i] > hi[j] || lo[j] > hi[i]) continue
+                if (cls[i] == cls[j] && tok[i] == tok[j]) continue
+                print proto[i] " " tok[i] " (line " ln[i] ", " cls[i] ") overlaps " proto[j] " " tok[j] " (line " ln[j] ", " cls[j] ")"
+            }
+        }
+    ' "$1" 2>/dev/null
+}
+em_overlap="$(em_overlap_of "$EGRESS_MAP")"
+assert_eq "no port-proto range is shared by two audit classes, so the host counters never double-subtract" "$em_overlap" ""
+em_crafted="$SANDBOX/em-crafted-$$.tsv"
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443-445\n' >"$em_crafted"
+assert_eq "the overlap lint names the offending pair when a single port sits inside a choice range" \
+    "$(em_overlap_of "$em_crafted")" "tcp 443 (line 2, allowlisted) overlaps tcp 443-445 (line 3, choice)"
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ta\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\tb\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\n' >"$em_crafted"
+assert_eq "an exact duplicate port inside one class is a merge, not an overlap" "$(em_overlap_of "$em_crafted")" ""
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ta\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 445-443\n' >"$em_crafted"
+assert_contains "a reversed port range is named by line" "$(em_overlap_of "$em_crafted")" 'line 2 audit port "445-443"'
+rm -f "$em_crafted"
 
 em_keys="$(awk -F '\t' 'NR > 1 && NF == 8 && $8 ~ /choice:/ { split($8, a, " "); sub(/^choice:/, "", a[1]); print a[1] }' "$EGRESS_MAP" | sort -u)"
 em_holes="$(

@@ -133,10 +133,12 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     stratum_raw = get_stratum_stats()
 
                     proxy_workers = []
+                    proxy_fresh = False
                     try:
                         proxy_data = await asyncio.to_thread(self.proxy_client.get_workers)
                         self._last_proxy_workers = _normalize_proxy_workers(proxy_data)
                         self._last_proxy_workers_at = time.monotonic()
+                        proxy_fresh = True
                     except Exception as e:
                         logger.error(f"Proxy Data Fetch Error: {e}")
                     if (
@@ -185,10 +187,9 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     await self._mirror_control_audit()
 
                     current_mode = self.state_manager.get_xvb_stats().get("current_mode", "P2POOL")
-                    # Determine active pool port for UI badges based on current Algo mode
                     active_pool_port = "3344" if "XVB" in current_mode else "3333"
                     final_workers = _merge_direct_stats(
-                        proxy_workers, worker_results, active_pool_port
+                        proxy_workers, worker_results, active_pool_port, proxy_fresh
                     )
                     final_workers = self._lifecycle.update(final_workers, time.time())
                     worker_identity.mark_duplicates(self, final_workers)
@@ -475,6 +476,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             "network": network_stats,
                             "tari": tari_stats,
                             "monero_sync": monero_sync,
+                            "monero_ready": monero_synced,
                             "tari_sync": tari_sync,
                             "global_sync": global_sync,
                             "tari_syncing_passive": tari_syncing_passive,

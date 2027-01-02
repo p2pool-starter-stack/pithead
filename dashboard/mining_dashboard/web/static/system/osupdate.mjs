@@ -1,17 +1,3 @@
-// Appliance OS update control: drive the host's staged A/B update flow from the dashboard.
-//
-// The container only ASKS. Every step is one typed intent through the control spool
-// (/api/control/os-update -> the host runner's os-check/os-download/os-verify/os-install/
-// os-reboot verbs); the host re-derives the release target over Tor, downloads to /data with
-// resume, verifies the LOCAL bundle (signature, compatible, downgrade floor) before a slot is
-// touched, and installs into the inactive slot while mining keeps running. Nothing here decides
-// anything — this file only sequences the asks and renders the host's answers.
-//
-// The reboot is its own intent behind a typed confirmation: it is the one step that pauses
-// mining, and nothing may reboot the machine implicitly. After it, the page polls until the
-// dashboard answers again; the post-reboot verdict (updated / rolled back) arrives via the
-// host-persisted state in state.os_update and renders as a banner.
-
 import { holdWhile } from "../app/freshness.mjs";
 import { Modal } from "../app/modal.mjs";
 import { Component, createRef, html } from "../app/preact.mjs";
@@ -26,13 +12,11 @@ import {
   waitForDashboard,
 } from "./osreboot.mjs";
 import { verdictText } from "./osverdict.mjs";
+import { PowerControl } from "./power.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
 const POLL_MS = 2000;
-// A single download attempt is host-capped (~10 min); polls ride it out with margin.
 const OS_POLL_MAX = 450;
-// Resume attempts chained per Download/Retry click: 48 x ~10 min covers a very slow Tor night
-// while a genuinely dead route still terminates.
 const OS_RESUME_MAX = 48;
 const BLANK = { check: null, progress: null, result: null, confirmText: "" };
 const BUSY_PHASES = ["checking", "downloading", "verifying", "installing", "rebooting"];
@@ -51,17 +35,22 @@ export async function osAction(action, version) {
   return (await res.json()).id;
 }
 
-export async function pollOsResult(id, onProgress, max = OS_POLL_MAX) {
+export async function pollOsResult(id, onProgress, max = OS_POLL_MAX, gone = () => false) {
   for (let i = 0; i < max; i++) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     let res;
     try {
       res = await fetch(`/api/control/result?id=${encodeURIComponent(id)}`);
     } catch {
+      if (gone(true)) return null;
       continue;
     }
-    if (res.status === 202 || res.status === 502 || res.status === 503 || res.status === 504)
+    if ([502, 503, 504].includes(res.status)) {
+      if (gone(true)) return null;
       continue;
+    }
+    gone(false);
+    if (res.status === 202) continue;
     await requirePreviewResponse(res);
     const out = await res.json();
     if (out.status === "downloading" || out.status === "installing") {
@@ -73,10 +62,6 @@ export async function pollOsResult(id, onProgress, max = OS_POLL_MAX) {
   throw new Error("Timed out waiting for the host runner — is the control channel running?");
 }
 
-// Download with resume: each intent is one bounded host-side attempt, and a "partial" result
-// means "the window closed mid-transfer, the file is kept" — resubmit and the transfer resumes.
-// `stopped` is the Cancel hook: it ends the CLIENT loop between attempts; the staged partial
-// file stays on the host, so a later Download/Retry resumes instead of starting over.
 export async function runOsDownload(
   version,
   onProgress,
@@ -147,7 +132,7 @@ export class OsUpdateControl extends Component {
       this.setState({ phase: "closed", ...BLANK });
   }
   cancel() {
-    if (BUSY_PHASES.includes(this.state.phase)) return;
+    if (this.powerLocked || BUSY_PHASES.includes(this.state.phase)) return;
     this.modalRef.current?.close();
   }
   stepPhase() {
@@ -391,7 +376,10 @@ export class OsUpdateControl extends Component {
         </button>${
           open
             ? html`<${Modal} ref=${this.modalRef} title="System update" onCancel=${() => this.cancel()}
-                  onClose=${() => this.setState({ phase: "closed", confirmText: "" })}>${this.renderBody()}</${Modal}>`
+                  onClose=${() => this.setState({ phase: "closed", confirmText: "" })}>
+                  <${PowerControl} os=${os} phase=${phase} poll=${pollOsResult}
+                      lock=${(held) => (this.powerLocked = held)}>${this.renderBody()}</${PowerControl}>
+              </${Modal}>`
             : null
         }`;
   }

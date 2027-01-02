@@ -328,6 +328,7 @@
     },
     "mode": "Pruned"
   },
+  "monero_ready": false,
   "network": {
     "diff": "0.00 G",
     "hash": "N/A",
@@ -726,7 +727,7 @@
       },
       {
         "id": "internet",
-        "label": "Tor network",
+        "label": "Internet",
         "zone": "internet"
       }
     ],

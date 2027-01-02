@@ -51,9 +51,11 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `{"state", "pool"}` with `state` one of `mining_here`, `local`, `on_backup`, `not_connected` or
   `unknown`. The stack's own built-in miner (`local_miner`) is `local` whenever its API answers,
   whatever pool string it reports, unless its `connection.uptime` is 0 or less, which is
-  `not_connected`. A failed probe of it is `api_unreachable`; once the proxy lists it offline and
-  it is no longer probed, its row is `local` again and reads DOWN. The verdict is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
-  summary feed, the shape rigforge's `tests/contract/v1/feed.json` pins. A live pool whose host
+  `not_connected` (the proxy rule below applies to it too). A failed probe of it is
+  `api_unreachable`; once the proxy lists it offline and it is no longer probed, its row is `local`
+  again and reads DOWN. For every other row the verdict is read from the `connection` block (`pool`
+  as `host:port`, `uptime`) of the rig's summary feed, the shape rigforge's
+  `tests/contract/v1/feed.json` pins. A live pool whose host
   is one of this host's names (`HOST_IP`, the detected host IPv4, a specific `STRATUM_BIND`, the
   host name and `<host name>.local`, so `pithead.local`, or loopback) is `mining_here` on
   `STRATUM_PORT` and `on_backup` on any other port. A pool at another IP address is `on_backup`
@@ -63,7 +65,18 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `not_connected`, and a rig that answers without a `connection` block is `unknown`. "Workers
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
   here" header's backup-rig count use these verdicts: each counts only online rows that are not
-  `on_backup` or `not_connected`. The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
+  `on_backup` or `not_connected`. One miner API can answer for two worker rows, so an
+  `on_backup` or `not_connected` verdict yields to the proxy: the row is `mining_here`, with
+  `pool` `null`, when this pass's proxy poll answered and reports a positive connection count for
+  it. Such a row counts its proxy rates everywhere, the live header included. When the proxy lists
+  another row with the same API address, online or not and whether or not that row was probed (an
+  offline row is probed only while its last probe answered), it also takes no telemetry, uptime or
+  RigForge data from its probe and drops the RigForge report it held from earlier passes. Only the
+  fleet power total (#5092, below) and a worker-upgrade request, which checks the rig's appliance
+  flag and running version, still read that probe's report. A row that is alone on its API shows its
+  own data. A row with no connection, a pass whose proxy poll failed (rows then come from the last
+  answer, kept for up to 300 seconds) and an `unknown` verdict keep the probe's verdict.
+  The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
   and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
   (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side
   figures; the `h15` and "15m" names are historical and mean 10 minutes. It feeds history, the
@@ -74,7 +87,8 @@ The server is a data API; the browser renders the UI. There is no server-side te
   proxy's 1-minute rate (`h60`), else the 10-minute rate. `telemetry_live` is set only when a
   miner-kind probe (not a proxy-kind one) answered with a number, and, for a RigForge rig, only
   when its `generated_at` stamp is fresh; a stale, missing or unreadable stamp leaves it unset,
-  so that rig counts its proxy rate. A rig that reports 0 H/s counts 0.
+  so that rig counts its proxy rate. It also stays unset on a row whose `on_backup` or
+  `not_connected` verdict yielded to the proxy. A rig that reports 0 H/s counts 0.
   A reading is one miner's rate, while the proxy keeps one row per worker name, so
   `service/live_total.py` counts each miner once. The proxy's open-connection count for the name
   (`proxy_connections`) decides what a row can count. With one connection it can count a reading.
@@ -94,12 +108,15 @@ The server is a data API; the browser renders the UI. There is no server-side te
   grouped. It skips the other rows' measured watts and `workers.list[]` estimate and does not mark the fleet total
   incomplete for them. Every repeated row's 1-minute rate counts towards H/s per watt: the proxy
   moves the 1-minute rate from the old name to the new one over a minute after
-  a rename, so the rows together hold the rig's rate. Every row keeps its RigForge data in the Workers table. One API
-  reached through two different host strings is counted as two.
+  a rename, so the rows together hold the rig's rate. Every row keeps its RigForge data in the
+  Workers table, except a row that yielded to the proxy on a shared API (above). One API reached
+  through two different host strings is counted as two.
   "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
   shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
   times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between
-  polls; the first poll and a counter that went backwards only set a new starting point. After a
+  polls; the first poll and a counter that went backwards only set a new starting point. Shares are
+  keyed by timestamp, so a batch is stored one whole millisecond apart, ending at the last share's
+  time (#5139). After a
   restart P2Pool first mines a private bootstrap chain from sidechain height 0 at a difficulty from
   100000 up, and counts those shares although they never reach the real sidechain. A batch is
   therefore not recorded, and leaves no row in the `shares` table, while the reported sidechain

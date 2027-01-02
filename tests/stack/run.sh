@@ -64,6 +64,7 @@ if in_block 1; then
     # shellcheck source=tests/stack/control/test-control-upgrade.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade.sh" && domain_ran test-control-upgrade.sh "$_d0" "$?" || domain_ran test-control-upgrade.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-health-gate.sh" && domain_ran test-control-upgrade-health-gate.sh "$_d0" "$?" || domain_ran test-control-upgrade-health-gate.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-deferrals.sh" && domain_ran test-control-upgrade-deferrals.sh "$_d0" "$?" || domain_ran test-control-upgrade-deferrals.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-sync-hold.sh" && domain_ran test-control-upgrade-sync-hold.sh "$_d0" "$?" || domain_ran test-control-upgrade-sync-hold.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-tari-restore.sh" && domain_ran test-control-upgrade-tari-restore.sh "$_d0" "$?" || domain_ran test-control-upgrade-tari-restore.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-upgrade-lock.sh disable=SC2015
@@ -86,7 +87,6 @@ if in_block 1; then
     _d0=$((PASS + FAIL)) && source "$HERE/dashboard/test-sync-progress-hold.sh" && domain_ran test-sync-progress-hold.sh "$_d0" "$?" || domain_ran test-sync-progress-hold.sh "$_d0" "$?"
     # shellcheck source=tests/stack/dashboard/test-onion-apply-password.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/dashboard/test-onion-apply-password.sh" && domain_ran test-onion-apply-password.sh "$_d0" "$?" || domain_ran test-onion-apply-password.sh "$_d0" "$?"
-
     # Regression (#1330): test-dashboard-onion.sh passes alone; only a separate `bash`, not a subshell, proves it.
     # shellcheck disable=SC1090,SC2015  # STACK/HERE paths are dynamic by design
     bash -c '

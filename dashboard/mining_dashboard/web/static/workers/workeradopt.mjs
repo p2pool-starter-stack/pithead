@@ -17,6 +17,7 @@ import {
   controlCommitResult,
   controlFetch,
   requirePreviewResponse,
+  tracked,
 } from "../config/controlclient.mjs";
 import {
   buildAdoptedConfig,
@@ -40,9 +41,11 @@ export class AdoptRigForm extends Component {
       token: "",
       busy: false,
       result: null,
-      preview: null, // the host's previewed verdict, awaiting the typed APPLY
+      preview: null,
       confirmText: "",
     };
+    this.adopt = tracked(this.adopt.bind(this));
+    this.confirm = tracked(this.confirm.bind(this));
   }
 
   async adopt() {

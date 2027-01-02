@@ -85,6 +85,9 @@ mining with `migration-readiness.py`. `selftest-migration-recovery.sh` and
 `selftest-migration-snapshot.sh` check ancestry refusal, persistence and recovery contracts.
 The runner input and acceptance contract is in `tests/os/migration-recovery.md`.
 
+The services an upgrade waits for, and the states it accepts, are in
+`lib/pithead/03a-upgrade-health-gate.sh`.
+
 Appliance startup and source upgrades share `reconcile_compose_images` in
 `lib/pithead/03-release-verify.sh`. `tests/os/selftest-image-convergence.sh` checks same-tag
 archive replacement, recreation failures and migration holds through the real startup functions.
@@ -198,7 +201,8 @@ The automatic `tor-recover` control wrapper is `48b-control-tor-recover.sh`; it 
 the same host-gated recovery as the CLI.
 The appliance `power-reboot` and `power-shutdown` control verbs are in `48b-control-power-verbs.sh`;
 their host tests are `tests/stack/appliance/test-appliance-power-verbs.sh` and the KVM `power` phase
-(`tests/os/phases/power.sh`).
+(`tests/os/phases/power.sh`). The dashboard half is `web/views/power_views.py` (the route and the
+host boot id) and `web/static/system/power.mjs` (the buttons in the System update window).
 
 ## Dashboard feature folders
 
