@@ -1,7 +1,8 @@
 _rig_mint_hex_key() {
-    local key=$1 val tmp
+    local key=$1 val tmp valid='^[0-9a-f]{32}$'
+    case "$key" in access_token) valid='^[0-9a-f]{32}([0-9a-f]{32})?$' ;; esac
     val=$(jq -r --arg k "$key" '.[$k] // ""' "$PWD/rig.json" 2>/dev/null)
-    if ! [[ "$val" =~ ^[0-9a-f]{32}$ ]]; then
+    if ! [[ "$val" =~ $valid ]]; then
         val=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
         [[ "$val" =~ ^[0-9a-f]{32}$ ]] || return 1
         tmp=$(mktemp "$PWD/.rig.json.XXXXXXXXXX") || return 1
@@ -15,6 +16,25 @@ _rig_mint_hex_key() {
 }
 
 rig_access_token() { _rig_mint_hex_key access_token; }
+
+rig_released_token_path() { printf '%s' "${RIGFORGE_CONTROL_STATE:-/var/lib/rigforge-control}/released-token"; }
+
+rig_adopt_released_token() {
+    local path tok cur tmp
+    path=$(rig_released_token_path)
+    [ -f "$path" ] || return 0
+    tok=$(tr -d '[:space:]' <"$path" 2>/dev/null) || return 0
+    [[ "$tok" =~ ^[0-9a-f]{32}([0-9a-f]{32})?$ ]] || return 0
+    [ -f "$PWD/rig.json" ] || return 0
+    cur=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
+    [ "$tok" = "$cur" ] && return 0
+    tmp=$(mktemp "$PWD/.rig.json.XXXXXXXXXX") || return 1
+    if ! { (umask 077 && JQ_T="$tok" jq '. + {access_token: env.JQ_T, released: true} | del(.api_allow_from, .control, .control_upgrade)' "$PWD/rig.json" >"$tmp" 2>/dev/null) &&
+        chmod 600 "$tmp" && mv -f "$tmp" "$PWD/rig.json"; }; then
+        rm -f "$tmp"
+        return 1
+    fi
+}
 
 rig_ensure_id() { _rig_mint_hex_key rig_id >/dev/null; }
 
@@ -35,6 +55,10 @@ render_rig_miner_config() {
         warn "This machine is a rig, but there is no RigForge tree at $dir — this image does not carry the miner."
         return 1
     fi
+    rig_adopt_released_token || {
+        warn "Could not adopt RigForge's released token into rig.json — the miner was not configured."
+        return 1
+    }
     tok=$(rig_access_token) || {
         warn "Could not mint or keep the rig's control token in rig.json — the miner was not configured."
         return 1
@@ -44,7 +68,12 @@ render_rig_miner_config() {
         return 1
     }
     allow=$(rig_coordinator_ip)
-    [ -n "$allow" ] || warn "The rig's control API stays off: the pool host does not resolve to an IPv4 address to pin it to. The read-only feed still serves, token required."
+    if [ "$(jq -r '.released // false' "$PWD/rig.json" 2>/dev/null)" = "true" ]; then
+        allow=""
+        warn "The rig was released: its control API stays off until it is set up again. The read-only feed still serves, token required."
+    elif [ -z "$allow" ]; then
+        warn "The rig's control API stays off: the pool host does not resolve to an IPv4 address to pin it to. The read-only feed still serves, token required."
+    fi
     keep=$(jq -sc 'if length == 1 and (.[0] | type == "object") then .[0] | with_entries(select(.key | IN("DONATION", "autotune", "watchdog", "watchdog_interval_min", "max_temp_c"))) else {} end' "$dir/config.json" 2>/dev/null) || keep='{}'
     tmp=$(mktemp "$dir/config.json.XXXXXX") || return 1
     JQ_TOK="$tok" jq --argjson keep "$keep" --arg allow "$allow" '$keep + {pools: [({url: .pool, user: (.worker // "")}
