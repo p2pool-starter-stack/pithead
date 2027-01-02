@@ -36,7 +36,8 @@ fixed_line=$(sed -n "s/^FIXED_ENV_LINE='\(.*\)'$/\1/p" "$PROOF")
 pre_fix_line=$(sed -n "s/^PRE_FIX_ENV_LINE='\(.*\)'$/\1/p" "$PROOF")
 [ "$fixed_line" = 'Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1' ]
 [ "$pre_fix_line" = 'Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1' ]
-[ "$(awk '/^ContainerName=docker-control$/{f=1;next} f&&/^Environment=/{print;exit}' "$RENDERER")" = "$fixed_line" ]
+[ "Environment=$(sed -n 's/^ *\*) proxy_desc=control proxy_env="\([^"]*\)" .*/\1/p' "$RENDERER")" = "$fixed_line" ]
+grep -qx 'Environment=\$proxy_env' "$RENDERER"
 [ "$(awk '/^Environment=/{print;exit}' "$FIXTURE_UNIT")" = "$fixed_line" ]
 echo 'selftest-control-proxy-proof: the fixed Environment line matches the renderer and the shipped fixture'
 # shellcheck disable=SC2034

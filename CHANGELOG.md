@@ -21,6 +21,18 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   buttons, each behind its typed word. After a reboot the page reloads itself once the machine is
   back (#4085).
 
+- Log hygiene (#4159): P2Pool's one-second retry lines and xmrig-proxy's "connection refused" lines show at most once a
+  minute per kind, with a count of the hidden repeats: the sync wait line and the connect error each
+  have one limit, and P2Pool's other one-second retries and xmrig-proxy's other "connection refused" lines share a
+  second one. Other xmrig-proxy connect errors pass through. The count is printed before the next line shown or when
+  the daemon stops. The dashboard's worker guard now reads either sync line over the last 80 seconds instead of 30,
+  so a node that stays unsynchronized still stops the proxy. The rendered Caddyfile is `caddy fmt` clean and serves
+  no HTTP/3 (no UDP listener, no plain-listener HTTP/2 notice), the Access log view no longer lists the trusted
+  boot-health probe, and both Docker socket proxies give their event-stream backend a 10-minute server timeout.
+  `docs/operations.md` records the decision for every other warning row: monerod's "Transaction not found in pool"
+  error stays visible because it shares a log category with the node's start-up errors, and the Tari checkpoint and
+  Tor ControlPort rows are deferred there.
+
 ### Changed
 
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema

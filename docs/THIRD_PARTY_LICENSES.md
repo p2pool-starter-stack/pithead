@@ -23,9 +23,10 @@ upstream release linked above (matching the pinned version + sha256 in the Docke
 ## Vendored (shipped beside the compose file)
 
 - `build/socket-proxy/haproxy.cfg.template`: the HAProxy rule template of
-  [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) v0.5.0, **unmodified**,
-  **Apache-2.0**, © Tecnativa. Pithead mounts it over the template in the newer image. The license
-  text is in `build/socket-proxy/LICENSE`.
+  [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) v0.5.0, **Apache-2.0**,
+  © Tecnativa, with **one change**, stated on the file's first line: the event-stream backend's
+  `timeout server` is `10m` where upstream has `0` (#4159). Pithead mounts it over the template in
+  the newer image. The license text is in `build/socket-proxy/LICENSE`.
 
 ## Vendored / generated (in `pithead-dashboard`)
 

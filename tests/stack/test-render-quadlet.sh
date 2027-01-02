@@ -233,3 +233,12 @@ assert_eq "#4252: a compose file without the service pin exits non-zero" "$QNOIM
 assert_contains "#4252: the refusal names the service and the compose file" "$QNOIMGOUT" "no image for service caddy"
 assert_eq "#4252: the refusal happens before any unit file is created" \
     "$(find "$QNOIMG" 2>/dev/null | wc -l | tr -d ' ')" "0"
+proxy_rules="$ROOT/build/socket-proxy/haproxy.cfg.template"
+assert_eq "the shipped socket proxy rules bound the events backend at the 10m default (#4159)" \
+    "$(awk '/^backend docker-events/ {b = 1; next} /^(backend|frontend)/ {b = 0} b && $1 == "timeout" && $2 == "server" {print $3}' "$proxy_rules")" "10m"
+assert_eq "the shipped socket proxy rules set client, connect and server timeouts in their defaults and none anywhere is zero (#4159)" \
+    "$(awk '/^[a-z]/ {d = ($1 == "defaults")} $1 == "timeout" && $2 ~ /^(client|connect|server)$/ {if ($3 + 0 == 0) z++; else if (d) s = s $2 " "} END {print s z + 0}' "$proxy_rules")" "connect client server 0"
+assert_eq "both Quadlet socket proxies mount the shipped rules (#4159)" \
+    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -c '/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro$')" "2"
+assert_eq "no socket proxy replaces the image's start command, on Quadlet or Compose (#4159)" \
+    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -c '^Exec='):$(awk '/^  [a-z]/ {p = ($1 ~ /^docker-(proxy|control):$/)} p && $1 ~ /^(command|entrypoint):/' "$ROOT/docker-compose.yml" | wc -l | tr -d ' ')" "0:0"

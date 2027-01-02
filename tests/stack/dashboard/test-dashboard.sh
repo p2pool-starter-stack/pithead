@@ -114,9 +114,9 @@ case "$caddy_default" in
 esac
 assert_contains "the LAN address is still published" "$caddy_default" "192.168.1.10"
 assert_contains "the ULA is still published — private scope, not routable" "$caddy_default" "fd00::1"
-assert_contains "a bind line closes the wildcard listener" "$caddy_default" "    bind "
+assert_contains "a bind line closes the wildcard listener" "$caddy_default" $'\tbind '
 assert_contains "bind keeps loopback for the host-networked dashboard" "$caddy_default" "127.0.0.1 ::1"
-bindline=$(printf '%s' "$caddy_default" | grep '^    bind ' | grep -vx '    bind 127.0.0.1')
+bindline=$(printf '%s' "$caddy_default" | grep '^[[:space:]]bind ' | grep -vx '[[:space:]]bind 127.0.0.1')
 case "$bindline" in
 *2001:db8:*) bad "the bind line excludes the global v6" "global address present in: $bindline" ;;
 *) ok "the bind line excludes the global v6" ;;
@@ -132,7 +132,7 @@ esac
 # shellcheck disable=SC1090
 caddy_optin="$(_caddy_appliance true)"
 assert_contains "the opt-in publishes the global v6 again" "$caddy_optin" "2001:db8::1"
-case "$(printf '%s\n' "$caddy_optin" | grep '^    bind ' | grep -vx '    bind 127.0.0.1')" in
+case "$(printf '%s\n' "$caddy_optin" | grep '^[[:space:]]bind ' | grep -vx '[[:space:]]bind 127.0.0.1')" in
 "") ok "the opt-in leaves the listener open" ;;
 *) bad "the opt-in leaves the listener open" "a bind line was still emitted" ;;
 esac
@@ -155,15 +155,12 @@ caddy_pinned="$(
         DASHBOARD_AUTH_HASH_B64="" generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_contains "a pinned dashboard.host still gets a bind" "$caddy_pinned" "    bind "
-case "$(printf '%s' "$caddy_pinned" | grep '^    bind ')" in
+assert_contains "a pinned dashboard.host still gets a bind" "$caddy_pinned" $'\tbind '
+case "$(printf '%s' "$caddy_pinned" | grep '^[[:space:]]bind ')" in
 *2001:db8:*) bad "a pinned host does not reopen the global v6" "global address is bound" ;;
 *) ok "a pinned host does not reopen the global v6" ;;
 esac
-# The bind must come from the BOX's own addresses, never from the (name-only) site list —
-# #1021-class regression. Assert the bind line names the box's actual LAN address; under
-# the site-list-derived mutation it collapses to loopback-only and this goes red.
-assert_contains "a pinned dashboard.host still binds the box's own LAN address" "$(printf '%s' "$caddy_pinned" | grep '^    bind ')" "192.168.1.10"
+assert_contains "a pinned dashboard.host still binds the box's own LAN address" "$(printf '%s' "$caddy_pinned" | grep '^[[:space:]]bind ')" "192.168.1.10"
 
 # Loopback is appended outside the address loop, so a box reporting no usable non-public address
 # still binds something reachable rather than silently falling back to a wildcard.
@@ -180,7 +177,7 @@ caddy_noaddr="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_contains "a box with only a public address still binds loopback" "$caddy_noaddr" "    bind 127.0.0.1 ::1"
+assert_contains "a box with only a public address still binds loopback" "$caddy_noaddr" $'\tbind 127.0.0.1 ::1'
 
 # The onion vhost must bind exactly when the LAN vhost does. A site block with no bind asks for a
 # WILDCARD listener, which reopens every address the bound blocks exclude — including the
@@ -203,11 +200,11 @@ caddy_onion="$(
     cat Caddyfile
 )"
 assert_eq "insecure+onion: both vhosts bind, never one wildcard and one specific" \
-    "$(printf '%s' "$caddy_onion" | grep -c '^    bind ')" "4"
+    "$(printf '%s' "$caddy_onion" | grep -c '^[[:space:]]bind ')" "4"
 
 _site_count() { printf '%s' "$1" | grep -cE '^[^[:space:]{].*\{[[:space:]]*$'; }
-_bind_count() { printf '%s' "$1" | grep -c '^    bind '; }
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+_bind_count() { printf '%s' "$1" | grep -c '^[[:space:]]bind '; }
+# shellcheck disable=SC1090
 caddy_onion_https="$(
     # shellcheck disable=SC1090
     cd "$SANDBOX" && source "$STACK" 2>/dev/null
@@ -228,17 +225,9 @@ assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (8 site block
 assert_eq "secure+onion+provisioned: every site block binds — no unbound wildcard on :443" \
     "$(_bind_count "$caddy_onion_https")" "$(_site_count "$caddy_onion_https")"
 
-# Counting binds proves every block HAS one; it says nothing about the VALUE, and a widened bind
-# is the same exposure as a missing one. `bind 0.0.0.0 ::` on the onion blocks satisfies the count
-# assertion above exactly, and reopens every address #1021 closed. So pin what the onion vhosts
-# bind: the container-bridge gateway the Tor daemon dials them on, and nothing else. Both onion
-# blocks (plain HTTP and the HTTPS one on the .onion name) render from _onion_bind_line, so the
-# expected count is 2 — widening either one takes this to 0.
 assert_eq "secure+onion+provisioned: the onion vhosts bind the bridge gateway, not a wildcard" \
-    "$(printf '%s' "$caddy_onion_https" | grep -c '^    bind 172\.28\.0\.1$')" "2"
-# The same invariant on the binding-off side: a DIY host renders the same three blocks and binds
-# none of them, so there is still no mixed wildcard/specific pair.
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+    "$(printf '%s' "$caddy_onion_https" | grep -c '^[[:space:]]bind 172\.28\.0\.1$')" "2"
+# shellcheck disable=SC1090
 caddy_onion_https_diy="$(
     # shellcheck disable=SC1090
     cd "$SANDBOX" && source "$STACK" 2>/dev/null
@@ -297,7 +286,7 @@ caddy_onion_off="$(
     cat Caddyfile
 )"
 assert_eq "DIY insecure+onion: neither vhost binds — only the loopback verifier and health site do" \
-    "$(printf '%s' "$caddy_onion_off" | grep -c '^    bind ')" "2"
+    "$(printf '%s' "$caddy_onion_off" | grep -c '^[[:space:]]bind ')" "2"
 unset -f _caddy_appliance
 unset -f _site_count _bind_count
 unset -f _dupe_sites
@@ -415,17 +404,10 @@ case "$caddy_https_catchall" in
 *"{host}"* | *"{http.request.host}"*) bad "the :443 catch-all target never comes from the request" "it interpolates the request host: $caddy_https_catchall" ;;
 *) ok "the :443 catch-all target never comes from the request" ;;
 esac
-# No `tls` directive of its own: proven against real Caddy (`caddy adapt`) that a hostless catch-all
-# falls through to the file's default TLS connection policy — the SAME certificate the named vhost
-# below already loads — so a matching SNI never reaches this block, and an unmatched one completes
-# the handshake against that certificate (an honest name-mismatch warning) instead of an empty 200.
-# An explicit `tls` line here would ask Caddy to manage a SEPARATE certificate for a site address
-# with no hostname to manage one against.
 case "$caddy_https_catchall" in
-*"    tls "*) bad "the :443 catch-all carries no tls directive of its own" "a tls line appeared: $caddy_https_catchall" ;;
+*$'\ttls '*) bad "the :443 catch-all carries no tls directive of its own" "a tls line appeared: $caddy_https_catchall" ;;
 *) ok "the :443 catch-all carries no tls directive of its own" ;;
 esac
-# A custom port means a fronting proxy owns :443 too (#740), the same reasoning as :80 above.
 case "$caddy_port_https" in
 *"https:// {"*) bad "a custom port leaves :443 to the fronting proxy" "the render claimed the bare :443 catch-all anyway" ;;
 *) ok "a custom port leaves :443 to the fronting proxy" ;;
@@ -446,7 +428,7 @@ caddy_port_onion="$(
 assert_contains "onion+custom-port: LAN vhost moves to the custom port" "$caddy_port_onion" "https://box.lan:8443 {"
 assert_contains "onion+custom-port: redirect global still emitted" "$caddy_port_onion" "auto_https disable_redirects"
 assert_contains "onion+custom-port: onion vhost stays on the bridge's bare :80" "$caddy_port_onion" "http://172.28.0.1 {"
-case "$caddy_port_onion" in
+case "$(printf '%s\n' "$caddy_port_onion" | grep -v '^[[:space:]]servers ')" in
 *"172.28.0.1:8443"* | *"172.28.0.1:80 "*) bad "onion vhost keeps its bare bridge port" "custom LAN port leaked onto the onion vhost" ;;
 *) ok "onion vhost keeps its bare bridge port (no custom-port leak)" ;;
 esac

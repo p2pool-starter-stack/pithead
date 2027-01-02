@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 caddy_admin_hb64="$(printf '%s' '$2y$14$UNITTESTbcrypthashvalue000000000000000000000000000000' | openssl base64 -A)"
-caddy_admin_health=$'http://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond /config/ 204\n    respond 404\n}'
+caddy_admin_health=$'http://:2019 {\n\tbind 127.0.0.1\n\trespond / 204\n\trespond /config/ 204\n\trespond 404\n}'
 caddy_admin_old="$ROOT/tests/stack/fixtures/caddy/v2.0.4-https-login.Caddyfile"
 caddy_admin_render() {
     (
@@ -26,19 +26,19 @@ caddy_http="$(caddy_admin_render false "" "")"
 caddy_https="$(caddy_admin_render true "" "$caddy_admin_hb64")"
 caddy_custom="$(caddy_admin_render true 8443 "")"
 assert_eq "plain HTTP: the file opens with a global block that turns the admin endpoint off" \
-    "$(printf '%s\n' "$caddy_http" | sed -n '1,3p')" $'{\n    admin off\n}'
+    "$(printf '%s\n' "$caddy_http" | sed -n '1,3p')" $'{\n\tadmin off\n\tservers {'
 assert_eq "HTTPS on 443: the global block turns the admin endpoint and Caddy's own redirect off" \
-    "$(printf '%s\n' "$caddy_https" | sed -n '1,4p')" $'{\n    admin off\n    auto_https disable_redirects\n}'
+    "$(printf '%s\n' "$caddy_https" | sed -n '1,4p')" $'{\n\tadmin off\n\tauto_https disable_redirects\n\tservers {'
 assert_eq "HTTPS on a custom port: the global block turns the admin endpoint and Caddy's own redirect off" \
-    "$(printf '%s\n' "$caddy_custom" | sed -n '1,4p')" $'{\n    admin off\n    auto_https disable_redirects\n}'
+    "$(printf '%s\n' "$caddy_custom" | sed -n '1,4p')" $'{\n\tadmin off\n\tauto_https disable_redirects\n\tservers {'
 assert_eq "every render has exactly one admin line" \
-    "$(printf '%s\n' "$caddy_http" "$caddy_https" "$caddy_custom" | grep -c '^    admin off$')" "3"
+    "$(printf '%s\n' "$caddy_http" "$caddy_https" "$caddy_custom" | grep -c $'^\tadmin off$')" "3"
 assert_contains "HTTPS on 443 still answers :80 itself" "$caddy_https" $'\nhttp:// {\n'
 assert_not_contains "HTTPS on a custom port leaves :80 alone" "$caddy_custom" $'\nhttp:// {\n'
 assert_contains "plain HTTP: the loopback health site answers / and /config/ and nothing else" "$caddy_http" "$caddy_admin_health"
 assert_contains "HTTPS on 443: the loopback health site answers / and /config/ and nothing else" "$caddy_https" "$caddy_admin_health"
 assert_contains "HTTPS on a custom port: the loopback health site answers / and /config/ and nothing else" "$caddy_custom" "$caddy_admin_health"
-assert_contains "the health site answers the 2.0.4 compose probe path with 204" "$caddy_https" $'    respond /config/ 204\n    respond 404'
+assert_contains "the health site answers the 2.0.4 compose probe path with 204" "$caddy_https" $'\trespond /config/ 204\n\trespond 404'
 
 echo "== static: nothing in the stack talks to Caddy's admin endpoint =="
 caddy_admin_users="$(cd "$ROOT" && grep -rnE 'caddy (reload|stop)([^a-z]|$)|localhost:2019|127\.0\.0\.1:2019/[A-Za-z]|CADDY_ADMIN' \
@@ -66,9 +66,9 @@ caddy_at_up="$(
     cat Caddyfile.at-up 2>/dev/null
 )"
 assert_eq "upgrade from 2.0.4: Caddy starts with the admin endpoint off" \
-    "$(printf '%s\n' "$caddy_at_up" | sed -n '1,4p')" $'{\n    admin off\n    auto_https disable_redirects\n}'
+    "$(printf '%s\n' "$caddy_at_up" | sed -n '1,4p')" $'{\n\tadmin off\n\tauto_https disable_redirects\n\tservers {'
 assert_contains "upgrade from 2.0.4: Caddy starts with the loopback health site" "$caddy_at_up" "$caddy_admin_health"
 assert_eq "upgrade from 2.0.4: every site the old Caddyfile served is still served" \
     "$(caddy_admin_missing "$(grep -E '^[^ {}].* \{$' "$caddy_admin_old")" "$caddy_at_up")" "none"
 assert_eq "upgrade from 2.0.4: every upstream the old Caddyfile proxied to is still proxied to" \
-    "$(caddy_admin_missing "$(grep -E '^ +reverse_proxy ' "$caddy_admin_old")" "$caddy_at_up")" "none"
+    "$(caddy_admin_missing "$(grep -E '^ +reverse_proxy ' "$caddy_admin_old" | sed 's/^ *//')" "$(printf '%s\n' "$caddy_at_up" | sed 's/^[[:space:]]*//')")" "none"

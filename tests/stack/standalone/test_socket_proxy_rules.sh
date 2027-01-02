@@ -95,10 +95,23 @@ for SERVICE in docker-proxy docker-control; do
             check 403 "$method" "$path"
         done
     done
+    log=$(docker logs "$NAME-$SERVICE" 2>&1)
+    rows=$((rows + 1))
+    case $log in
+    *'missing timeouts'*)
+        echo "  ✗ $SERVICE: HAProxy warns that a backend has no timeout"
+        fails=$((fails + 1))
+        ;;
+    *'Loading success'*) ;;
+    *)
+        echo "  ✗ $SERVICE: the start-up log does not show HAProxy loading the rules"
+        fails=$((fails + 1))
+        ;;
+    esac
 done
 
 if [ "$fails" -ne 0 ]; then
-    echo "✗ socket proxy rules: $fails of $rows requests answered wrongly ($IMAGE)"
+    echo "✗ socket proxy rules: $fails of $rows checks failed ($IMAGE)"
     exit 1
 fi
-echo "✓ socket proxy rules: $rows requests answered as expected ($IMAGE)"
+echo "✓ socket proxy rules: $rows checks passed ($IMAGE)"
