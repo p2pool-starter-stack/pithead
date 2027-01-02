@@ -176,9 +176,10 @@ class TorHistoryMixin:
                 await self._observe_tor_start()
                 started = before is not None and self._tor_started > before
                 detail = answer.get("error", "host result unconfirmed")
-                self._recovery_step = (
-                    "refused Tor state recovery" if untouched else "Tor state recovery unconfirmed"
-                )
+                if not untouched:
+                    self._recovery_step = "Tor state recovery unconfirmed"
+                elif not started:
+                    self._recovery_step = "refused Tor state recovery"
                 outcome = (
                     f"Tor state recovery failed after the host restarted Tor: {detail}."
                     if started and not untouched
@@ -219,7 +220,7 @@ class TorHistoryMixin:
             self._recovery_notice = (
                 f"Tor heal reset Tor's circuit state, guards and directory cache through "
                 f"tor-recover ({evidence}); the host verified Tor bootstrapped and a local Monero, "
-                "if present, has outgoing peers."
+                "if running, has outgoing peers."
             )
             return
         self._own_restart = (result or {}).get("attempted") is True

@@ -43,14 +43,14 @@ tor_recovery_record() {
         value=
         read -r value <"$1" || [ -n "$value" ] || return 1
     fi
-    printf '%s\n' "$value"
+    [[ "$value" =~ ^[0-9]{1,12}$ ]] || return 1
+    printf '%s\n' "$((10#$value))"
 }
 
 tor_recovery_cooldown_left() {
     local last left
     last=$(tor_recovery_record "$1/tor-recovery-at") || last=0
-    [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
-    left=$((10#$last + TOR_RECOVERY_COOLDOWN_SEC - $(date +%s)))
+    left=$((last + TOR_RECOVERY_COOLDOWN_SEC - $(date +%s)))
     [ "$left" -gt 0 ] || left=0
     [ "$left" -le "$TOR_RECOVERY_COOLDOWN_SEC" ] || left=$TOR_RECOVERY_COOLDOWN_SEC
     printf '%s\n' "$left"

@@ -30,9 +30,17 @@ def tor_heal_status(healer):
     failing_since = healer._failing_since
     last_attempt = healer._last_attempt
     disruptive = [t for t in healer._disruptive if now - t < DISRUPTIVE_WINDOW_SEC]
+    pending = healer._pending_recovery is not None and healer._trigger is None
+    barred = (
+        healer._guard_rotated
+        and healer._attempts >= NEWNYM_ATTEMPTS
+        and not (healer.saturated_history and healer._attempts == NEWNYM_ATTEMPTS)
+    )
     capped = (
         NEWNYM_ATTEMPTS <= healer._attempts < MAX_ATTEMPTS
         and len(disruptive) >= MAX_DISRUPTIVE_PER_DAY
+        and not pending
+        and not barred
     )
     outcome, evidence, at = healer._trigger_outcome or (None, None, now)
     return {
@@ -42,6 +50,8 @@ def tor_heal_status(healer):
         "last_action": healer._recovery_step,
         "last_action_age_sec": None if last_attempt is None else int(now - last_attempt),
         "last_disruptive_age_sec": int(now - disruptive[-1]) if disruptive else None,
+        "reset_pending": pending,
+        "restart_barred": barred,
         "cache_reset": outcome,
         "cache_reset_evidence": evidence,
         "cache_reset_age_sec": int(now - at),
@@ -83,6 +93,12 @@ def _heal_lines(heal):
             f"Tor auto-heal is past its cap after {MAX_ATTEMPTS} attempts: no more disruptive "
             f"action this outage; it probes every {_minutes(EXHAUSTED_PROBE_SEC)} minutes and "
             f"re-alerts hourly until Tor recovers. {DOCTOR_ADVICE}"
+        )
+    elif heal.get("reset_pending"):
+        lines.append("Tor auto-heal waits for the host's answer to its Tor state reset request.")
+    elif heal.get("restart_barred"):
+        lines.append(
+            "Tor auto-heal does not restart Tor after a guard rotation; it waits for egress."
         )
     elif age is not None and not heal.get("cache_reset_capped"):
         wait = COOLDOWN_SEC - age

@@ -200,6 +200,14 @@ for record in tor-recovery-at tor-reset-at; do
     done
 done
 
+echo "== a record with leading zeros is read as a decimal time =="
+for record in tor-recovery-at tor-reset-at; do
+    reset_state
+    printf '0800\n' >"$WORK/control/$record"
+    request tor-reset alice
+    [ "$(status)" = applied ]
+done
+
 echo "== a record the host could not write is not an attempt =="
 (
     tor_recover() {
@@ -217,7 +225,15 @@ eval "stub_$(declare -f docker)"
 docker() {
     case "$*" in
     "inspect $UNREAD --format {{.State.Running}}")
-        if [ "$ANSWER" = stopped ]; then printf 'false\n'; elif [ "$ANSWER" != verify ] || grep -qx redial "$WORK/actions" 2>/dev/null; then return 1; else printf 'true\n'; fi
+        case "$ANSWER" in
+        stopped) printf 'false\n' ;;
+        verify | crash)
+            if ! grep -qx redial "$WORK/actions" 2>/dev/null; then printf 'true\n'; else
+                [ "$ANSWER" = crash ] && printf 'false\n'
+            fi
+            ;;
+        *) return 1 ;;
+        esac
         ;;
     'ps -a --format {{.Names}}')
         case "$ANSWER" in
@@ -249,8 +265,8 @@ for answer in absent stopped; do
     node_case monerod "$answer" applied tari
 done
 
-echo "== an unreadable monerod is not verified as absent =="
+echo "== only a monerod that was absent or stopped before the reset needs no peers =="
 tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":0}\n'; }
-node_case monerod verify failed "$(printf 'redial\ntari')"
-node_case monerod absent applied tari
+for answer in verify crash; do node_case monerod "$answer" failed "$(printf 'redial\ntari')"; done
+for answer in absent stopped; do node_case monerod "$answer" applied tari; done
 echo "tor reset contract passed"

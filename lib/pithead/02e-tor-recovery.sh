@@ -198,7 +198,7 @@ tor_recovery_refusal() {
 }
 
 tor_recover() {
-    local mode="$1" reason outage dir state first second stamp now last backup healthy=0 info identities started_before started_after i progress redialed=1
+    local mode="$1" reason outage dir state first second stamp now last backup healthy=0 info identities started_before started_after i progress redialed=1 held
     case "$mode" in check | apply) ;; *) error "Usage: ./pithead tor-recover check|apply" ;; esac
     require_deployed
     PITHEAD_LOCK_TIMEOUT=0 mutation_lock_acquire tor-recover || {
@@ -219,8 +219,7 @@ tor_recover() {
     state="$dir/state"
     stamp="$(env_get CONTROL_DIR)/tor-recovery-at"
     now=$(date +%s)
-    last=$(tor_recovery_record "$stamp") || last=
-    [[ "$last" =~ ^[0-9]+$ ]] || {
+    last=$(tor_recovery_record "$stamp") || {
         warn "Tor recovery refused: invalid cooldown record; it must be a regular file that holds a time."
         mutation_lock_release
         tor_recovery_refusal
@@ -349,16 +348,20 @@ tor_recover() {
         mutation_lock_release
         return 1
     fi
+    held=$(tor_recovery_node_state monerod) || held=
     tor_recovery_redial_nodes || redialed=0
     for ((i = 0; i < 60; i++)); do
         if [ "$(docker inspect tor --format '{{.State.Health.Status}}' 2>/dev/null)" = healthy ]; then
             if [ "$(docker inspect monerod --format '{{.State.Status}}' 2>/dev/null)" = created ]; then
                 docker compose start monerod || break
+                held=true
             fi
-            if [ "$(tor_recovery_node_state monerod)" = absent ]; then
+            case "$held $(tor_recovery_node_state monerod)" in
+            *" absent" | "false false")
                 healthy=1
                 break
-            fi
+                ;;
+            esac
             info=$(tor_recovery_info) || info='{}'
             if jq -e '.status == "OK" and .outgoing_connections_count > 0' <<<"$info" >/dev/null; then
                 healthy=1
@@ -369,7 +372,7 @@ tor_recover() {
     done
     [ "$redialed" -eq 1 ] || healthy=0
     if [ "$healthy" -eq 1 ]; then
-        log "Tor healthy; a local Monero, if present, has outgoing peers. Circuit-state backup retained."
+        log "Tor healthy; a local Monero, if running, has outgoing peers. Circuit-state backup retained."
         control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "applied"
     else
         warn "Tor, Monero peers or a node re-dial is not verified; backup retained and Tor left running."

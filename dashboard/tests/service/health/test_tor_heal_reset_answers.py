@@ -132,11 +132,14 @@ async def test_a_tor_start_during_a_reset_belongs_to_the_host_only_if_it_was_att
     with serving(host):
         while healer._pending_recovery is None:
             await cycle(healer, now, 1)
+        assert tor_heal_status(healer)["last_action"] == "requested Tor state recovery"
         tor["started_at"] = 200.0
         await cycle(healer, now, 1)
     assert text in notify.await_args.args[0]
     assert ("after the host restarted Tor" in notify.await_args.args[0]) is attempted
     assert healer._attempts == attempts
+    step = "Tor state recovery unconfirmed" if attempted else None
+    assert tor_heal_status(healer)["last_action"] == step
 
 
 @pytest.mark.parametrize("answer", [None, LOST])

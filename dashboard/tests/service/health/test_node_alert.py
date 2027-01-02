@@ -161,3 +161,38 @@ def test_a_spent_daily_cap_promises_no_next_action(attempts):
         build_node_alert(_data(heal=tor_heal_status(healer)))["heal"]
     )
     assert healer.decide(False, clock.t) == "heal"
+
+
+@pytest.mark.parametrize("earlier", [0, MAX_DISRUPTIVE_PER_DAY - 1])
+def test_an_unanswered_reset_request_promises_nothing(earlier):
+    healer, clock = _healer()
+    healer._failing_since = clock.t - 2 * BROKEN_AFTER_SEC
+    healer._attempts = 3
+    healer._last_attempt = clock.t
+    healer._disruptive = [clock.t - DISRUPTIVE_SPACING_SEC] * earlier + [clock.t]
+    healer._pending_recovery = "recovery"
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert alert["heal"][1:] == [
+        "Tor auto-heal waits for the host's answer to its Tor state reset request."
+    ]
+
+
+@pytest.mark.parametrize(
+    "attempts, saturated, acts",
+    [(1, False, True), (2, False, False), (2, True, True), (3, True, False)],
+)
+def test_the_banner_promises_an_action_after_a_guard_rotation_only_if_one_follows(
+    attempts, saturated, acts
+):
+    healer, clock = _healer()
+    healer._failing_since = clock.t - 2 * BROKEN_AFTER_SEC
+    healer._attempts = attempts
+    healer._last_attempt = clock.t
+    healer._guard_rotated, healer.saturated_history = True, saturated
+    clock.t += 60
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert alert["heal"][1:] == [
+        "Next action after a 29 min cooldown."
+        if acts
+        else "Tor auto-heal does not restart Tor after a guard rotation; it waits for egress."
+    ]

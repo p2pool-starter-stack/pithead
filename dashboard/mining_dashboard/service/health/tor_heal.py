@@ -197,6 +197,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
             self.circuits_wedged = False
             self.circuits_completing = False
             self._built_seen = None
+            self._recovery_step = None
         self._tor_started = started
         self._own_restart = False
 
@@ -336,6 +337,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                         )
                         self._recovery_requested_at = now
                         self._own_restart = True
+                        self._recovery_step = "requested Tor state recovery"
                     except OSError:
                         self._disruptive.pop()
                         self._recovery_notice = (

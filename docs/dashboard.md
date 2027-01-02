@@ -219,7 +219,9 @@ When monerod is red (no outgoing peers, or a height that has stopped moving) or,
 on, Tor clearnet egress has failed past the auto-heal's 15-minute broken window, a red banner above the dashboard reads
 **Monero node offline** and lists the reasons. With auto-heal on it also adds the heal state: the
 last action and its age, the cooldown before the next one, and, once the four attempts of an outage
-are spent, a line saying the auto-heal has stopped and to run `./pithead doctor`. A Tor
+are spent, a line saying the auto-heal has stopped and to run `./pithead doctor`. In place of the
+cooldown it says when the heal waits for the host's answer to a reset request, and when a guard
+rotation rules out a restart. A Tor
 directory-cache reset the heal requested while egress still worked has its own line with its outcome,
 age and cause, and another line says when the daily cap stops further resets and restarts, in place
 of a cooldown. The banner is
