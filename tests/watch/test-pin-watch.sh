@@ -204,6 +204,10 @@ st "the weekly report states the static-binary CVE gap (#4277)" \
     "$(static_binary_gap_note)" \
     "The monerod, p2pool and xmrig-proxy pins are sha256-verified static binaries with no package metadata: Trivy reports no CVEs for them and this report tracks newer versions, not advisories. Bump any of the three only after checking the upstream release notes and security advisories for the new version, and record that check in the bump PR."
 st "the real weekly report carries the static-binary gap note" "$(grep -c 'static_binary_gap_note' "$0")" "2"
+st "a two-part tag is a rolling tag" "$({ is_rolling_tag 3.4; } && echo yes || echo no)" "yes"
+st "a three-part tag is not a rolling tag" "$({ is_rolling_tag 0.5.0; } && echo yes || echo no)" "no"
+st "a leading v tag is not a rolling tag" "$({ is_rolling_tag v0.5.0; } && echo yes || echo no)" "no"
+st "a rolling socket-proxy pin routes past the version comparison" "$(grep -c '&& is_rolling_tag' "$0")" "1"
 integration_root=$(mktemp -d)
 trap 'rm -rf "$integration_root"' EXIT
 mkdir -p "$integration_root/os/rootfs" "$integration_root/scripts/watch"

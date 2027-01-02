@@ -57,7 +57,7 @@ the registry index, including on a dry run.
 
 Noticing that a bump is available is a separate job from making one, and nothing did it until
 `scripts/watch/pin-watch.sh`. It runs weekly from `.github/workflows/pin-watch.yml`, compares each pin
-against the component's latest stable upstream release by numeric version and prerelease precedence,
+against the component's latest stable upstream release by numeric version and prerelease precedence (a rolling `X.Y` tag, such as the socket proxy's `3.4`, is not version-compared — its digest currency is checked by `resolve-pins.sh`),
 lists newer Tari prereleases separately for review without treating them as approved upgrades, checks
 whether each exact Go module raise still changes its pinned upstream graph, compares the vendored
 Tari gRPC schema with the pinned node's upstream tag, and keeps one tracking issue up to date. It

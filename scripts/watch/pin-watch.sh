@@ -9,10 +9,6 @@
 #
 # Two questions for Tari: is the pinned VERSION behind upstream, and would its gRPC schema break the vendored client?
 #
-# NOT asked here: whether an image `tag@sha256:...` still matches its tag. The digest is authoritative,
-# but checking it needs a registry client with separate quay.io and Docker Hub token flows.
-# It is its own source type and change.
-#
 # UNREACHABLE IS NOT CURRENT. Failures increment a counter, return non-zero, and name what was not checked.
 # Otherwise a stopped watcher looks current; one scheduled workflow here once ran zero times unnoticed.
 #
@@ -163,6 +159,10 @@ latest_release() {
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
     [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
     printf '%s' "$tag"
+}
+
+is_rolling_tag() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+$ ]]
 }
 
 # Every pin above spells a VERSION, so the release tag is directly comparable to it. RIGFORGE_REF
@@ -337,6 +337,8 @@ for component in $components; do
             verdict="**stale** → \`$latest\`"
             stale=$((stale + 1))
         fi
+    elif [ "$component" = socket-proxy ] && is_rolling_tag "$(norm "$raw")"; then
+        verdict="rolling tag — digest currency is checked in the digest-pins section below"
     elif ! status=$(version_status "$raw" "$cmp_to"); then
         verdict="**version could not be compared — NOT checked**"
         failed=$((failed + 1))
@@ -368,7 +370,7 @@ if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
 else
     printf '%s\n' "The appliance rootfs's own pins (its docker-compose, cosign and baked RigForge tree, all built from \`ARG\` values that no dependabot ecosystem can read) are NOT in this table because this checkout has no \`os/rootfs/Dockerfile\`. A run on \`develop\`, which carries the appliance tree, lists them (#1146)."
 fi
-printf '%s\n' "Also NOT checked: whether each image pin's digest still corresponds to its tag. The digest is what actually runs, so a half-done bump is invisible to the table above."
+printf '%s\n' "Digest currency for image pins is not in this table: \`pin-watch-report.sh\` appends \`resolve-pins.sh\`, which resolves each \`tag@sha256:...\` pin against its registry and lists any tag that has been re-pointed. The digest is what actually runs, so a half-done bump is invisible to the table above."
 printf '%s\n' "$(static_binary_gap_note)"
 if [ "$failed" -gt 0 ]; then
     printf '\n%s\n' "**$failed lookup(s) could not run — those rows are unchecked, not current.**"
