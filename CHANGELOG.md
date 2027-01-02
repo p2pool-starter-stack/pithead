@@ -44,6 +44,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   failed block template update. Its log now warns when a miner that connects to it directly is not ready for Monero's
   next network upgrade; rigs behind the shipped xmrig-proxy are not checked.
 - xmrig-proxy moves from 6.26.0 to 6.27.0.
+- `./pithead setup` asks three questions: the Monero wallet address, an optional Tari wallet address (blank leaves Tari off) and the profile. The node, login and other settings take their defaults and can be changed afterwards (#3577).
+- The project donation route follows the profile: Performance connects directly, Balance and Privacy use Tor, and an explicit `donation.tor` overrides the profile (#3707).
 
 ### Fixed
 
