@@ -32,7 +32,6 @@ _recovery_cell() {
     _recovery_wait_slot B candidate "$RECOVERY_HEAD" && _recovery_backup || return 1
     RECOVERY_STAGE="$operation and return to setup"
     if [ "$operation" = set-up-again ]; then
-        # The edit makes a restore that changes nothing fail the fingerprint.
         _ssh 'cd /data/pithead && jq ".dashboard.energy.cost_per_kwh = 0.12345" config.json >config.json.matrix && cat config.json.matrix >config.json && rm config.json.matrix' &&
             _setup_again_boot 300 && _setup_again_session || return 1
     else
@@ -89,7 +88,6 @@ _recovery_cells() {
     it_skip_leg "config-reset -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
     it_skip_leg "factory-reset -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
     it_skip_leg "appliance -> DIY uninstall" "uninstall is the DIY removal path; docs/operations.md#what-uninstall-removes" by-design
-    # shortcut: the first failed cell stops the matrix; continue once a fresh two-slot fixture can follow it.
     for cell in config-reset:wizard-restore config-reset:cli-restore set-up-again:wizard-restore \
         factory-reset:wizard-setup factory-reset:wizard-restore factory-reset:cli-restore; do
         _recovery_cell "${cell%:*}" "${cell#*:}" || {

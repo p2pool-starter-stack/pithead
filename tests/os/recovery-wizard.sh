@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 : "${OS_RUN_SUITE:?source via the suite runner}"
 
-_recovery_firstboot_session() { # sets the caller's jar
+_recovery_firstboot_session() {
     local found="" tries=0
     while [ -z "$found" ] && [ "$tries" -lt 40 ]; do
         found=$(tail -c "+$(($1 + 1))" "$SERIAL" | tr -d '\r' | grep -oE 'pit-[A-Z0-9]{6}' | tail -1)
