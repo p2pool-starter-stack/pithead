@@ -7,7 +7,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/../realupgrade-helpers.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../realupgrade-legs.sh"
 
 RU_PORT=8932
-RU_HOST_NAME="realupgrade-box"
+RU_HOST_NAME="$REALUPGRADE_HOST_NAME"
 RU_STRATUM_PORT=3344
 RU_NEW_PASS="Realupgrade-$(printf '%s' "$$$RANDOM" | sha256sum | cut -c1-16)"
 RU_WORK=""
@@ -16,6 +16,7 @@ RU_STRATUM_PID=""
 RU_TAG=""
 RU_EVIDENCE=""
 RU_WITH_SOAK=0
+RU_SHARES=0
 
 _ru_state() { dashboard_curl -sSk -m 10 "https://$ip/api/state" 2>/dev/null; }
 _ru_os() { _ru_state | jq -c '.os_update // {}' 2>/dev/null; }
@@ -72,6 +73,13 @@ _ru_wait_state() {
     return 1
 }
 
+_ru_point_at_reserved_nodes() {
+    local mh
+    mh=$(remote_node_v4 "$PITHEAD_OS_MONERO_NODE_HOST") || return 1
+    remote_node_proposal "$(printf '%s' "$1" | jq -c '.local_miner.enabled = true')" "$mh" "$PITHEAD_OS_MONERO_RPC_PORT" "$PITHEAD_OS_MONERO_ZMQ_PORT" \
+        "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" "${PITHEAD_OS_MONERO_NODE_PASSWORD:-}" "$PITHEAD_OS_TARI_NODE_HOST" "$PITHEAD_OS_TARI_GRPC_PORT"
+}
+
 _ru_config_commit() {
     local live proposed rid result
     live=$(sensitive_live_config) || {
@@ -80,6 +88,10 @@ _ru_config_commit() {
     }
     proposed=$(printf '%s' "$live" | jq -c "$1") || {
         printf 'realupgrade: the config filter did not apply; top-level keys: %s\n' "$(printf '%s' "$live" | jq -c 'keys' 2>&1 | cut -c1-300)" >&2
+        return 1
+    }
+    [ "$RU_SHARES" != 1 ] || proposed=$(_ru_point_at_reserved_nodes "$proposed") || {
+        printf 'realupgrade: the reserved-node settings could not be built (no IPv4 address, or a port that is no number)\n' >&2
         return 1
     }
     sensitive_preview "$(dashboard_config_body "$proposed")" || {
@@ -257,6 +269,14 @@ _ru_order_reboot() {
 _ru_upgrade_leg() {
     local os_json t_commit budget deadline verifying_samples=0
     realupgrade_stamp upgrade start
+    _ru_age_guest || {
+        _ru_save_failure upgrade
+        return 1
+    }
+    [ "$RU_SHARES" != 1 ] || _ru_accepted_share "upgrade: before the update" || {
+        _ru_save_failure upgrade
+        return 1
+    }
     _ru_install_candidate upgrade || {
         _ru_save_failure upgrade
         return 1
@@ -326,7 +346,14 @@ _ru_run() {
     if realupgrade_leg_enabled upgrade "$legs"; then
         RU_WITH_SOAK=0
         realupgrade_leg_enabled soak "$legs" && RU_WITH_SOAK=1
+        if [ "$RU_WITH_SOAK" = 1 ] && realupgrade_node_inputs; then
+            RU_SHARES=1
+        elif [ "$RU_WITH_SOAK" = 1 ]; then
+            it_skip_leg "accepted stratum shares before and after the extra reboot (#4900)" \
+                "no reserved remote nodes for this bench, so only the stratum connection is checked — set PITHEAD_OS_MONERO_NODE_HOST, _RPC_PORT, _ZMQ_PORT, PITHEAD_OS_TARI_NODE_HOST and _GRPC_PORT" missing
+        fi
         _ru_leg_run _ru_upgrade_and_soak
+        RU_SHARES=0
     fi
     if realupgrade_leg_enabled negctl "$legs"; then
         _ru_leg_run _ru_negctl_leg

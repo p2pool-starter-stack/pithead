@@ -4,11 +4,15 @@
 REALUPGRADE_REPO="p2pool-starter-stack/pithead"
 REALUPGRADE_BOOT_GATE_S=900
 REALUPGRADE_SOAK_S=600
+REALUPGRADE_SHARE_WINDOW_S=900
+REALUPGRADE_SHARE_POLL_S=15
 REALUPGRADE_LEGS_DEFAULT="upgrade,soak,negctl"
 REALUPGRADE_ROLLBACK_CAUSE="interrupted before the update was verified"
 REALUPGRADE_CAUSE_FIX_VERSION=2.0.3
 REALUPGRADE_CAUSE_SKIP_REASON="the N-2 image predates v2.0.3, the first build with the #3909/#3910 fixes (#4338)"
 REALUPGRADE_SEED_UNIT="pithead-realupgrade-seed.service"
+REALUPGRADE_HOST_NAME="realupgrade-box"
+REALUPGRADE_LATE_ULA="fd00:2463::1"
 
 realupgrade_old_tag() {
     local ver="$1" t best=""
@@ -70,11 +74,39 @@ realupgrade_sans_same() {
     [ -n "$1" ] && [ "$(printf '%s\n' "$1" | tr ',' '\n' | sort)" = "$(printf '%s\n' "$2" | tr ',' '\n' | sort)" ]
 }
 
+realupgrade_node_inputs() {
+    [ -n "${PITHEAD_OS_MONERO_NODE_HOST:-}" ] && [ -n "${PITHEAD_OS_MONERO_RPC_PORT:-}" ] &&
+        [ -n "${PITHEAD_OS_MONERO_ZMQ_PORT:-}" ] && [ -n "${PITHEAD_OS_TARI_NODE_HOST:-}" ] &&
+        [ -n "${PITHEAD_OS_TARI_GRPC_PORT:-}" ]
+}
+
+realupgrade_wait_share() {
+    local deadline floor="" n
+    deadline=$(($(date +%s) + REALUPGRADE_SHARE_WINDOW_S))
+    while [ "$(date +%s)" -le "$deadline" ]; do
+        n=$("$1" | jq -r '[.workers[]? | select(.status == "online") | .accepted // 0] | add // 0' 2>/dev/null)
+        if [[ "$n" =~ ^[0-9]+$ ]]; then
+            if [ -z "$floor" ] || [ "$n" -lt "$floor" ]; then
+                floor=$n
+            elif [ "$n" -gt "$floor" ]; then
+                printf '%s\n' "$n"
+                return 0
+            fi
+        fi
+        sleep "$REALUPGRADE_SHARE_POLL_S"
+    done
+    return 1
+}
+
+realupgrade_sans_have_late_ula() {
+    printf '%s' "$1" | grep -qi 'FD00:2463:0:0:0:0:0:1'
+}
+
 realupgrade_seed_script() {
+    printf '#!/bin/sh\nset -eu\nD=/data/pithead\nHOST=%s\nULA=%s\n' "$REALUPGRADE_HOST_NAME" "$REALUPGRADE_LATE_ULA"
     cat <<'SEED'
-#!/bin/sh
-set -eu
-D=/data/pithead
+T=$D/data/tor/cached-microdesc-consensus
+[ ! -s "$T" ] || echo "realupgrade-seed: tor directory present at boot"
 i=0
 while [ ! -x "$D/pithead" ] && [ "$i" -lt 3600 ]; do
     sleep 5
@@ -90,11 +122,30 @@ done
     "$(sha256sum "$D/data/tari/realupgrade-sentinel" | cut -d' ' -f1)" >"$D/data/realupgrade-seed.json"
 [ -s "$D/os-update-test-base" ] || printf '%s' "$(cat /etc/pithead-realupgrade-base)" >"$D/os-update-test-base"
 chown root:root "$D/os-update-test-base"
+i=0
+while [ ! -s "$T" ] && [ "$i" -lt 360 ]; do
+    sleep 5
+    i=$((i + 1))
+done
+[ ! -s "$T" ] || echo "realupgrade-seed: tor consensus cached"
+i=0
+while [ "$(jq -r '.dashboard.host // empty' "$D/config.json" 2>/dev/null)" != "$HOST" ] && [ "$i" -lt 720 ]; do
+    sleep 5
+    i=$((i + 1))
+done
+i=0
+until openssl x509 -in "$D/data/tls/wizard.crt" -noout -ext subjectAltName 2>/dev/null | grep -qi 'FD00:2463' || [ "$i" -ge 120 ]; do
+    iface=$(ip -4 route show default | awk '{for (i=1; i<=NF; i++) if ($i == "dev") {print $(i+1); exit}}')
+    [ -z "$iface" ] || ip -6 address replace "$ULA/128" dev "$iface" || true
+    systemctl start pithead-address-watch.service || true
+    sleep 5
+    i=$((i + 1))
+done
 SEED
 }
 
 realupgrade_seed_unit() {
-    printf '[Unit]\nDescription=realupgrade harness seed\nAfter=data.mount\nRequiresMountsFor=/data\n\n[Service]\nType=simple\nExecStart=/usr/local/sbin/pithead-realupgrade-seed\n\n[Install]\nWantedBy=multi-user.target\n'
+    printf '[Unit]\nDescription=realupgrade harness seed\nAfter=data.mount\nRequiresMountsFor=/data\n\n[Service]\nType=simple\nExecStart=/usr/local/sbin/pithead-realupgrade-seed\nStandardOutput=journal+console\n\n[Install]\nWantedBy=multi-user.target\n'
 }
 
 realupgrade_patch_root() {
