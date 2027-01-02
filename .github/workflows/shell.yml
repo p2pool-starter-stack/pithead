@@ -49,10 +49,15 @@ jobs:
           cat "$RUNNER_TEMP/hold-3333.log" >&2
           echo "nothing listens on 3333" >&2
           exit 1
+      - name: Plant a live installation
+        run: bash tests/stack/lib/live-install.sh plant "$RUNNER_TEMP/live-install"
       - name: Run pithead test suite block
         run: bash tests/stack/run.sh "$BLOCK"
         env:
           BLOCK: ${{ matrix.block }}
+      - name: The live installation is unchanged
+        if: always()
+        run: bash tests/stack/lib/live-install.sh verify "$RUNNER_TEMP/live-install"
 
   shell-fragment:
     name: Shell prerequisite (${{ matrix.fragment }})
@@ -140,6 +145,11 @@ jobs:
           persist-credentials: false
       - name: Build the generated CLI
         run: make pithead
+      - uses: ./.github/actions/docker-registry-mirror
+        if: matrix.shard == 'recovery-contracts'
+      - name: Plant a live installation
+        if: matrix.shard == 'recovery-contracts'
+        run: bash tests/stack/lib/live-install.sh plant "$RUNNER_TEMP/live-install"
       - name: Run Tor recovery contracts
         if: matrix.shard == 'recovery-contracts'
         env:
@@ -153,6 +163,9 @@ jobs:
       - name: Run real-image data-reset suite
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_data_reset.sh
+      - name: Run Tor recovery information suite
+        if: matrix.shard == 'recovery-contracts'
+        run: bash tests/stack/standalone/test_tor_recovery_info.sh
       - name: Run directory line-break regression
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_directory_linebreaks.sh
@@ -177,6 +190,9 @@ jobs:
       - name: Systemd removal state
         if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_systemd_removal.py
+      - name: The live installation is unchanged
+        if: always() && matrix.shard == 'recovery-contracts'
+        run: bash tests/stack/lib/live-install.sh verify "$RUNNER_TEMP/live-install"
       - name: Test-inventory drift check
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/inventory.sh > /dev/null
