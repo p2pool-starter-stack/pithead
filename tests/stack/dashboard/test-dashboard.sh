@@ -160,9 +160,6 @@ case "$(printf '%s' "$caddy_pinned" | grep '^[[:space:]]bind ')" in
 *2001:db8:*) bad "a pinned host does not reopen the global v6" "global address is bound" ;;
 *) ok "a pinned host does not reopen the global v6" ;;
 esac
-# The bind must come from the BOX's own addresses, never from the (name-only) site list —
-# #1021-class regression. Assert the bind line names the box's actual LAN address; under
-# the site-list-derived mutation it collapses to loopback-only and this goes red.
 assert_contains "a pinned dashboard.host still binds the box's own LAN address" "$(printf '%s' "$caddy_pinned" | grep '^[[:space:]]bind ')" "192.168.1.10"
 
 # Loopback is appended outside the address loop, so a box reporting no usable non-public address
@@ -207,7 +204,7 @@ assert_eq "insecure+onion: both vhosts bind, never one wildcard and one specific
 
 _site_count() { printf '%s' "$1" | grep -cE '^[^[:space:]{].*\{[[:space:]]*$'; }
 _bind_count() { printf '%s' "$1" | grep -c '^[[:space:]]bind '; }
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+# shellcheck disable=SC1090
 caddy_onion_https="$(
     # shellcheck disable=SC1090
     cd "$SANDBOX" && source "$STACK" 2>/dev/null
