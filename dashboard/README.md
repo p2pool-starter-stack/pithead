@@ -137,8 +137,8 @@ The server is a data API; the browser renders the UI. There is no server-side te
   shows "Raffle Eligible" and "XvB Tier" only while XvB is on; a payload without `xvb_calc` counts
   as off. "Raffle Eligible" reads Yes only in a donor tier while this node holds a PPLNS share.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
-  connected to this Pithead" or "mining location unknown", adds no note beside the built-in miner's
-  own "this machine" badge, never lists a rig mining elsewhere as
+  connected to this Pithead" or "mining location unknown", adds no note for a `local` row (the
+  built-in miner's own "this machine" badge is its label), never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
   Pithead" (or "no live connection here" when only the proxy's decaying rate remains). The 1m and 10m columns (`h60`/`h15`, with `h60_str`/`h15_str` and a `h60_title`/`h15_title`
   tooltip naming source and window) pick one figure per window server-side (#4591). The rig's
