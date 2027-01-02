@@ -1,3 +1,4 @@
+# Changed by Pithead from docker-socket-proxy v0.5.0: "timeout server" in backend docker-events is 10m, upstream has 0.
 global
     log stdout format raw daemon "${LOG_LEVEL}"
 
@@ -41,7 +42,7 @@ backend dockerbackend
 
 backend docker-events
     server dockersocket $SOCKET_PATH
-    timeout server 0
+    timeout server 10m
 
 frontend dockerfrontend
     bind ${BIND_CONFIG}

@@ -870,7 +870,6 @@ services:
   docker-proxy:
     image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: docker-proxy
-    command: &socket-proxy-command ["sh", "-c", "sed -i 's/timeout server 0/timeout server 10m/' /tmp/haproxy.cfg; exec haproxy -W -db -f /tmp/haproxy.cfg"]
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped
@@ -907,7 +906,6 @@ services:
   docker-control:
     image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: docker-control
-    command: *socket-proxy-command
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped

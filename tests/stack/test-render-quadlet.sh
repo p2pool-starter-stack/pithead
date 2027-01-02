@@ -233,11 +233,10 @@ assert_eq "#4252: a compose file without the service pin exits non-zero" "$QNOIM
 assert_contains "#4252: the refusal names the service and the compose file" "$QNOIMGOUT" "no image for service caddy"
 assert_eq "#4252: the refusal happens before any unit file is created" \
     "$(find "$QNOIMG" 2>/dev/null | wc -l | tr -d ' ')" "0"
-proxy_cmd="sed -i 's/timeout server 0/timeout server 10m/' /tmp/haproxy.cfg; exec haproxy -W -db -f /tmp/haproxy.cfg"
-assert_eq "both Quadlet socket proxies set an explicit events-backend timeout (#4159)" \
-    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -cxF "Exec=sh -c \"$proxy_cmd\"")" "2"
-assert_eq "both Compose socket proxies run the same command (#4159)" \
-    "$(grep -cxF -e "    command: &socket-proxy-command [\"sh\", \"-c\", \"$proxy_cmd\"]" -e '    command: *socket-proxy-command' "$ROOT/docker-compose.yml")" "2"
-assert_eq "the rendered proxy command bounds the events backend at the 10m default (#4159)" \
-    "$(printf 'defaults\n    timeout server 10m\nbackend docker-events\n    timeout server 0\n' |
-        sed "$(grep '^Exec=' "$QOUT/docker-proxy.container" | cut -d"'" -f2)" | grep -cx '    timeout server 10m')" "2"
+proxy_rules="$ROOT/build/socket-proxy/haproxy.cfg.template"
+assert_eq "the shipped socket proxy rules bound the events backend at the 10m default (#4159)" \
+    "$(awk '/^backend docker-events/ {b = 1; next} /^(backend|frontend)/ {b = 0} b && $1 == "timeout" && $2 == "server" {print $3}' "$proxy_rules")" "10m"
+assert_eq "no client, connect or server timeout in the shipped socket proxy rules is zero (#4159)" \
+    "$(awk '$1 == "timeout" && $2 ~ /^(client|connect|server)$/ && $3 + 0 == 0' "$proxy_rules" | wc -l | tr -d ' ')" "0"
+assert_eq "both Quadlet socket proxies mount the shipped rules and keep the image's start command (#4159)" \
+    "$(cat "$QOUT/docker-proxy.container" "$QOUT/docker-control.container" | grep -c -e '/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro$' -e '^Exec=')" "2"
