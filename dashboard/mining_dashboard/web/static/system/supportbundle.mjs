@@ -1,4 +1,5 @@
 import { Component, html } from "../app/preact.mjs";
+import { tracked } from "../config/controlclient.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
 const POLL_MS = 2000;
@@ -71,17 +72,17 @@ async function submit(path, body) {
   return (await res.json()).id;
 }
 
-export async function runSupportBundle(body) {
+export const runSupportBundle = tracked(async (body) => {
   const id = await submit("/api/control/support-bundle", body);
   const result = await pollSupport(id, BUNDLE_POLL_MAX, BUNDLE_TIMEOUT);
   return { id, ...result };
-}
+});
 
-export async function fetchOldest() {
+export const fetchOldest = tracked(async () => {
   const id = await submit("/api/control/support-bundle-range", {});
   const result = await pollSupport(id, RANGE_POLL_MAX, "");
   return result.status === "applied" ? result.oldest || null : null;
-}
+});
 
 export function bundleHref(id) {
   return `/api/control/support-bundle-download?id=${encodeURIComponent(id)}`;

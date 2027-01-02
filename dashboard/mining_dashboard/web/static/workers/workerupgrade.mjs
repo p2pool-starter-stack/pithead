@@ -7,7 +7,12 @@
 
 import { Component, html } from "../app/preact.mjs";
 import { STATUS_META } from "../config/confighistory.mjs";
-import { controlFetch, requirePreviewResponse, staleError } from "../config/controlclient.mjs";
+import {
+  controlFetch,
+  requirePreviewResponse,
+  staleError,
+  tracked,
+} from "../config/controlclient.mjs";
 
 export const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
 const POLL_MS = 2000;
@@ -65,9 +70,8 @@ export function ReportWait({ version, timedOut }) {
 export class RigUpgrade extends Component {
   constructor(props) {
     super(props);
-    // One-click rig upgrade (#597): a two-step arm → confirm, its own in-flight flag (a build
-    // can run minutes) and its own result line, independent of the config editor's.
     this.state = { upgArmed: false, upgBusy: false, upgResult: null };
+    this.upgrade = tracked(this.upgrade.bind(this));
   }
 
   async upgrade() {

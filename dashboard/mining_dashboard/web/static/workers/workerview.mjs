@@ -17,6 +17,7 @@ import { loadPref, savePref } from "../app/logic.mjs";
 import { Component, createRef, html } from "../app/preact.mjs";
 import { ConfigProvenance, HistoryRow } from "../config/confighistory.mjs";
 import { SECRET_HINT } from "../config/configlogic.mjs";
+import { tracked } from "../config/controlclient.mjs";
 import { AdoptRigForm } from "./workeradopt.mjs";
 import {
   buildChartMarkers,
@@ -94,8 +95,6 @@ function WorkerField({ field, edits, onEdit, busy }) {
 export class WorkerInspect extends Component {
   constructor(props) {
     super(props);
-    // phase: loading | ready | error ; busy = an apply is in flight. mode picks which editor
-    // drives apply(); tableEdits/editText/jsonError are that editor's own state.
     this.state = {
       phase: "loading",
       detail: null,
@@ -114,6 +113,7 @@ export class WorkerInspect extends Component {
     };
     this.dialogRef = createRef();
     this.titleRef = createRef();
+    this.apply = tracked(this.apply.bind(this));
   }
 
   componentWillUnmount() {

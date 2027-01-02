@@ -30,6 +30,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
   checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
   window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
+- The appliance dashboard's System update window has **Reboot machine** and **Shut down machine**
+  buttons, each behind its typed word. After a reboot the page reloads itself once the machine is
+  back (#4085).
 
 ### Changed
 
@@ -55,6 +58,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The LAN guard starts again the nodes it stopped itself once its rule is current, its scheduled
+  check no longer discards its own warnings, a node that keeps crashing is left down after three
+  restarts, and `apply` with no change names stopped services (#4086).
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
@@ -74,6 +80,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
+- The two Docker socket proxies move to the image that upstream rebuilds every week (tag `3.4`, pinned by digest), with HAProxy 3.4.10. The image in 2.0.5 had 39 known vulnerabilities in its packages, 12 of them rated high; those 12 are fixed. What the dashboard may ask for stays exactly the same, and Podman's own paths (`/libpod/…`) stay refused: Pithead now ships the proxy rules itself (#5084, #4676).
 - The apply preview and the console change list no longer print the old or new value of the proxy control
   token, the Tari explorer URL, or a key that has no description of its own and is named for a token,
   password, secret, auth, key, credential or cookie; they report that it changed. The worker API auth mode

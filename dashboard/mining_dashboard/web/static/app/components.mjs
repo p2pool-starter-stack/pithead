@@ -5,6 +5,7 @@ import { BackupPanel } from "../system/backupview.mjs";
 import { DiagnosticsPanel } from "../system/diagview.mjs";
 import { NodeAlertBanner } from "../system/nodealert.mjs";
 import { OsVerdictBanner } from "../system/osupdate.mjs";
+import { PowerBackBanner } from "../system/power.mjs";
 import { SecurityPanel } from "../system/securityview.mjs";
 import { SupportBundlePanel } from "../system/supportbundle.mjs";
 import { SyncView } from "../system/syncview.mjs";
@@ -187,6 +188,7 @@ export function App({
         <main id="dashboard-main">
             <${NodeAlertBanner} alert=${state.node_alert} />
             <${OsVerdictBanner} os=${state.os_update} />
+            <${PowerBackBanner} />
             ${reloading ? html`<div class="disconnected-banner" role="status" aria-live="polite">${reloading}</div>` : null}
             ${!connected ? html`<div class="disconnected-banner" role="status" aria-live="polite">Disconnected — showing data from ${state.last_update}. Retrying…${recoveryNeeded ? html`<${ConnectionRecovery} />` : null}</div>` : null}
             <${MinerConnection} />
