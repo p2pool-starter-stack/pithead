@@ -1216,15 +1216,16 @@ disruptive action under the daily cap above, and is retried no sooner than the s
 cooldown. This request and the peerless one below share the outage ladder's limits: they wait
 60 minutes after the last disruptive action, including a restart the ladder made, and until the
 host's reset cooldown has passed, whoever started it. The host returns the time left with every
-`tor-recover` result. A request it refuses inside that cooldown (after an operator's reset or a
-dashboard restart) changes nothing, spends no daily action and is repeated when the cooldown ends.
+`tor-recover` result. A request it refuses before touching Tor spends no daily action, and one
+refused inside that cooldown (after an operator's reset or a dashboard restart) is repeated when the
+cooldown ends.
 When the daily cap is spent while either cause holds, the heal logs it, writes one
 `tor-heal-exhausted` audit entry and sends one alert, and reports again only after an action has aged out. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
 and none is requested while `dashboard.control.enabled` is off, nor a clear of the outage record after one ends, nor a reset for a peerless node. Readings resume after an outage once egress
 returns, including when an operator or Docker restarted Tor during it.
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
-`peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
+`peerless-tari` or `peerless-monerod`. The 20 minutes start again after a failed probe. The heal logs it with the cache age, then requests
 `tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
 while a host operation holds the pithead lock. A peerless node gets one reset request per episode: once a
 reset was refused for a reason other than the cooldown, failed, went unconfirmed for 15 minutes or

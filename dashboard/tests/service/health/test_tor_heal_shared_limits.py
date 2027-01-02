@@ -12,7 +12,7 @@ from mining_dashboard.service.health.tor_heal import (
     MAX_DISRUPTIVE_PER_DAY,
     PROBE_INTERVAL_SEC,
 )
-from mining_dashboard.service.health.tor_heal_history import STALE_RETRY_SEC
+from mining_dashboard.service.health.tor_heal_history import PEERLESS_TRIGGER_SEC, STALE_RETRY_SEC
 from tests.service.health.test_tor_heal_stale_consensus import (
     Host,
     Peers,
@@ -176,6 +176,44 @@ async def test_no_peerless_reset_is_requested_while_the_control_channel_is_off(m
     assert host.submits == [] and host.requests == []
     assert healer._disruptive == []
     assert healer._peerless_spent == frozenset()
+
+
+async def test_peerless_time_before_egress_returned_is_not_reported_at_the_cap():
+    host = Host(stale=False)
+    healer, now, patches = make(host, peerless={"tari": Peers(since=0.0, peers=0)})
+    healer._disruptive = [now[0]] * MAX_DISRUPTIVE_PER_DAY
+    healer._probe = lambda: (False, "probe failed")
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 1)
+        healer._probe = lambda: (True, "probe answered")
+        await cycle(healer, now, PEERLESS_TRIGGER_SEC // PROBE_INTERVAL_SEC - 1)
+        assert host.submits == []
+        await cycle(healer, now, 1)
+    assert host.submits == ["tor-heal-exhausted"]
+
+
+@pytest.mark.parametrize("attempted, slots", [(False, 0), (True, 1)])
+async def test_only_a_reset_that_touched_tor_spends_a_slot_and_owns_its_restart(
+    attempted, slots, monkeypatch, caplog
+):
+    tor = {"started_at": 100.0, "running": True}
+    monkeypatch.setattr(tor_heal, "get_container_health", AsyncMock(return_value={"tor": tor}))
+    host = Host(stale=True)
+    read = host.result
+    host.result = lambda rid: (
+        {"status": "failed", "error": "host", "attempted": attempted, "cooldown_sec": 0}
+        if rid == "recover"
+        else read(rid)
+    )
+    healer, now, patches = make(host)
+    with patches[0], patches[1], patches[2], caplog.at_level("INFO", logger="TorHeal"):
+        await cycle(healer, now, 2)
+        assert host.submits == ["tor-recover"]
+        tor["started_at"] = 200.0
+        await cycle(healer, now, 2)
+    assert len(healer._disruptive) == slots
+    outside = [r for r in caplog.records if "outside the self-heal" in r.getMessage()]
+    assert bool(outside) is not attempted
 
 
 async def test_a_reset_with_the_fourth_slot_is_not_reported_as_capped_on_the_old_reading():

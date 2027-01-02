@@ -84,6 +84,10 @@ EGRESS=up
 if tor_recover check; then exit 1; fi
 EGRESS=down
 
+echo "== an oversized pending count is not accepted as evidence =="
+tor_recovery_circuit_status() { printf 'circuit-established=0 pending=1234567\n'; }
+if tor_recover check; then exit 1; fi
+
 echo "== the control port must stay wedged across both samples =="
 rm -f "$WORK/samples"
 tor_recovery_circuit_status() {
@@ -355,8 +359,8 @@ echo "== the automatic path keeps the trigger and its evidence in the result and
     [ "$(jq -r .status "$WORK/control/results/$id.json")" = applied ]
     stall='bootstrap-stalled - bootstrap 45 percent with no circuit in two samples 180 s apart and both clearnet targets failing'
     [ "$(evidence)" = "$stall" ]
-    audited | grep -qxF "$id applied $stall"
-    audited | grep -qxF " started $stall"
+    grep -qxF "$id applied $stall" <<<"$(audited)"
+    grep -qxF " started $stall" <<<"$(audited)"
     tor_recovery_circuit_status() { printf 'circuit-established=0 pending=40\n'; }
     fresh_reset 600
     EGRESS=down control_process_request "$WORK/recover.json" "$WORK/control"
