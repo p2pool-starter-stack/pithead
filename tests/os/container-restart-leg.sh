@@ -3,6 +3,21 @@ set -euo pipefail
 
 cd /data/pithead
 work=$(mktemp -d)
+read_restart_observation() {
+    local snapshot
+    snapshot=$(podman inspect -f $'{{.State.StartedAt}}\t{{.RestartCount}}' caddy) || return 1
+    [[ "$snapshot" != *$'\n'* ]] || return 1
+    IFS=$'\t' read -r observation_start observation_count <<<"$snapshot"
+    [[ -n "$observation_start" && "$observation_count" =~ ^[0-9]+$ ]]
+}
+harness_status_ok() (
+    rx() { timeout 10 bash -c "$1"; }
+    quote_arg() { printf '%q' "$1"; }
+    pithead() { timeout 20 ./pithead "$@"; }
+    _pred_status_ok || true
+    sleep 1
+    _pred_status_ok
+)
 restore_caddy() {
     local rc=0 out
     podman rm -f caddy >/dev/null 2>&1 || rc=1
@@ -57,6 +72,12 @@ done
     exit 1
 }
 
+if ! read_restart_observation; then
+    echo 'restart detection leg: initial independent observation unavailable or malformed' >&2
+    exit 1
+fi
+independent_start=$observation_start independent_count=$observation_count
+churn_started=$SECONDS
 running_deadline=$((SECONDS + 10))
 while [ "$SECONDS" -lt "$running_deadline" ] && [ "$(podman inspect -f '{{.State.Status}}' caddy)" != running ]; do
     sleep 0.1
@@ -81,6 +102,22 @@ if [ "$doctor_rc" -ne 1 ] || ! grep -Fq 'caddy is restarting or restarted during
     exit 1
 fi
 
+predicate_rc=0
+harness_status_ok >/dev/null 2>&1 || predicate_rc=$?
+[ "$predicate_rc" -eq 1 ] || {
+    echo 'restart detection leg: harness predicate did not reject churn' >&2
+    exit 1
+}
+remaining=$((30 - (SECONDS - churn_started)))
+[ "$remaining" -le 0 ] || sleep "$remaining"
+if ! read_restart_observation; then
+    echo 'restart detection leg: final independent observation unavailable or malformed' >&2
+    exit 1
+fi
+[ "$observation_count" -gt "$independent_count" ] && [ "$observation_start" != "$independent_start" ] || {
+    echo 'restart detection leg: independent 30-second observation did not establish churn' >&2
+    exit 1
+}
 if ! restore_caddy; then
     echo 'restart detection leg: restoring caddy failed' >&2
     exit 1
@@ -96,6 +133,11 @@ while [ "$SECONDS" -lt "$deadline" ]; do
 done
 [ "$recovered" -eq 1 ] || {
     echo 'restart detection leg: status did not recover after restoring caddy' >&2
+    exit 1
+}
+
+harness_status_ok >/dev/null 2>&1 || {
+    echo 'restart detection leg: harness predicate did not recover' >&2
     exit 1
 }
 

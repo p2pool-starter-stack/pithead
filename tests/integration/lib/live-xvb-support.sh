@@ -168,10 +168,17 @@ arm_xvb_abort_restore() {
 }
 
 trigger_dashboard_xvb_fetch() {
-    local payload inner
+    local payload inner script out rc=0
     payload="$(base64 <"$HERE/lib/xvb-egress-probe.py" | tr -d '\n')"
     inner="read -r MONERO_WALLET_ADDRESS; export MONERO_WALLET_ADDRESS; printf %s $(quote_arg "$payload") | base64 -d | python3 -"
-    rx "wallet=\$(grep -E '^MONERO_WALLET_ADDRESS=' .env | head -n1 | cut -d= -f2-) && torip=\$(docker inspect tor --format '{{(index .NetworkSettings.Networks \"mining_net\").IPAddress}}') && image=\$(docker inspect dashboard --format '{{.Config.Image}}') && [ -n \"\$wallet\" ] && [ -n \"\$torip\" ] && [ -n \"\$image\" ] && printf '%s\\n' \"\$wallet\" | docker run --rm -i --network mining_net -e TOR_SOCKS_PROXY=socks5h://\$torip:9050 --entrypoint sh \"\$image\" -c $(quote_arg "$inner") >/dev/null 2>&1"
+    script="die() { echo \"XvB probe step failed: \$1\"; exit 1; }
+wallet=\$(grep -E '^MONERO_WALLET_ADDRESS=' .env | head -n1 | cut -d= -f2-) && [ -n \"\$wallet\" ] || die 'read the wallet from .env'
+torip=\$(docker inspect tor --format '{{(index .NetworkSettings.Networks \"mining_net\").IPAddress}}') && [ -n \"\$torip\" ] || die 'inspect the tor address'
+image=\$(docker inspect dashboard --format '{{.Config.Image}}') && [ -n \"\$image\" ] || die 'inspect the dashboard image'
+printf '%s\\n' \"\$wallet\" | docker run --rm -i --network mining_net -e TOR_SOCKS_PROXY=socks5h://\$torip:9050 --entrypoint sh \"\$image\" -c $(quote_arg "$inner") || die 'run the probe container'"
+    out=$(rx "$script" 2>&1) || rc=$?
+    redact <<<"$out" >"$OUT_DIR/xvb-egress-probe.log"
+    return "$rc"
 }
 
 run_xvb_routing_smoke() {
@@ -240,7 +247,7 @@ run_xvb_routing_smoke() {
     if trigger_dashboard_xvb_fetch; then
         it_pass "candidate XvB client proved a wallet-bearing real fetch in a Tor-only isolated network"
     else
-        it_fail "candidate XvB client proved a wallet-bearing real fetch in a Tor-only isolated network" "the real client attempted clearnet/DNS or did not reach Tor"
+        it_fail "candidate XvB client proved a wallet-bearing real fetch in a Tor-only isolated network" "$(tail -n 5 "$OUT_DIR/xvb-egress-probe.log")"
     fi
     assert_egress_posture
     if [ "$IT_FAIL" -gt "$privacy_fails" ]; then

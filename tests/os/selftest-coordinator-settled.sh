@@ -89,6 +89,7 @@ if [ -n "${FAIL_AT:-}" ] && [[ "$*" == *"$FAIL_AT"* ]]; then
 fi
 case "$*" in
 'rm -f caddy') for dir in "$TMPDIR"/*/; do mkdir -p "$dir/up"; done ;;
+*StartedAt*) echo x >>starts && n=$(wc -l <starts) && printf 'start-%s\t%s\n' "$n" "$n" ;;
 *RestartCount*) echo x >>restarts && wc -l <restarts ;;
 *ImageName*) echo fixture-image ;;
 *State.Status*) echo running ;;
