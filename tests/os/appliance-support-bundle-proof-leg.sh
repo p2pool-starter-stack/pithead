@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/support-bundle-verdict.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/support-bundle-verdict.sh"
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/lib/ssh-locked.sh"
 
 SB_PROOF_LIMIT=300
 SB_UNZIP_LIMIT=60
@@ -101,7 +103,7 @@ _sb_control_off() {
     SB_STAGE=snapshot
     approval_capture_restore_snapshot || return 1
     SB_STAGE=apply
-    _ssh 'cd /data/pithead && (trap "rm -f config.sbproof" EXIT; umask 077; jq ".dashboard.control.enabled = false" config.json >config.sbproof && install -m 600 config.sbproof config.json) && ./pithead apply -y >/dev/null' || return 1
+    _ssh_locked '(trap "rm -f config.sbproof" EXIT; umask 077; jq ".dashboard.control.enabled = false" config.json >config.sbproof && install -m 600 config.sbproof config.json) && ./pithead apply -y' || return 1
     SB_STAGE=dotenv
     _ssh 'grep -Eq "^DASHBOARD_CONTROL_ENABLED=.?false.?$" /data/pithead/.env' || return 1
     SB_STAGE=runtime

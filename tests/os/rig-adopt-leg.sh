@@ -109,13 +109,12 @@ rig_adopt_leg() {
     read -r original pools <<<"$baseline"
     {
         local ip="$coord_ip"
-        provisioning_settled 900 && ! provisioning_setup_failed && _control_requests_drained && _ssh 'set -eu
-cd /data/pithead
+        provisioning_settled 900 && ! provisioning_setup_failed && _control_requests_drained && _ssh_locked 'set -eu
 umask 077
 staging=$(mktemp config.json.os3069.XXXXXX)
 jq ".dashboard.control.enabled = true" config.json > "$staging"
 mv "$staging" config.json
-./pithead apply -y >/dev/null 2>&1' || {
+./pithead apply -y' || {
             bad "M12: coordinator control channel could not be enabled (#3069)"
             return 1
         }

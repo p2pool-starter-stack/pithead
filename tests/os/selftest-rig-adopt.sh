@@ -3,6 +3,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/os/rig-adopt-leg.sh
 source "${RIG_ADOPT_LEG_SOURCE:-$HERE/rig-adopt-leg.sh}"
+# shellcheck source=/dev/null
+source "$HERE/lib/ssh-locked.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 fail() {

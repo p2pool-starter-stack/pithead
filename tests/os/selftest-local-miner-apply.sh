@@ -9,10 +9,12 @@ mkdir -p "$fixture/stack" "$fixture/rigforge" "$fixture/bin"
 printf '{"local_miner":{"enabled":true},"unrelated":"preserved"}\n' >"$fixture/original.json"
 printf 'unchanged-env\n' >"$fixture/stack/.env"
 sed -e "s|/data/pithead|$fixture/stack|g" -e "s|/data/rigforge|$fixture/rigforge|g" \
-    "$ROOT/tests/os/appliance-local-miner-leg.sh" >"$fixture/probe.sh"
+    "$ROOT/tests/os/lib/locked-apply.sh" "$ROOT/tests/os/appliance-local-miner-leg.sh" >"$fixture/probe.sh"
 cat >"$fixture/stack/pithead" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
+[ -n "${PITHEAD_LOCK_HELD:-}" ]
+! flock -n .pithead.lock true
 if [ "${OMIT_CONVERGENCE:-0}" != 1 ]; then
     if [ "$(jq -r '.local_miner.enabled' config.json)" = true ]; then
         echo active >"$FIXTURE_ROOT/active"

@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SCRIPT_DIR/lib/redact-addr.sh"
 # shellcheck source=tests/os/appliance-lan-guard-leg.sh
 . "$SCRIPT_DIR/appliance-lan-guard-leg.sh"
+# shellcheck source=/dev/null
+. "$SCRIPT_DIR/lib/ssh-locked.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/lan-guard-apply.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 info() { :; }

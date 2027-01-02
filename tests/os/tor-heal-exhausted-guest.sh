@@ -19,10 +19,9 @@ identities >"$work/identities"
 restore() {
     local rc=$? restored=0 logfile
     trap - EXIT ERR
-    cp "$work/config.json" config.json || restored=1
     rm -f "$control/tor-newnym-budget"
     docker compose restart tor >"$work/restore-restart.log" 2>&1 || restored=1
-    ./pithead apply -y >"$work/restore.log" 2>&1 || restored=1
+    locked_apply "$work/config.json" "$work/restore.log" || restored=1
     if [ "$rc" != 0 ] || [ "$restored" != 0 ]; then
         for logfile in "$work"/*.log; do
             [ -f "$logfile" ] || continue
@@ -45,8 +44,7 @@ backup_count() {
 }
 stage=configure-enabled
 jq '.tor.auto_heal=true' config.json >"$work/next-config"
-cp "$work/next-config" config.json
-./pithead apply -y >"$work/apply.log" 2>&1
+locked_apply "$work/next-config" "$work/apply.log"
 ! saturated "$data/state"
 before=$(backup_count)
 stage=spend-newnym-budget

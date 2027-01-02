@@ -9,11 +9,9 @@ phase_tor_heal() {
         bad "tor-heal: local-node guest provisioning failed before fault injection"
         return 1
     }
-    # The script is streamed only into this job's guest; normal 15/30-minute timers are retained.
-    if SSH_TIMEOUT=13000 _ssh 'timeout 12500 bash -s' <"$SCRIPT_DIR/tor-heal-guest.sh"; then
+    if cat "$SCRIPT_DIR/lib/locked-apply.sh" "$SCRIPT_DIR/tor-heal-guest.sh" | SSH_TIMEOUT=13000 _ssh 'timeout 12500 bash -s'; then
         ok "guest Tor saturated-history self-heal and disabled control (#3118)"
     else
-        # _ssh sends guest stderr, which carries the failing stage, to $SSH_ERR; surface it.
         printf 'Guest stderr: %s\n' "$(tr -d '\r' <"$SSH_ERR" 2>/dev/null | os_redact_addr | tail -c 2048)"
         bad "guest Tor saturated-history self-heal or disabled control failed (#3118)"
     fi

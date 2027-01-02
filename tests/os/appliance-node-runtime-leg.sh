@@ -131,15 +131,13 @@ local_node_login_edit() { # <config-path> <env-key> <value> <label>
     ok "standalone local $4 preserves the coupled node login and authenticated dashboard access"
 }
 
-# p2pool.clearnet (#165) keeps the private reserved Tari endpoint off Tor. It is fixed at setup on an appliance, so the fixture sets it host-side before the dashboard proposal of the node change.
 reserved_node_clearnet_fixture() {
-    _control_requests_drained || return 1 # the apply restarts the control runner (#2094)
-    _ssh 'set -euo pipefail
-cd /data/pithead
+    _control_requests_drained || return 1
+    _ssh_locked 'set -euo pipefail
 jq ".p2pool.clearnet = true" config.json >config.json.os2333-clearnet
 chmod 600 config.json.os2333-clearnet
 mv config.json.os2333-clearnet config.json
-./pithead apply -y >/dev/null
+./pithead apply -y
 jq -e ".p2pool.clearnet == true" config.json >/dev/null'
 }
 

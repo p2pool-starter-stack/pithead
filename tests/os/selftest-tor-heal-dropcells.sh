@@ -17,7 +17,7 @@ _ssh() {
     return "${guest_rc:-0}"
 }
 phase_tor_heal_dropcells
-cmp "$ROOT/tests/os/tor-heal-dropcells-guest.sh" "$work/guest-script"
+cat "$ROOT/tests/os/lib/locked-apply.sh" "$ROOT/tests/os/tor-heal-dropcells-guest.sh" | cmp - "$work/guest-script"
 grep -q '#4280' "$work/pass"
 rm "$work/guest-script"
 provision_rc=1

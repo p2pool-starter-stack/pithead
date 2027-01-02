@@ -71,6 +71,7 @@ run)
         case "$1" in -v) cp "${2%%:/probe.py*}" "$LM_PROBE_COPY" ;; esac
         shift
     done
+    [ "$(grep -c '^podman run' "$LM_CALLS")" -gt 1 ] || LM_ROW_OUT="${LM_ROW_FIRST:-$LM_ROW_OUT}"
     printf '%s\n' "$LM_ROW_OUT"
     ;;
 esac
@@ -105,6 +106,13 @@ grep -Fq '_merge_direct_stats' "$work/probe-row.py"
 grep -Fq 'WorkerProber' "$work/probe-row.py"
 seq=$(grep -v -E 'inspect|ps' "$work/calls" | tr '\n' ,)
 [ "$seq" = 'podman pause,podman start,podman run,podman unpause,podman unpause,' ]
+OFFLINE_ROW='{"expected":["rig"],"proxy":[{"name":"rig","status":"offline"}],"row": {"name":"rig","ip":"this machine","api_ok": null,"state":"unknown","pool":null,"hashrate_10s":null}}'
+LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_FIRST="$OFFLINE_ROW" LM_ROW_OUT="$GOOD_ROW" lm_run
+[ ! -s "$work/fail" ]
+[ "$(grep -c '^podman run' "$work/calls")" = 2 ]
+LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_OUT="$OFFLINE_ROW" lm_run
+[ "$(wc -l <"$work/fail" | tr -d ' ')" = 1 ]
+grep -Fq 'no telemetry' "$work/fail"
 LM_BOUND='127.0.0.1:8081 0.0.0.0:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_OUT="$GOOD_ROW" lm_run
 [ "$(wc -l <"$work/fail" | tr -d ' ')" = 1 ]
 grep -Fq 'not bound to 127.0.0.1 only' "$work/fail"
