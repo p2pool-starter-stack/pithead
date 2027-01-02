@@ -357,7 +357,7 @@ tor_recover() {
                 held=true
             fi
             case "$held $(tor_recovery_node_state monerod)" in
-            *" absent" | "false false")
+            "absent absent" | "false false")
                 healthy=1
                 break
                 ;;

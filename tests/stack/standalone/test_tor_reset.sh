@@ -232,9 +232,11 @@ docker() {
                 [ "$ANSWER" = crash ] && printf 'false\n'
             fi
             ;;
-        exits | blip)
-            if [ -e "$WORK/halted" ]; then printf 'false\n'; else
-                [ "$ANSWER" = exits ] && printf 'true\n'
+        exits | blip | removed | vanished)
+            if [ -e "$WORK/halted" ]; then
+                [[ "$ANSWER" != [rv]* ]] && printf 'false\n'
+            else
+                [[ "$ANSWER" != [bv]* ]] && printf 'true\n'
             fi
             ;;
         *) return 1 ;;
@@ -244,7 +246,8 @@ docker() {
         case "$ANSWER" in
         down | verify) return 1 ;;
         listed) printf 'tor\n%s\n' "$UNREAD" ;;
-        absent) printf 'tor\nother-%s\n' "$UNREAD" ;;
+        absent | removed) printf 'tor\nother-%s\n' "$UNREAD" ;;
+        vanished) [ -e "$WORK/halted" ] && printf 'tor\n' ;;
         esac
         ;;
     'compose stop tor')
@@ -284,7 +287,7 @@ done
 echo "== only a monerod that was absent or stopped before the reset needs no peers =="
 tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":0}\n'; }
 for answer in verify crash; do node_case monerod "$answer" failed "$(printf 'redial\ntari')"; done
-for answer in exits blip; do node_case monerod "$answer" failed tari; done
+for answer in exits blip removed vanished; do node_case monerod "$answer" failed tari; done
 node_case monerod created failed "$(printf 'tari\nstart')"
 for answer in absent stopped; do node_case monerod "$answer" applied tari; done
 echo "tor reset contract passed"

@@ -1271,9 +1271,9 @@ Tor. It re-dials a running local Monero
 and Tari after the actual restart; if either re-dial fails, or Docker cannot say whether the node
 runs, the reset is reported as failed and the warning names the node to restart. A node counts as
 absent only when Docker's container list shows Tor and not that node. If Compose left Monero Created behind unhealthy Tor, recovery starts
-that existing node once Tor is healthy. The command verifies Tor health and, unless the local monerod is absent or was
-already stopped before the reset, Monero peers, and
+that existing node once Tor is healthy. The command verifies Tor health and Monero peers, and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
+It needs no Monero peers when the local monerod was absent or stopped before the reset and still is.
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
