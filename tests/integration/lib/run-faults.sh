@@ -159,16 +159,8 @@ fault_firewall_grandfathered_flow() {
     _gf_down
 }
 
-# TOP PRIVACY PRIORITY (#563): stop the tor container — the SOCKS proxy every app dials through
-# (#270) — and prove two things a healthy-box run never exercises: (a) nothing falls back to a
-# direct clearnet dial while SOCKS is unreachable (reuses assert_egress_posture, the same
-# /proc/net/tcp proof the steady-state battery runs, now during the one window it's never been
-# live-checked: SOCKS itself down), and (b) `doctor` names the outage rather than staying quiet —
-# today check_egress_firewall_installed and check_tor_clearnet_egress both SKIP (dr_info, not
-# dr_fail/dr_warn) once the tor container isn't running, so a doctor run with everything else
-# healthy can print "All checks passed." while the whole privacy backbone is gone. Local mode only
-# (needs a local tor container to break).
 fault_tor_down() {
+    wait_for 240 5 "xmrig-proxy released before the Tor-down egress check (#2590)" _pred_failover_armed || true
     it_step "fault: stop the tor container — SOCKS unreachable (#563)…"
     rx "docker compose stop tor" >/dev/null 2>&1
     wait_for 30 3 "tor to be stopped" _pred_tor_stopped || true
@@ -198,8 +190,7 @@ fault_tor_down() {
     wait_status_ok 180 || true
     pithead status >/dev/null 2>&1
     assert_rc "status OK after tor recovery" "$?" "0"
-    # Recovery isn't just "container up" — a flapping SOCKS during reconnect is exactly when a
-    # leak would show, so re-run the same egress proof once Tor is back.
+    wait_for 240 5 "xmrig-proxy released before the recovered egress check (#2590)" _pred_failover_armed || true
     assert_egress_posture
 }
 

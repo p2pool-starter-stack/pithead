@@ -49,6 +49,29 @@ unarmed_failures="$(
 assert_eq "an unarmed fault records one failure" "$unarmed_failures" "1"
 assert_eq "an unarmed fault never calls docker compose stop" "$(grep -c 'stop monerod' "$STOP_LOG")" "0"
 
+echo "== Tor-down egress checks wait for the released miner (#2590) =="
+TOR_SRC="$(sed -n '/^fault_tor_down() {$/,/^}$/p' "$HERE/../lib/run-faults.sh")"
+seen="$(
+    released=0
+    wait_for() { [ "$4" != _pred_failover_armed ] || released=1; }
+    assert_egress_posture() {
+        printf '%s ' "$released"
+        released=0
+    }
+    rx() { :; }
+    pithead() { return 1; }
+    wait_status_ok() { :; }
+    service_state() { echo exited; }
+    assert_eq() { :; }
+    assert_ne() { :; }
+    assert_rc() { :; }
+    it_pass() { :; }
+    it_step() { :; }
+    eval "$TOR_SRC"
+    fault_tor_down
+)"
+assert_eq "both Tor-down egress checks follow a wait for the released miner" "$seen" "1 1 "
+
 echo "== injected RigForge credentials stay out of jq argv =="
 CONTROL_SRC="$(sed -n '/^run_rigforge_control() {/,/^}$/p' "$HERE/../lib/run-rig-control.sh")"
 assert_eq "the raw rig token is absent from jq arguments" \

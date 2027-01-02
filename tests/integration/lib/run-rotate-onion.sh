@@ -112,7 +112,16 @@ wait_onion_retired() {
 
 rotate_onion_restore() {
     [ "$ROTATE_ONION_RESTORE_ARMED" = "1" ] || return 0
-    local has_snapshot=0 snapshot_fp current_fp key_fp
+    local step=""
+    _rotate_onion_restore_steps || {
+        it_log "rotate-onion restore failed at: $step"
+        return 1
+    }
+}
+
+_rotate_onion_restore_steps() {
+    local has_snapshot=0 snapshot_fp current_fp key_fp out
+    step="env snapshot check"
     if snapshot_fp="$(rotate_onion_env_fingerprint "$ROTATE_ONION_ENV_BACKUP" 1)" && [ "$snapshot_fp" = "$ROTATE_ONION_OLD_ENV_FP" ]; then
         has_snapshot=1
     elif rx "test -e $(quote_arg "$ROTATE_ONION_ENV_BACKUP") || test -L $(quote_arg "$ROTATE_ONION_ENV_BACKUP")"; then
@@ -120,17 +129,21 @@ rotate_onion_restore() {
     elif ! current_fp="$(rotate_onion_env_fingerprint .env)" || [ "$current_fp" != "$ROTATE_ONION_OLD_ENV_FP" ]; then
         return 1
     fi
-    rx "
+    step="remote restore script"
+    out="$(rx "
         set -e
+        stage='swap onion directory'
+        trap 'rc=\$?; [ \$rc = 0 ] || echo \"remote stage: \$stage (exit \$rc)\" >&2' EXIT
         if sudo -n test -d $(quote_arg "$ROTATE_ONION_BACKUP_DIR") && sudo -n test ! -L $(quote_arg "$ROTATE_ONION_BACKUP_DIR"); then
-            docker compose stop tor >/dev/null 2>&1
+            docker compose stop tor >/dev/null
             sudo -n rm -rf $(quote_arg "$ROTATE_ONION_HS_DIR")
             sudo -n mv $(quote_arg "$ROTATE_ONION_BACKUP_DIR") $(quote_arg "$ROTATE_ONION_HS_DIR")
         elif sudo -n test -e $(quote_arg "$ROTATE_ONION_BACKUP_DIR") || sudo -n test -L $(quote_arg "$ROTATE_ONION_BACKUP_DIR"); then exit 1; fi
+        stage='restore env lines'
         if [ $has_snapshot = 1 ]; then
             umask 077
             env_tmp=.env.itest.\$\$
-            trap 'rm -f \"\$env_tmp\"' EXIT
+            trap 'rc=\$?; rm -f \"\$env_tmp\"; echo \"remote stage: \$stage (exit \$rc)\" >&2' EXIT
             awk -F= '
                 NR == FNR { saved[\$1] = \$0; count++; next }
                 \$1 in saved {
@@ -146,18 +159,33 @@ rotate_onion_restore() {
             chmod 600 \"\$env_tmp\"
             test -O \"\$env_tmp\" && test \"\$(stat -c %a \"\$env_tmp\")\" = 600
             mv \"\$env_tmp\" .env
-            trap - EXIT
+            trap 'rc=\$?; [ \$rc = 0 ] || echo \"remote stage: \$stage (exit \$rc)\" >&2' EXIT
         fi
-        docker compose up -d tor >/dev/null 2>&1
-    " >/dev/null 2>&1 || return 1
+        stage='start tor'
+        docker compose up -d tor >/dev/null
+    " 2>&1 >/dev/null)" || {
+        printf '%s\n' "$out" | tail -n 10 | redact
+        return 1
+    }
+    step="hidden-service key fingerprint"
     key_fp="$(rotate_onion_key_fingerprint "$ROTATE_ONION_HS_DIR")" || return 1
     [ "$key_fp" = "$ROTATE_ONION_OLD_KEY_FP" ] || return 1
+    step="onion hostname"
     [ "$(rx "sudo -n test -f $(quote_arg "$ROTATE_ONION_HS_DIR/hostname") && sudo -n test ! -L $(quote_arg "$ROTATE_ONION_HS_DIR/hostname") && sudo -n cat $(quote_arg "$ROTATE_ONION_HS_DIR/hostname") 2>/dev/null")" = "$ROTATE_ONION_OLD_ADDRESS" ] || return 1
+    step="restored env fingerprint"
     current_fp="$(rotate_onion_env_fingerprint .env)" || return 1
     [ "$current_fp" = "$ROTATE_ONION_OLD_ENV_FP" ] || return 1
+    step="render and caddy restart"
     pithead render >/dev/null 2>&1 &&
         rx "docker compose restart caddy >/dev/null 2>&1" >/dev/null 2>&1 || return 1
-    wait_status_ok 120 && _onion_reachable_external "$ROTATE_ONION_OLD_ADDRESS" || return 1
+    step="status wait"
+    wait_status_ok 120 || return 1
+    step="external onion probe"
+    _onion_reachable_external "$ROTATE_ONION_OLD_ADDRESS" || {
+        step="$step (exit $?, stage ${ONION_PROBE_STAGE:-unknown}, HTTP ${ONION_PROBE_HTTP:-none})"
+        return 1
+    }
+    step="snapshot removal"
     if [ "$has_snapshot" = 1 ]; then
         rx "rm -f $(quote_arg "$ROTATE_ONION_ENV_BACKUP") && test ! -e $(quote_arg "$ROTATE_ONION_ENV_BACKUP") && test ! -L $(quote_arg "$ROTATE_ONION_ENV_BACKUP")" >/dev/null 2>&1 || return 1
     fi
@@ -346,7 +374,7 @@ run_rotate_onion() {
     if rotate_onion_restore; then
         it_pass "pre-rotation onion directory restored"
     else
-        it_fail "pre-rotation onion directory restored" "the restore command failed on the box — check for a leftover $backup_dir holding the retired keys"
+        it_fail "pre-rotation onion directory restored" "see the failed step above — check for a leftover $backup_dir holding the retired keys"
     fi
     if restored_key_fp="$(rotate_onion_key_fingerprint "$hs_dir")" && [ "$restored_key_fp" = "$old_key_fp" ]; then
         it_pass "restored hidden-service key fingerprint matches the original"
