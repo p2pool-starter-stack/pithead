@@ -53,6 +53,7 @@ readonly ENV_FILE="${PITHEAD_ENV_FILE:-.env}"
 PITHEAD_ENV_STAGE="${ENV_FILE}.new.$BASHPID"
 PITHEAD_ENV_DRYRUN="${ENV_FILE}.dryrun.$BASHPID"
 PITHEAD_ENV_PREVIOUS=""
+PITHEAD_CADDY_STAGE=""
 cleanup_env_staging() {
     if [ -n "$PITHEAD_ENV_PREVIOUS" ]; then
         if { [ -f "${PITHEAD_ENV_STAGE}.tari-wallet-secret" ] || [ -f "${PITHEAD_ENV_STAGE}.monero-view-key" ]; } && [ ! "$PITHEAD_ENV_PREVIOUS" -ef "$ENV_FILE" ]; then
@@ -63,11 +64,8 @@ cleanup_env_staging() {
         fi
     fi
     rm -f "$PITHEAD_ENV_STAGE" "${PITHEAD_ENV_STAGE}.tari-wallet-secret" "${PITHEAD_ENV_STAGE}.monero-view-key" "$PITHEAD_ENV_DRYRUN" 2>/dev/null || true
+    [ -z "$PITHEAD_CADDY_STAGE" ] || rm -f -- "$PITHEAD_CADDY_STAGE" 2>/dev/null || true
 }
-# Canonical closed schema: every known config.json leaf path, shipped beside this script (bundle +
-# checkout root). The #33 control gate uses it to refuse a staged config carrying any path the
-# schema doesn't know — the "unrecognized key renders to no env var, so no porcelain row" smuggling
-# gap. Relative like CONFIG_FILE/ENV_FILE (the script cd's to its own dir at startup).
 readonly REFERENCE_CONFIG="config.reference.json"
 # The core config-key shortlist (#502/#529): dotted paths only the operator can supply, shared
 # between the first-run wizard below and the dashboard's core form section (once #529's regroup

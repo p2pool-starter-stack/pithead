@@ -58,6 +58,7 @@ HARDENING_ONION_SNAPSHOT=protected-copy
 quote_arg() { printf '%s' "$1"; }
 rx() {
     case "$*" in
+        *pithead-control.path*) : ;;
         *' restore '*) echo restore >>"$EVENTS" ;;
         *' verify '*) echo verify >>"$EVENTS" ;;
         *' cleanup '*) echo cleanup >>"$EVENTS" ;;

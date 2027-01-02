@@ -156,6 +156,8 @@ source "$HERE/lib/run-egress-status.sh" || exit $?
 source "$HERE/lib/hardening-onion-state.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-hardening.sh
 source "$HERE/lib/run-hardening.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-hardening-restore.sh
+source "$HERE/lib/run-hardening-restore.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-stack-actions.sh
 source "$HERE/lib/run-stack-actions.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-svc-restart.sh
@@ -317,6 +319,14 @@ main() {
     [ "$rig_control_ok" = 1 ] && [ "$RUN_SVC_RESTART" = "1" ] && run_svc_restart
     [ "$rig_control_ok" = 1 ] && [ "$RUN_STRATUM_TLS_REPAIR" = "1" ] && run_stratum_tls_repair
     [ "$rig_control_ok" = 1 ] && [ "$RUN_HARDENING" = "1" ] && run_hardening
+    if [ "${HARDENING_BASELINE_LOST:-0}" = 1 ]; then
+        for _gated in ROTATE_ONION:rotate-onion XVB_ROUTING:xvb-routing ALERT_EGRESS:alert-egress MERGEMINE_SUBMIT:mergemine-submit \
+            TARI_STRANDED:tari-stranded MONERO_STRANDED:monero-stranded MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet; do
+            local _flag="RUN_${_gated%%:*}"
+            [ "$rig_control_ok" = 1 ] && [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "the hardening phase did not restore the baseline, so its temporary login may still be set"
+        done
+        rig_control_ok=0
+    fi
     [ "$rig_control_ok" = 1 ] && [ "$RUN_ROTATE_ONION" = "1" ] && run_rotate_onion
     [ "$rig_control_ok" = 1 ] && [ "$RUN_XVB_ROUTING" = "1" ] && run_xvb_routing_smoke
     [ "$rig_control_ok" = 1 ] && [ "$RUN_ALERT_EGRESS" = "1" ] && run_alert_egress_smoke

@@ -126,6 +126,7 @@ run_hardening() {
         it_fail "dashboard onion baseline snapshot created (#2603)" "refusing to provision without protected recovery copies"
         return 1
     fi
+    _hardening_capture_entry
     local ctrl_config ctrl_apply_rc
     ctrl_config="$(printf '%s' "$BASELINE_CONFIG" | jq '.dashboard.secure=true | .dashboard.auth={username:"admin",password:"a tier4 control passphrase"} | .dashboard.control={enabled:true} | .dashboard.onion={enabled:true,client_auth:true}')"
     push_config "$ctrl_config"
@@ -329,13 +330,14 @@ run_hardening() {
         it_fail "failed logins retained beyond 256 KiB and native gzip rotation (#3265)" "$probe_out"
     fi
 
-    if hardening_onion_restore; then
-        it_pass "dashboard onion identity and environment restored exactly (#2603)"
-        it_pass "control systemd units removed after the hardening phase (#477)"
-        hardening_onion_assert_running
+    if probe_out="$(rx "timeout -k 30 1200 python3 tests/integration/lib/caddyfile_permissions.py")" &&
+        grep -qx 'caddyfile-permissions: complete' <<<"$probe_out"; then
+        it_pass "GUI credential rotation renders Caddyfile 0644 (#3418)"
     else
-        it_fail "dashboard onion identity and environment restored exactly (#2603)" "restore failed; protected recovery copies retained"
+        it_fail "GUI credential rotation renders Caddyfile 0644 (#3418)" "$probe_out"
     fi
+
+    _hardening_restore_baseline
 }
 
 run_auth_fail_closed() {

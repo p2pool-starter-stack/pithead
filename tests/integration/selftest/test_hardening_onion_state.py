@@ -252,7 +252,16 @@ class OnionStateTests(unittest.TestCase):
                     self.env.rmdir()
 
     def test_shell_restore_reports_first_failed_stage_and_retains_snapshot(self):
-        stages = ["restore", "apply", "tor-start", "health", "verify", "units", "cleanup"]
+        stages = [
+            "runner-idle",
+            "restore",
+            "apply",
+            "tor-start",
+            "health",
+            "verify",
+            "units",
+            "cleanup",
+        ]
         script = r"""
 INTEGRATION_RUN_SUITE=1
 source "$1"
@@ -264,6 +273,7 @@ invoke() {
 }
 rx() {
     case "$*" in
+        *pithead-control.path*) invoke runner-idle ;;
         *' restore '*) invoke restore ;;
         *' verify '*) invoke verify ;;
         *' cleanup '*) invoke cleanup ;;
@@ -298,7 +308,7 @@ hardening_onion_restore && exit 98
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
                 expected = stages[: index + 1]
-                if stage in stages[:5]:
+                if stage in stages[:6]:
                     expected.append("units")
                 self.assertEqual(events.read_text().splitlines(), expected)
                 self.assertEqual(
@@ -321,7 +331,9 @@ hardening_onion_restore && exit 98
             check=False,
         )
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(events.read_text().splitlines(), ["restore", "apply", "units"])
+        self.assertEqual(
+            events.read_text().splitlines(), ["runner-idle", "restore", "apply", "units"]
+        )
         self.assertEqual(
             run.stdout.strip(),
             "hardening onion restore failed at apply; protected recovery copies retained",

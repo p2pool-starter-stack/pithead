@@ -318,7 +318,7 @@ caddy_apply_capture=$(
     ensure_directories() { :; }
     resolve_dashboard_host() { :; }
     render_env() { :; }
-    mv() { :; }
+    mv() { case "${*: -1}" in Caddyfile) command mv "$@" ;; esac }
     env_changed_keys() { echo DASHBOARD_ONION_ENABLED; }
     inject_service_configs() { :; }
     provision_onion_client_auth() { :; }
