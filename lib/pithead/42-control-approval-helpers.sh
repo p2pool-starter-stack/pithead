@@ -338,8 +338,7 @@ control_write_result() { # <results-dir> <id> <json>
     printf '%s\n' "$3" >"$1/.$2.tmp" && mv "$1/.$2.tmp" "$1/$2.json"
 }
 
-# Values never enter the audit log: keys are the path names re-derived from live and staged files.
-control_audit() { # <audit-file> <id> <actor> <action> <status> [keys] [approver]
+control_audit() {
     if [ -f "$1" ] && [ "$(wc -c <"$1" | tr -d ' ')" -gt 524288 ]; then
         tail -n 2000 "$1" >"$1.tmp" && mv -f "$1.tmp" "$1"
     fi

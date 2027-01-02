@@ -48,7 +48,6 @@ def _not_run_again(before):
 def _still_down(before):
     async def check():
         state = (await get_container_health()).get("monerod")
-        # Restart policy "no" means the LAN-access guard may be holding this node down.
         return (
             state is not None
             and not state.get("unsupervised")
@@ -326,7 +325,6 @@ class MonerodRedial:
             self._budget.count(),
             DAILY_CAP,
         )
-        # The stop can wait on the host lock, so monerod may have run again before it.
         before = await _started_at(self._monerod_started)
         started = await _start_monerod(self._docker, before)
         audit_reason = f"{reason}: {detail}" if detail else reason

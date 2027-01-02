@@ -347,8 +347,6 @@ PITHEAD_SYNC_SRC="$DONSYNC/src" PITHEAD_SYNC_DST="$DONSYNC/dst" PITHEAD_SYNC_RIG
     bash "$ROOT/os/overlay/pithead-sync" >/dev/null 2>&1
 assert_eq "the sync lands the donation destination at the CLI's default path" "$(cat "$DONSYNC/dst/$DON_REL" 2>/dev/null)" "donation-dest"
 echo "== release: install bundle is free of macOS xattr pax headers (#252) =="
-# Static guard: make_bundle must keep `--no-xattrs` AND the post-bundle xattr assertion, so the
-# fix can't be silently reverted in a future edit.
 assert_contains "release.sh tars the bundle with --no-xattrs" \
     "$(grep -E '^[[:space:]]*tar .*--no-xattrs' "$REL_BUNDLE" || true)" "--no-xattrs"
 assert_contains "release.sh guards the bundle against xattr pax headers" \
