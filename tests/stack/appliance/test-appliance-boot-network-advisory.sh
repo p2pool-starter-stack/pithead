@@ -5,6 +5,10 @@ _bnv_verdict() {
     (
         # shellcheck disable=SC1091
         source "$ROOT/os/overlay/pithead-boot-stack-health"
+        timeout() {
+            shift 2
+            "$@"
+        }
         docker() {
             case "$*" in
             "compose ps -aq tor") printf '%s' "$BNV_PS" ;;
@@ -98,6 +102,19 @@ assert_contains "wedged tor: chain nodes down and the saturated history are the 
 assert_contains "the advisory names the saturated tor history" "$_BNV_OUT" "saturated and clearnet egress is down"
 assert_contains "the advisory names the down chain node" "$_BNV_OUT" "monerod is down"
 assert_contains "the advisory carries the unhealthy tor row" "$_BNV_OUT" "container tor: running but UNHEALTHY"
+_BNV_PEND='starting (health check pending)'
+assert_eq "wedged tor: a starting tor alone is recorded as the network fault" \
+    "$(_bnv_net wedged "container tor: $_BNV_PEND" "$(_bnv_dj ok fine)" J)" "advisory:container tor: $_BNV_PEND"
+assert_eq "tor recovered since status: a starting tor row does not refuse a chain fault" \
+    "$(_bnv_net up "container tor: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
+assert_eq "tor recovered since status: a starting monerod row does not refuse a chain fault" \
+    "$(_bnv_net up "container monerod: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
+assert_eq "tor recovered since status: a starting monerod alone is no network fault" \
+    "$(_bnv_net up "container monerod: $_BNV_PEND" "$(_bnv_dj ok fine)" J)" "not"
+assert_eq "tor recovered since status: an unhealthy monerod still refuses" \
+    "$(_bnv_net up "container monerod: running but UNHEALTHY" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "not"
+assert_eq "a starting dashboard refuses beside a chain fault" \
+    "$(_bnv_net wedged "container dashboard: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "not"
 assert_eq "the chain verdict is the network even with tor up (this box has no peers, nothing is crashed)" \
     "$(_bnv_net up '' "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
 assert_eq "the wallet-rpc not-ready shape is allowed while wedged (it waits on monerod, tor waits on nothing)" \
@@ -137,6 +154,10 @@ assert_eq "no doctor file at all refuses the advisory commit" \
     "$(_bnv_net wedged '' '' NOFILE)" "not"
 assert_eq "a malformed doctor file refuses the advisory commit" \
     "$(_bnv_net wedged '' 'not json' J)" "not"
+assert_eq "a doctor report without a check list refuses the advisory commit" \
+    "$(_bnv_net wedged "$BNV_BRANCH_TORLINE" '{}' J)" "not"
+assert_eq "a container whose state could not be read vetoes the window even while wedged" \
+    "$(_bnv_net wedged "container monerod: unknown" "$(_bnv_dj fail "$BNV_BRANCH_SAT")" J)" "not"
 _BNV_LONG=$(printf 'x%.0s' $(seq 700))
 assert_eq "the advisory is bounded so one wall of text cannot flood the banner" \
     "$(_bnv_net wedged '' "$(_bnv_dj fail "${BNV_BRANCH_SAT}${_BNV_LONG}")" J | awk '{print length($0) - 9}')" "480"
@@ -221,6 +242,13 @@ _bnv_commit() {
         hold_chain=0
         migration_fingerprint=
         rauc() { printf 'rauc %s\n' "$*" >>"$_BNV/rauc.log"; }
+        timeout() {
+            case "$1" in
+            --kill-after=*) shift 2 ;;
+            *) shift ;;
+            esac
+            "$@"
+        }
         curl() {
             cat >/dev/null
             printf '%s %s' "$BNV_CODE" "$BNV_SIZE"
@@ -252,7 +280,9 @@ doctor)
 local-miner) echo local-miner >>miner.log ;;
 status)
     cat status-fixture.log
-    grep -q '✗\|UNHEALTHY' status-fixture.log && exit 1
+    grep -q '✗\|UNHEALTHY' status-fixture.log || { echo 'All expected services are up.' && exit 0; }
+    echo '1 service(s) need attention (see above).'
+    exit 1
     ;;
 esac
 exit 0
@@ -296,9 +326,11 @@ assert_eq "and the miner step never ran on a refused commit" "$(test -f "$_BNV/m
 _bnv_commit_reset
 printf '%s\n' "$(_bnv_dj ok 'all good')" >"$_BNV/doctor-fixture.json"
 : >"$_BNV/status-fixture.log"
+printf '{"from":"1.0.0","to":"9.9.9"}\n' >"$_BNV/in-flight.json"
 BNV_CODE=200 BNV_SIZE=120 _bnv_commit >/dev/null
-assert_rc "a world with no failing check has nothing to advise: the ordinary gate pass owns it, not this path" "$?" "1"
-assert_eq "and nothing is committed on that path" "$(test -f "$_BNV/rauc.log" && echo yes || echo no)" "no"
+assert_rc "a world with no failing check is healthy: the decision commits it" "$?" "0"
+assert_eq "and the slot is marked good once" "$(cat "$_BNV/rauc.log" 2>/dev/null)" "rauc status mark-good"
+assert_eq "and the update verdict carries no advisory" "$(jq -c '.verdict.advisory' "$_BNV/state/os-update-state.json" 2>/dev/null)" "[]"
 _bnv_commit_reset
 printf '%s\n' "$(_bnv_dj fail "$BNV_BRANCH_SAT")" >"$_BNV/doctor-fixture.json"
 printf '⚠ tor  running but UNHEALTHY (x)\n' >"$_BNV/status-fixture.log"
@@ -341,11 +373,9 @@ assert_rc "no in-flight flag is a silent no-op" "$?" "0"
 rm -rf "$_BNV3"
 
 echo "== wiring: only the window end consults the network advisory before spending the fallback (#4049) =="
-_BNV_TAIL=$(tail -n 2 "$ROOT/os/overlay/pithead-boot")
-assert_eq "the 16-minute window ends in the classifier, and only then in fail_boot" \
-    "$_BNV_TAIL" \
-    'if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
-fail_boot "the stack never became healthy (serving + doctor + status)"'
+_BNV_TAIL=$(tail -n 1 "$ROOT/os/overlay/pithead-boot")
+assert_eq "the 16-minute window ends in fail_boot" "$_BNV_TAIL" \
+    'fail_boot "the stack never became healthy (serving + doctor + status)"'
 _BNV_UPF=$(sed -n '/^boot_up_failed()/,/^}/p' "$ROOT/os/overlay/pithead-boot")
 _BNV_L1=$(printf '%s\n' "$_BNV_UPF" | grep -n fail_boot_contended | head -1 | cut -d: -f1)
 _BNV_L3=$(printf '%s\n' "$_BNV_UPF" | grep -n '    fail_boot ' | head -1 | cut -d: -f1)
@@ -355,8 +385,9 @@ assert_eq "an up failure spends the fallback on the spot — only the end of the
     "$(printf '%s\n' "$_BNV_UPF" | grep -c gate_network_advisory_commit)" "0"
 assert_eq "the healthy pass publishes its verdict through the shared function, so both halves cannot drift" \
     "$(grep -c 'boot_publish_os_update_verdict "\$gate_advisory"' "$ROOT/os/overlay/pithead-boot")" "1"
-assert_eq "the window-timeout exit carries the classifier exactly once" \
-    "$(grep -c 'gate_network_advisory_commit' "$ROOT/os/overlay/pithead-boot")" "1"
+assert_eq "the reserve point is the only caller of the classifier" \
+    "$(grep -h 'gate_network_advisory_commit;' "$ROOT/os/overlay/pithead-boot" "$ROOT/os/overlay/pithead-boot-stack-health")" \
+    '    if [ "$gate_deadline" = "$gate_final_deadline" ] && [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi'
 assert_eq "the certificate-only trigger stays exactly as #1265 wrote it (this change adds no other mid-loop advisory)" \
     "$(grep -c 'gate_blocked_only_by_cert; then' "$ROOT/os/overlay/pithead-boot")" "1"
 assert_eq "the boot gate's three-signal pass path is unchanged by this change (regression pin)" \

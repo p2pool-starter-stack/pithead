@@ -121,7 +121,8 @@ stack_status() {
     log "Service health check:"
 
     local expected profiles
-    expected=$(docker compose config --services 2>/dev/null | sort || true)
+    expected=$(docker compose config --services 2>/dev/null) || expected=""
+    expected=$(sort <<<"$expected")
     profiles=$(env_get COMPOSE_PROFILES)
     if [ -z "$expected" ]; then
         warn "Could not read the service list from compose — is Docker running?"
@@ -149,12 +150,15 @@ stack_status() {
             continue
         fi
 
-        cid=$(docker compose ps -aq "$s" 2>/dev/null | head -n1 || true)
-        if [ -z "$cid" ]; then
+        if ! cid=$(docker compose ps -aq "$s" 2>/dev/null); then
+            state="unknown"
+            health="none"
+        elif [ -z "$cid" ]; then
             state="missing"
             health="none"
         else
-            info=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo "unknown none")
+            cid=${cid%%$'\n'*}
+            info=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null) || info="unknown none"
             state=${info%% *}
             health=${info##* }
         fi

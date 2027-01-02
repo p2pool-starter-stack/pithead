@@ -100,7 +100,7 @@ rm_out=$(
     echo "call2 rc=$? restarted=$(restarted)"
     export STUB_MINT=cert-v3 STUB_RENDER_RC=1
     gate_remint_cert
-    echo "call3 rc=$? restarted=$(restarted)"
+    echo "call3 rc=$? restarted=$(restarted) pending=$gate_render_pending"
     export STUB_MINT=cert-v4 STUB_RENDER_RC=0
     gate_remint_cert
     echo "call4 rc=$? restarted=$(restarted)"
@@ -110,22 +110,20 @@ assert_contains "a changed certificate: rc 0 and Caddy restarted" "$rm_out" "cal
 assert_contains "  …saying so on the console, with the count" "$rm_out" "re-minted the dashboard certificate for an address that arrived after render (1/3)"
 assert_contains "an unchanged certificate: rc 1 and NO restart" "$rm_out" "call2 rc=1 restarted=no"
 assert_contains "  …saying render and doctor disagree, and that the gate records it and commits" "$rm_out" "render minted no new certificate (2/3) — render and doctor disagree about the names; that is this machine's address list, not the slot, so the gate records it and commits"
-assert_contains "render failing: rc 1 and NO restart, even though the file moved" "$rm_out" "call3 rc=1 restarted=no"
+assert_contains "render failing after it replaced the certificate: Caddy restarts and the render stays owed" "$rm_out" "call3 rc=0 restarted=yes pending=1"
 assert_contains "the fourth call is refused (BOOT_REMINT_MAX=3)" "$rm_out" "call4 rc=1 restarted=no"
 assert_contains "  …before render runs: three renders for four calls" "$rm_out" "renders=3"
 
 echo "== unit: the gate loop is wired — the re-mint sits between this round's ready check and the sleep (#1265) =="
-# Below the sourcing boundary, assert reset, ready, this round's re-mint, progress, sleep, fail.
-# Mutations deleting elif or moving the reset above the loop must fail (stale doctor verdicts).
 BOOTSCRIPT="$ROOT/os/overlay/pithead-boot"
 bl_line() { grep -n -F -- "$1" "$BOOTSCRIPT" | head -1 | cut -d: -f1; }
-l_loop=$(bl_line 'for gate_attempt in $(seq 90); do')
+l_loop=$(bl_line 'while gate_polling; do')
 l_reset=$(bl_line '    gate_doctor_ran=0')
 l_ready=$(bl_line '    if gate_ready "')
 l_elif=$(bl_line '    elif [ "$gate_doctor_ran" = 1 ] && gate_blocked_only_by_cert; then')
 l_remint=$(bl_line '        gate_remint_cert || true')
 l_progress=$(bl_line '    if ((gate_attempt % 6 == 0)); then')
-l_sleep=$(bl_line '    sleep 10')
+l_sleep=$(bl_line '    [ "$gate_remaining" -le 0 ] || sleep "$gate_remaining"')
 l_fail=$(bl_line 'fail_boot "the stack never became healthy (serving + doctor + status)"')
 assert_eq "every anchor is present exactly where a reader would look" \
     "$([ -n "$l_loop" ] && [ -n "$l_reset" ] && [ -n "$l_ready" ] && [ -n "$l_elif" ] && [ -n "$l_remint" ] && [ -n "$l_progress" ] && [ -n "$l_sleep" ] && [ -n "$l_fail" ] && echo all)" "all"
@@ -135,7 +133,7 @@ assert_eq "the re-mint branch follows the ready check and precedes progress, sle
     "$([ "${l_ready:-0}" -lt "${l_elif:-0}" ] && [ "${l_elif:-0}" -lt "${l_remint:-0}" ] && [ "${l_remint:-0}" -lt "${l_progress:-0}" ] && [ "${l_progress:-0}" -lt "${l_sleep:-0}" ] && [ "${l_sleep:-0}" -lt "${l_fail:-0}" ] && echo ordered)" "ordered"
 l_gr=$(grep -n -F 'gate_ready() {' "$ROOT/os/overlay/pithead-boot-stack-health" | head -1 | cut -d: -f1)
 l_set=$(grep -n -F '    gate_doctor_ran=1' "$ROOT/os/overlay/pithead-boot-stack-health" | head -1 | cut -d: -f1)
-l_doc=$(grep -n -F './pithead doctor --json >"$BOOT_DOCTOR_JSON"' "$ROOT/os/overlay/pithead-boot-stack-health" | head -1 | cut -d: -f1)
+l_doc=$(grep -n -F '    boot_doctor || doctor_result=$?' "$ROOT/os/overlay/pithead-boot-stack-health" | head -1 | cut -d: -f1)
 assert_eq "gate_ready marks the round BEFORE it runs doctor, so a quiet round can never act on last round's file" \
     "$([ "${l_gr:-0}" -lt "${l_set:-0}" ] && [ "${l_set:-0}" -lt "${l_doc:-0}" ] && echo ordered)" "ordered"
 
@@ -152,13 +150,15 @@ fv_run() { # <doctor json, or ""> -> "flag=<json> verdict=<json> outcome=<..> co
     mkdir -p "$FV/data/os-update" "$FV/data/control/results"
     printf '{"from":"1.0.0","to":"1.0.1"}\n' >"$FV/data/os-update/in-flight.json"
     [ -n "$1" ] && printf '%s\n' "$1" >"$FV/doctor.json"
+    printf '#!/usr/bin/env bash\necho "All expected services are up."\n' >"$FV/pithead"
+    chmod +x "$FV/pithead"
     (
         cd "$FV" || exit 1
         # shellcheck disable=SC1090
         source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
         OS_INFLIGHT=data/os-update/in-flight.json
         OS_STATE_DIR=data/control/results
-        BOOT_DOCTOR_JSON="$FV/doctor.json"
+        BOOT_DOCTOR_JSON="$FV/doctor.json" BOOT_STATUS_LOG="$FV/status.log"
         PITHEAD_REBOOT_CMD=true fail_boot "the stack never became healthy (serving + doctor + status)" 2>/dev/null
     )
     flag=$(jq -rc '.blocking // "absent"' "$FV/data/os-update/in-flight.json" 2>/dev/null)
@@ -200,8 +200,8 @@ gs_run() { # <doctor-exit> <status-exit> <code> <size> -> ready|held
     cat >"$GS/pithead" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
-  doctor) exit $1 ;;
-  status) exit $2 ;;
+  doctor) echo '{"checks":[{"status":"ok"}]}'; exit $1 ;;
+  status) echo 'All expected services are up.'; exit $2 ;;
 esac
 EOF
     chmod +x "$GS/pithead"
@@ -219,16 +219,11 @@ assert_eq "doctor clean but status reports an unhealthy/restarting container -> 
     "$(gs_run 0 1 200 4096)" "held"
 assert_eq "doctor itself fails -> held, status is never consulted (cheaper-first ordering)" \
     "$(gs_run 1 0 200 4096)" "held"
-# The bench-caught regression (#2383): status exits 0 while a container is still inside its
-# healthcheck's start_period — informational to an operator, but the gate must not read that as
-# healthy, or a slot with a DOOMED healthcheck commits before it ever ran once (leg 5's own bench
-# run caught this at ~74s, inside the dashboard's 60s start_period). Mutation run: drop the
-# 'health check pending' grep from gate_ready -> this row goes red.
 cat >"$GS/pithead" <<'STARTING'
 #!/usr/bin/env bash
 case "$1" in
-  doctor) exit 0 ;;
-  status) printf '  . dashboard     starting (health check pending)\n'; exit 0 ;;
+  doctor) echo '{"checks":[{"status":"ok"}]}' ;;
+  status) printf '  . dashboard     starting (health check pending)\nAll expected services are up.\n' ;;
 esac
 STARTING
 chmod +x "$GS/pithead"
@@ -245,12 +240,6 @@ unset -f gs_run
 unset GS gs_starting
 
 echo "== unit: boot_status_blocking — names the container 'pithead status' called unhealthy or restarting (#2383) =="
-# The exact shape stack_status (lib/pithead/04-status.sh) prints, reproduced here rather than run
-# for real: a running-but-unhealthy row, a restarting row, a plain-missing row, an ok row, and a
-# sync-held "likely intentional" row that must NOT count (#31/#35 — that one is deliberate, not a
-# fault, and `pithead status` itself does not count it against its own exit code either).
-# Mutation run: drop the UNHEALTHY arm of the grep -> the first row goes red; drop the exclusion
-# implicit in requiring UNHEALTHY on the ⚠ arm -> the sync-held row wrongly appears.
 SB="$BR/status-blocking"
 mkdir -p "$SB"
 sb_run() { # <status log body> -> newline-joined "container NAME: reason" lines
@@ -265,10 +254,12 @@ sb_out=$(sb_run '  ✓ monerod       running
   ⚠ dashboard     running but UNHEALTHY
   ✗ caddy         restarting (possible crash loop — check logs)
   ✗ tari          missing
+  … wallet-rpc    starting (health check pending)
   ⚠ p2pool        exited — likely intentional: held until the required chains finish syncing — check the dashboard')
 assert_contains "an unhealthy container is named" "$sb_out" "container dashboard: running but UNHEALTHY"
 assert_contains "a restarting container is named" "$sb_out" "container caddy: restarting (possible crash loop — check logs)"
 assert_contains "a missing container is named" "$sb_out" "container tari: missing"
+assert_contains "a container that is still starting is named" "$sb_out" "container wallet-rpc: starting (health check pending)"
 assert_not_contains "a healthy container is never named" "$sb_out" "monerod"
 assert_not_contains "the sync-hold's likely-intentional row is never named (#31/#35)" "$sb_out" "p2pool"
 assert_eq "no status log at all -> nothing to add" "$(sb_run '')" ""
@@ -286,8 +277,8 @@ fs_run() { # <doctor json, or ""> <status log body, or ""> -> "flag=<json>"
     mkdir -p "$FS/data/os-update" "$FS/data/control/results"
     printf '{"from":"1.0.0","to":"1.0.1"}\n' >"$FS/data/os-update/in-flight.json"
     [ -n "$1" ] && printf '%s\n' "$1" >"$FS/doctor.json"
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\nexit 1\n' "$2" >"$FS/pithead"
-    chmod +x "$FS/pithead" # fail_boot must refresh this real status output
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q "1 service(s) need attention (see above)."\nexit 1\n' "$2" >"$FS/pithead"
+    chmod +x "$FS/pithead"
     (
         cd "$FS" || exit 1
         # shellcheck disable=SC1090

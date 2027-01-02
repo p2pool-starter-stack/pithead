@@ -155,20 +155,10 @@ grep -q 'rig\.json' <(grep -h '^ConditionPathExists=' "$BOOTUNIT" "$FBUNIT") &&
 unset BOOTSCRIPT BOOTUNIT FBUNIT mg_line lm_line rig_line li_line rig_branch
 
 echo "== unit: the A/B commit gate consumes doctor --json, not just the curl (#852) =="
-# The gate that used to be a bare curl to https://localhost/ committed any slot whose dashboard
-# answered — even one whose mining services had crashed. The fix pairs the curl with doctor's
-# exit code. Assert the wiring: both signals gate the same mark-good, curl first (cheap).
-# BOTH signals must gate mark-good (#852): a slot whose dashboard answers but whose mining
-# containers have crashed must NOT commit. This was a grep of the boot script until #1140, and the
-# doctor half of that grep matched the file's own HEADER COMMENT — it stayed green with the doctor
-# call deleted from the commit condition outright. The pairing now lives in gate_ready and is
-# driven here with a stubbed `pithead`, so deleting either half goes red.
-# Mutation run: drop the doctor call from gate_ready -> "a crashed stack does not commit" goes red;
-# drop the gate_answer_is_dashboard call -> "the default vhost does not commit" goes red.
 GR="$SANDBOX/gate-ready"
 mkdir -p "$GR"
-gr_run() { # <doctor-exit> <code> <size> -> ready|held
-    printf '#!/usr/bin/env bash\nexit %s\n' "$1" >"$GR/pithead"
+gr_run() {
+    printf '#!/usr/bin/env bash\n[ "$1" = doctor ] && echo "{\\"checks\\":[{\\"status\\":\\"ok\\"}]}" || echo "All expected services are up."\nexit %s\n' "$1" >"$GR/pithead"
     chmod +x "$GR/pithead"
     (
         cd "$GR" || exit 1
@@ -443,7 +433,7 @@ bg_run() { # <cwd> — one fail_boot in a sandbox, printing "<reboots> <counter>
     (
         cd "$1" 2>/dev/null || exit 1
         source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
-        PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
+        BOOT_STATUS_LOG="$BG/status.log" PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
     )
 }
 rm -f "$BG"/rebooted.*
@@ -478,7 +468,7 @@ rm -f "$BG"/rebooted.*
 bg_out3=$(
     cd "$BGX" && rmdir "$BGX"
     source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
-    PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
+    BOOT_STATUS_LOG="$BG/status.log" PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
 )
 assert_eq "a counter it cannot write means it does NOT reboot" "$(ls "$BG"/rebooted.* 2>/dev/null | wc -l | tr -d ' ')" "0"
 assert_contains "and it says a reboot it cannot count is a reboot loop" "$bg_out3" "a reboot it cannot count is a reboot loop"

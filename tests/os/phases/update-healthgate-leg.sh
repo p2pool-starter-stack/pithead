@@ -98,6 +98,21 @@ _update_healthgate_leg_body() {
         bad "leg 5: expected the guest back on v2 after the fault boot's gate refusal, got '${fmarker:-none or unrecognised}' (30 min bound) (#2383)"
         return
     fi
+    if _ssh "journalctl -u pithead-boot -b -1 -o short-monotonic --no-pager 2>/dev/null" | awk '
+        /pithead-boot: health gate started; deadline 960 seconds/ {
+            stamp = $0; sub(/^[[] */, "", stamp); sub(/].*/, "", stamp)
+            started = stamp + 0; have_start = 1
+        }
+        /pithead-boot: the stack never became healthy \(serving \+ doctor \+ status\)/ {
+            stamp = $0; sub(/^[[] */, "", stamp); sub(/].*/, "", stamp)
+            finished = stamp + 0; have_finish = 1
+        }
+        END { exit !(have_start && have_finish && finished >= started && finished - started <= 965) }
+    '; then
+        ok "leg 5: the unhealthy gate refused within its 960-second deadline (5-second journal tolerance)"
+    else
+        bad "leg 5: the unhealthy gate missed its 960-second deadline or retained no timing evidence"
+    fi
     local serial_rc=0
     healthgate_serial_progress_seen "$SERIAL" "$fserial_mark" || serial_rc=$?
     case "$serial_rc" in

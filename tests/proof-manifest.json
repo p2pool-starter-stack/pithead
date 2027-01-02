@@ -262,6 +262,8 @@
       "driver_tests": [
         "tests/os/selftest-api-poll.sh",
         "tests/os/selftest-archive-fetch.sh",
+        "tests/os/selftest-boot-gate-deadline.sh",
+        "tests/os/selftest-boot-gate-evidence.sh",
         "tests/os/selftest-boot-network-wait.sh",
         "tests/os/selftest-boot-probe-evidence.sh",
         "tests/os/selftest-build-label.sh",
@@ -9887,6 +9889,8 @@
         "tests/inventory.sh",
         "tests/os/selftest-api-poll.sh",
         "tests/os/selftest-archive-fetch.sh",
+        "tests/os/selftest-boot-gate-deadline.sh",
+        "tests/os/selftest-boot-gate-evidence.sh",
         "tests/os/selftest-boot-network-wait.sh",
         "tests/os/selftest-boot-probe-evidence.sh",
         "tests/os/selftest-build-label.sh",

@@ -148,7 +148,7 @@ printf '{"from":"1.2.3","to":"1.2.4"}\n' >"$OSFB/data/os-update/in-flight.json"
     source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
     OS_INFLIGHT=data/os-update/in-flight.json
     OS_STATE_DIR=data/control/results
-    BOOT_DOCTOR_JSON="$OSFB/doctor.json"
+    BOOT_DOCTOR_JSON="$OSFB/doctor.json" BOOT_STATUS_LOG="$OSFB/status.log"
     PITHEAD_REBOOT_CMD="touch $OSFB/rebooted" fail_boot "the stack never became healthy (serving + doctor + status)"
 ) >/dev/null 2>&1 || true
 assert_eq "the failed health gate stamps gate=failed on the in-flight flag" \
