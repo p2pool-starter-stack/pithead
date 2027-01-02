@@ -418,53 +418,50 @@ assert_eq "flag unset + healthy count -> both PASS" "$(mining_verdict 0 3 500 2)
 # this, a skip that silently ate the check whenever no one was looking would read exactly like
 # the assertions above passing — this is the other half of the skip contract.
 assert_eq "flag unset + zero workers/hashes -> both FAIL (mutation proof)" "$(mining_verdict 0 0 0 2)" "FAIL(workers online (>= 2)) FAIL(stratum total hashes > 0) "
-# One-sided mutation: only the broken half reddens, the healthy half still passes.
 assert_eq "flag unset + workers ok, hashes 0 -> only hashes FAILs" "$(mining_verdict 0 3 0 2)" "PASS(workers online (>= 2)) FAIL(stratum total hashes > 0) "
 
-echo "== rig_lock: the shared-bench flock (#430 / rigforge#183) =="
-# The canonical rig lock, exercised in a sandbox via the env-overridable paths — no root, no
-# /var/lock. Holders run as background subshells that acquire, signal readiness, then block on
-# a fifo until released; probes run in their own subshells (rig_lock exits 75 when busy).
+echo "== rig_lock: the test-machine flock (#430, #4904) =="
 if ! command -v flock >/dev/null 2>&1; then
     it_warn "flock not found on this host (macOS?) — skipping; CI and the boxes run this section"
 else
     RL="$TMP/rig-lock"
     mkdir -p "$RL"
-    RIG_LOCK_FILE="$RL/lock"
-    RIG_LOCK_HOLDER="$RL/holder"
+    assert_eq "the default lock and its holder live under HOME" \
+        "$(HOME="$RL" PITHEAD_E2E_LOCK_FILE='' bash -c 'source "$1"; rig_lock p s; ls "$HOME"/.pithead-e2e.lock*' _ "$HERE/../lib.sh" | tr '\n' ' ')" \
+        "$RL/.pithead-e2e.lock $RL/.pithead-e2e.lock.holder "
+    for _rl_w in 0 1; do
+        PITHEAD_E2E_LOCK_FILE="$RL/missing/lock" PITHEAD_E2E_LOCK_WAIT=$_rl_w \
+            bash -c 'source "$1"; rig_lock p s' _ "$HERE/../lib.sh" >/dev/null 2>&1
+        assert_rc "an unopenable lock file refuses the run (wait=$_rl_w)" "$?" 1
+    done
+    PITHEAD_E2E_LOCK_FILE="$RL/lock"
     mkfifo "$RL/hold-x" "$RL/hold-s"
 
-    # An exclusive holder (a stand-in for a running matrix).
     (rig_lock pithead "run.sh matrix" && : >"$RL/ready-x" && read -r _ <"$RL/hold-x") &
     _rl_x=$!
     wait_for 30 0.2 "exclusive holder to acquire" test -f "$RL/ready-x" || it_fail "exclusive holder acquired" "never signalled ready"
-    if [ -f "$RIG_LOCK_HOLDER" ]; then it_pass "holder sidecar written on acquire"; else it_fail "holder sidecar written on acquire" "no $RIG_LOCK_HOLDER"; fi
+    if [ -f "$PITHEAD_E2E_LOCK_FILE.holder" ]; then it_pass "holder sidecar written on acquire"; else it_fail "holder sidecar written on acquire" "no $PITHEAD_E2E_LOCK_FILE.holder"; fi
 
-    # (a) A second exclusive acquire fails fast: exit 75, message names the holder.
     out="$( (rig_lock rigforge e2e-real) 2>&1)"
     rc=$?
     assert_rc "second exclusive acquire exits 75 (EX_TEMPFAIL)" "$rc" "75"
     assert_contains "busy message names the holder" "$out" "pithead run.sh matrix"
-    assert_contains "busy message points at RIG_LOCK_WAIT=1" "$out" "RIG_LOCK_WAIT=1"
+    assert_contains "busy message points at PITHEAD_E2E_LOCK_WAIT=1" "$out" "PITHEAD_E2E_LOCK_WAIT=1"
 
-    # (b) Shared vs an exclusive holder is excluded too.
     (rig_lock rigforge poll shared) >/dev/null 2>&1
     rc=$?
     assert_rc "shared acquire vs exclusive holder exits 75" "$rc" "75"
 
-    # (c) RIG_LOCK_WAIT=1 queues: it blocks while the lock is held (gated on its own waiting
-    # notice — a real signal, not a sleep), then acquires the moment the holder exits.
-    (RIG_LOCK_WAIT=1 rig_lock pithead queued 2>"$RL/waiter.err") &
+    (PITHEAD_E2E_LOCK_WAIT=1 rig_lock pithead queued 2>"$RL/waiter.err") &
     _rl_q=$!
     wait_for 30 0.2 "queued waiter to block on the held lock" grep -qs waiting "$RL/waiter.err" ||
-        kill "$_rl_q" 2>/dev/null # never acquired-nor-blocked: reap it so wait below fails loudly
-    printf 'go\n' >"$RL/hold-x"   # release the exclusive holder
+        kill "$_rl_q" 2>/dev/null
+    printf 'go\n' >"$RL/hold-x"
     wait "$_rl_q"
     rc=$?
-    assert_rc "RIG_LOCK_WAIT=1 blocks, then acquires on release" "$rc" "0"
+    assert_rc "PITHEAD_E2E_LOCK_WAIT=1 blocks, then acquires on release" "$rc" "0"
     wait "$_rl_x"
 
-    # (d) Shared + shared coexist; exclusive vs a shared holder is excluded.
     (rig_lock pithead "run.sh --check" shared && : >"$RL/ready-s" && read -r _ <"$RL/hold-s") &
     _rl_s=$!
     wait_for 30 0.2 "shared holder to acquire" test -f "$RL/ready-s" || it_fail "shared holder acquired" "never signalled ready"
@@ -477,29 +474,21 @@ else
     printf 'go\n' >"$RL/hold-s"
     wait "$_rl_s"
 
-    # (e) Every holder exited normally, so the display-only sidecar is gone (EXIT-trap rm).
-    if [ ! -f "$RIG_LOCK_HOLDER" ]; then it_pass "holder sidecar removed on normal exit"; else it_fail "holder sidecar removed on normal exit" "sidecar still present"; fi
+    if [ ! -f "$PITHEAD_E2E_LOCK_FILE.holder" ]; then it_pass "holder sidecar removed on normal exit"; else it_fail "holder sidecar removed on normal exit" "sidecar still present"; fi
 
-    # (f) The KERNEL flock is genuinely held for the lifetime of a --local run, and released after —
-    # probed DIRECTLY with flock (not via rig_lock) so we assert the real lock state a colliding
-    # RigForge/pithead run on the box would see. Crucially the holder-marker path is deliberately
-    # UNWRITABLE here (root-owned /run is unwritable for a non-root runner): this proves the marker
-    # write is best-effort and can NEVER stop the flock from being held — the Bug-1 regression where a
-    # failed holder-write left the box unreserved. If acquisition were coupled to the marker, the
-    # holder below would never signal ready and we reap it, so the test FAILS FAST (never hangs).
     mkfifo "$RL/hold-f"
-    mkdir -p "$RL/noholder" && chmod 000 "$RL/noholder" # unwritable marker dir, mimics /run for non-root
-    (RIG_LOCK_HOLDER="$RL/noholder/x" rig_lock pithead "run.sh matrix" && : >"$RL/ready-f" && read -r _ <"$RL/hold-f") &
+    rm -f "$PITHEAD_E2E_LOCK_FILE.holder" && mkdir "$PITHEAD_E2E_LOCK_FILE.holder"
+    (rig_lock pithead "run.sh matrix" && : >"$RL/ready-f" && read -r _ <"$RL/hold-f") &
     _rl_f=$!
     if wait_for 30 0.2 "run holds the flock despite an unwritable marker path" test -f "$RL/ready-f"; then
-        if flock -n -x "$RIG_LOCK_FILE" true 2>/dev/null; then
+        if flock -n -x "$PITHEAD_E2E_LOCK_FILE" true 2>/dev/null; then
             it_fail "flock GENUINELY held mid --local run" "a second exclusive flock succeeded — the box is unreserved (Bug 1)"
         else
             it_pass "flock GENUINELY held mid --local run (unwritable marker notwithstanding)"
         fi
-        printf 'go\n' >"$RL/hold-f" # release the holder (safe: it is alive, reading the fifo)
+        printf 'go\n' >"$RL/hold-f"
         wait "$_rl_f"
-        if flock -n -x "$RIG_LOCK_FILE" true 2>/dev/null; then
+        if flock -n -x "$PITHEAD_E2E_LOCK_FILE" true 2>/dev/null; then
             it_pass "flock released after the --local run exits (kernel drops the FD-held lock)"
         else
             it_fail "flock released after the --local run exits" "lock still held after the holder process exited"
@@ -511,9 +500,9 @@ else
         kill "$_rl_f" 2>/dev/null
         wait "$_rl_f" 2>/dev/null
     fi
-    chmod 755 "$RL/noholder" # restore so the TMP-dir EXIT cleanup can remove it
+    rmdir "$PITHEAD_E2E_LOCK_FILE.holder"
 
-    unset RIG_LOCK_FILE RIG_LOCK_HOLDER
+    unset PITHEAD_E2E_LOCK_FILE
 fi
 
 echo "== provision: force-clean checkout tolerates untracked leftovers, keeps results/backups/data (#454) =="

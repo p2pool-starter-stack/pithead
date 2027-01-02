@@ -111,7 +111,6 @@ assert_eq "the deploy extraction is the whole function" \
 DEPLOY_ORDER="$({
     # shellcheck disable=SC2034 # consumed by the eval'd deploy_branch
     BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e
-    parent_lock_checkpoint() { :; }
     prepare_rotate_onion_fixture() { echo prepare; }
     # shellcheck source=tests/integration/lib/chain-keep.sh
     source "$HERE/../lib/chain-keep.sh"

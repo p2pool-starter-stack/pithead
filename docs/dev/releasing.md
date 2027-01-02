@@ -545,7 +545,7 @@ Two runs of the matrix are required, and the automated one is the smaller of the
    ```
 
    This deploys the candidate to the bench's dedicated e2e checkout, repoints the rig at it
-   (under the [rig lock](release-server.md#bench-allocation-and-the-rig-lock), with automatic
+   (under the [run lock](release-server.md#bench-allocation-and-the-rig-lock), with automatic
    restore of both), and proves what `--readiness` cannot: a real miner mining through the
    stack, the lifecycle phase (restart, apply secret-preservation, node-down failover),
    fail-closed auth, and the dashboard-to-rig write paths. Those write paths used to be

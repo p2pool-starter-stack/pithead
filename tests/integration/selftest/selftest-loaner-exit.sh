@@ -13,13 +13,13 @@ export TEST_INT_DIR="$HERE/.." TEST_WORK="$WORK" TEST_E2E="$WORK/e2e.sh"
 sed -e 's@^HERE=.*@HERE="$TEST_INT_DIR"@' -e '/^main$/d' "$HERE/../e2e.sh" >"$WORK/e2e.sh"
 cat >"$WORK/ssh" <<'SSH'
 #!/usr/bin/env bash
-exec bash -c "${@: -1}"
+exec env -u PITHEAD_E2E_LOCK_FILE -u PITHEAD_E2E_LOCK_WAIT HOME="$TEST_WORK" bash -c "${@: -1}"
 SSH
 chmod +x "$WORK/ssh"
 export PATH="$WORK:$PATH"
 start_borrower() {
     local dir="$1"
-    TEST_BORROW_DIR="$dir" RIG_LOCK_FILE="$dir/other.lock" RIG_LOCK_HOLDER="$dir/other.holder" bash -c '
+    TEST_BORROW_DIR="$dir" PITHEAD_E2E_LOCK_FILE="$dir/other.lock" bash -c '
         source "$TEST_INT_DIR/lib.sh"
         rig_lock pithead other ""
         printf "ready\n" >"$TEST_BORROW_DIR/other.ready"
@@ -49,15 +49,15 @@ for outcome in refusal success restore-failure keep check term; do
 set -- candidate
 source "$TEST_E2E"
 MODE=targeted KEEP=0 BORROW_MINER=1 BENCH_HOST=fixture MINER_HOST=fixture
-RIG_LOCK_FILE="$TEST_WORK/loaner.lock" RIG_LOCK_HOLDER="$TEST_WORK/loaner.holder"
-: >"$RIG_LOCK_FILE"
+export PITHEAD_E2E_LOCK_FILE="$TEST_WORK/loaner.lock"
+: >"$PITHEAD_E2E_LOCK_FILE"
 rig_lock_remote pithead 'e2e.sh loaner-borrow' '' fixture
-printf '%s\n' "$RIG_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
+printf '%s\n' "$E2E_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
+flock -E 75 -n "$PITHEAD_E2E_LOCK_FILE" true
+printf '%s\n' "$?" >"$TEST_WORK/held"
 sleep 300 &
 printf '%s\n' "$!" >"$TEST_WORK/writer.pid"
 RESTORE_DIR="$TEST_WORK" SAFETY_ARCHIVE='' MINER_CFG_BACKUP='' RESTORED=0
-parent_lock_checkpoint() { return 0; }
-parent_lock_miner_restore() { return 0; }
 drain_harness_or_refuse() { [ "$TEST_OUTCOME" != restore-failure ] || exit 7; }
 wallet_fixture_restore() { return 0; }
 wallet_fixture_verify() { return 0; }
@@ -87,6 +87,7 @@ DRIVER
     [ "$outcome" != term ] || expected=143
     assert_rc "$outcome preserves its exit status" "$rc" "$expected"
     assert_eq "$outcome reaps its own SSH child despite an inherited writer" "$(kill -0 "$child" 2>/dev/null && echo alive || echo gone)" gone
+    assert_eq "$outcome held the chosen lock file on the rig" "$(cat "$TEST_WORK/held")" 75
     flock -n "$TEST_WORK/loaner.lock" true
     assert_rc "$outcome releases its own kernel reservation" "$?" 0
     assert_eq "$outcome leaves the unrelated borrower alive" "$(kill -0 "$borrower" 2>/dev/null && echo alive || echo gone)" alive

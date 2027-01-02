@@ -36,7 +36,7 @@ class ProofBase(base.RecoveryBase):
         self.outcome = None
         modules = {"wallet-fixture.py": fixture, "wallet_fixture_recovery.py": recovery}
         lib = {"wallet-fixture.py": fixture, "wallet_fixture_supersession.py": retire}
-        env = {"RIG_LOCK_FILE": str(self.root / "rig.lock")}
+        env = {"PITHEAD_E2E_LOCK_FILE": str(self.root / "rig.lock")}
         for patcher in (
             patch.object(proof, "load", lambda name, path: modules[Path(path).name]),
             patch.object(proof.supersession, "wait_prepared"),
@@ -132,7 +132,7 @@ class SuccessTest(ProofBase):
         )
         self.assertEqual({p.name for p in first["snapshot"].iterdir()}, {"state.json"})
         self.assertEqual(Path(context["log"]).read_text(), "recovery stderr\n")
-        self.assertEqual(self.steps.calls[:4], ["lock", "start", "ready", "lock"])
+        self.assertEqual(self.steps.calls[:2], ["start", "ready"])
         self.assertEqual(self.docker.contents, existing.archive())
         self.assertNotIn(str(self.root), json.dumps(result))
 

@@ -111,7 +111,7 @@ class InterfaceTest(base.RecoveryBase):
         modules = {"wallet-fixture.py": fixture, "wallet_fixture_supersession.py": retire}
         argv = [str(self.baseline), str(self.directory), str(self.job)]
         raw = json.dumps(self.request).encode()
-        env = {"RIG_LOCK_FILE": str(self.root / "rig.lock")}
+        env = {"PITHEAD_E2E_LOCK_FILE": str(self.root / "rig.lock")}
         with (
             patch.object(recovery, "load_module", lambda name, filename: modules[filename]),
             patch.dict(os.environ, env),
@@ -140,11 +140,9 @@ class InterfaceTest(base.RecoveryBase):
                     json.loads(recovery.run(argv, raw, self.steps)[1])["reason"], "interrupted"
                 )
 
-    def test_the_rig_lock_is_exclusive_unless_the_runner_holds_it(self):
+    def test_the_rig_lock_is_always_exclusive(self):
         path = self.root / "rig.lock"
-        with patch.dict(os.environ, {"RIG_LOCK_FILE": str(path)}):
-            os.environ.pop("RIG_LOCK_PARENT_ACTOR", None)
-            os.environ.pop("RIG_LOCK_PARENT_NONCE", None)
+        with patch.dict(os.environ, {"PITHEAD_E2E_LOCK_FILE": str(path)}):
             first = recovery.hold_bench_lock()
             self.assertIsNotNone(first)
             with self.assertRaises(recovery.Refusal) as context:
@@ -156,10 +154,9 @@ class InterfaceTest(base.RecoveryBase):
             path.symlink_to(self.root / "elsewhere")
             with self.assertRaises(recovery.Refusal):
                 recovery.hold_bench_lock()
-        with patch.dict(
-            os.environ, {"RIG_LOCK_PARENT_ACTOR": "runner", "RIG_LOCK_FILE": str(path)}
-        ):
-            self.assertIsNone(recovery.hold_bench_lock())
+        with patch.dict(os.environ, {"HOME": str(self.root), "PITHEAD_E2E_LOCK_FILE": ""}):
+            os.close(recovery.hold_bench_lock())
+            self.assertTrue((self.root / ".pithead-e2e.lock").exists())
 
     def test_run_holds_the_rig_lock_for_the_whole_recovery_and_releases_it(self):
         self.prepare()
@@ -178,10 +175,8 @@ class InterfaceTest(base.RecoveryBase):
         self.steps.start = held_start
         with (
             patch.object(recovery, "load_module", lambda name, filename: modules[filename]),
-            patch.dict(os.environ, {"RIG_LOCK_FILE": str(self.root / "rig.lock")}),
+            patch.dict(os.environ, {"PITHEAD_E2E_LOCK_FILE": str(self.root / "rig.lock")}),
         ):
-            os.environ.pop("RIG_LOCK_PARENT_ACTOR", None)
-            os.environ.pop("RIG_LOCK_PARENT_NONCE", None)
             holder = recovery.hold_bench_lock()
             code, text = recovery.run(argv, raw, self.steps)
             self.assertEqual((code, json.loads(text)["reason"]), (1, "busy"))

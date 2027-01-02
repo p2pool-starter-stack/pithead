@@ -138,9 +138,7 @@ preflight_case() {
         ok() { :; }
         warn() { :; }
         step() { :; }
-        parent_lock_checkpoint() { :; }
         drain_harness_or_refuse() { echo restore >>"$scratch/mutations"; }
-        parent_lock_miner_restore() { return 1; }
         harness_clear_check_evidence() { :; }
         stack_image_census() { echo fixture; }
         on_bench() {

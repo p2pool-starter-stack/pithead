@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# The shell-only steps of wallet_fixture_recovery.py: verify the runner's lock, start the baseline stack
-# through the command e2e.sh's restore uses, and run the same payout-wallet readiness gate.
 set -uo pipefail
 RECOVERY_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RECOVERY_ROOT="$(cd "$RECOVERY_LIB/.." && pwd)"
 # shellcheck source=tests/integration/lib.sh
 source "$RECOVERY_ROOT/lib.sh" || exit $?
-# shellcheck source=tests/integration/lib/parent-lock.sh
-source "$RECOVERY_LIB/parent-lock.sh" || exit $?
 # shellcheck source=tests/integration/lib/chain-keep.sh
 source "$RECOVERY_LIB/chain-keep.sh" || exit $?
 # shellcheck source=tests/integration/lib/restore-mining-ready.sh
@@ -67,14 +63,9 @@ recovery_ready() { # <baseline>
     [ "$IT_FAIL" = 0 ]
 }
 
-recovery_lock_verify() {
-    [ -z "${RIG_LOCK_PARENT_ACTOR:-}${RIG_LOCK_PARENT_NONCE:-}" ] || rig_lock_parent_verify
-}
-
 main() {
     exec 1>&2
     case "${1:-}" in
-    lock-verify) recovery_lock_verify ;;
     start) recovery_start "${2:?baseline checkout}" ;;
     ready) recovery_ready "${2:?baseline checkout}" ;;
     *) exit 2 ;;

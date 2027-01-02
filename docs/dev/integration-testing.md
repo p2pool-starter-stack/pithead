@@ -1299,8 +1299,8 @@ Four properties are worth knowing rather than rediscovering:
 - **It is a no-op by construction, not by a guard.** A run that writes no writable key never marks
   anything, so no trap is ever installed. `--mode targeted` runs that borrow no rig are unaffected.
 - **The trap is composed, not stacked.** `trap … EXIT` replaces rather than stacks, and `rig_lock`
-  already installs one to clear the shared-bench holder breadcrumb. The ledger's handler folds that
-  removal into its own body — which is what `lib.sh` prescribed for whatever trap came second — so
+  already installs one to clear the lock's holder breadcrumb. The ledger's handler folds that
+  removal into its own body, so
   arming it cannot silently strand the breadcrumb or silently skip the restore.
 - **`#517` is deliberately outside the ledger.** Its leg induces a change the *rig* rolls back on
   its own. Unwinding it from here would race that rollback and could re-apply a value the rig had

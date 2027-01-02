@@ -216,10 +216,9 @@ preflight_of() { # <sync summary> [skip_preflight] -> the lines preflight printe
         log() { :; }
         ok() { :; }
         warn() { :; }
-        parent_lock_checkpoint() { :; }
         stack_image_census() { :; }
         on_bench() { case "$1" in *api/state*) printf '%s' "$SYNC" ;; esac }
-        wait_synced() { [ "$(printf '%s' "$SYNC" | awk '{print $1 "/" $3}')" = done/done ]; } # settled elsewhere
+        wait_synced() { [ "$(printf '%s' "$SYNC" | awk '{print $1 "/" $3}')" = done/done ]; }
         eval "$(sed -n '/^die() {/,/^}$/p' "$E2E_SRC")"
         eval "$PREFLIGHT_SRC"
         preflight

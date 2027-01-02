@@ -117,10 +117,6 @@ RESTORE_SRC="$(sed -n '/^restore_all() {$/,/^}$/p' "$HERE/e2e.sh")"
     # shellcheck disable=SC2034
     CONTROL_PROOF_FAILED=0 CONTROL_VERDICT_BEFORE="" SAFETY_ARCHIVE=""
     # shellcheck disable=SC2329
-    parent_lock_checkpoint() { :; }
-    # shellcheck disable=SC2329
-    parent_lock_miner_restore() { :; }
-    # shellcheck disable=SC2329
     drain_harness_or_refuse() { :; }
     # shellcheck disable=SC2329
     chain_restore_prepare() { :; }

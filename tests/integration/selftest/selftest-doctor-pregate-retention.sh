@@ -98,7 +98,6 @@ rc=0
     log() { :; }
     ok() { :; }
     die() { exit 1; }
-    parent_lock_checkpoint() { return 0; }
     on_bench() {
         case "$1" in
         'echo ok >/dev/null') return 0 ;;

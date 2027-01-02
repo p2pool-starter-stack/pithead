@@ -32,7 +32,7 @@ class LiveWalletTest(base.RecoveryBase):
         self.assert_untouched()
         self.assertEqual(self.docker.contents, differing)
         self.assertTrue(self.docker.item["State"]["Running"])
-        self.assertEqual(self.steps.calls, ["lock"])
+        self.assertEqual(self.steps.calls, [])
 
     def test_a_live_wallet_with_the_same_keys_or_the_same_identity_is_overwritten(self):
         self.prepare()
@@ -73,7 +73,7 @@ class LiveWalletTest(base.RecoveryBase):
         checkout(self.root / "elsewhere")
         self.refused("identity")
         self.assert_untouched()
-        self.assertEqual(self.steps.calls, ["lock"])
+        self.assertEqual(self.steps.calls, [])
 
     def test_a_retry_after_the_import_began_needs_no_live_wallet_proof(self):
         pristine = copy.deepcopy(self.docker.item)

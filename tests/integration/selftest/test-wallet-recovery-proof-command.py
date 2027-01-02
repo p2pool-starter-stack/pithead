@@ -24,14 +24,7 @@ class RunRecoveryTest(unittest.TestCase):
 import json, os, signal, sys, time
 from pathlib import Path
 data = sys.stdin.buffer.read()
-record = {"argv": sys.argv[1:], "stdin": data.decode(), "lock": os.environ.get("RIG_LOCK_FILE")}
-fd = os.environ.get("RIG_LOCK_PARENT_FD", "")
-if fd:
-    try:
-        os.fstat(int(fd))
-        record["fd_open"] = True
-    except OSError:
-        record["fd_open"] = False
+record = {"argv": sys.argv[1:], "stdin": data.decode(), "lock": os.environ.get("PITHEAD_E2E_LOCK_FILE")}
 Path(os.environ["STUB_RECORD"]).write_text(json.dumps(record))
 sys.stderr.write("stub stderr line\\n")
 if os.environ.get("STUB_SLEEP"):
@@ -54,8 +47,6 @@ sys.exit(int(os.environ.get("STUB_EXIT", "0")))
         patcher = patch.dict(os.environ, {"STUB_RECORD": str(self.record)})
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ("RIG_LOCK_PARENT_ACTOR", "RIG_LOCK_PARENT_NONCE", "RIG_LOCK_PARENT_FD"):
-            os.environ.pop(name, None)
         patcher = patch.object(proof, "LIB", self.root)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -84,26 +75,12 @@ sys.exit(int(os.environ.get("STUB_EXIT", "0")))
         with patch.dict(os.environ, {"STUB_EXIT": "1"}):
             self.assertEqual(self.call()[0], 1)
 
-    def test_without_a_parent_claim_the_recovery_locks_a_private_file(self):
-        self.call()
+    def test_the_recovery_locks_a_private_file_whatever_lock_the_caller_uses(self):
+        with patch.dict(os.environ, {"PITHEAD_E2E_LOCK_FILE": "/caller/lock"}):
+            self.call()
         self.assertEqual(
             json.loads(self.record.read_text())["lock"], str(self.root / "recovery.lock")
         )
-
-    def test_with_a_parent_claim_the_lock_environment_and_descriptor_pass_through(self):
-        read, write = os.pipe()
-        self.addCleanup(os.close, read)
-        self.addCleanup(os.close, write)
-        claim = {
-            "RIG_LOCK_PARENT_ACTOR": "runner",
-            "RIG_LOCK_PARENT_NONCE": "0" * 32,
-            "RIG_LOCK_PARENT_FD": str(write),
-        }
-        with patch.dict(os.environ, claim):
-            self.call()
-        record = json.loads(self.record.read_text())
-        self.assertIsNone(record["lock"])
-        self.assertTrue(record["fd_open"])
 
     def test_a_timeout_terminates_the_recovery_and_never_kills_it(self):
         with (

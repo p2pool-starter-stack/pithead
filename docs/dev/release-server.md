@@ -437,19 +437,22 @@ Static allocation — each box states its owner in `/etc/bench-role`, and each b
 | Test bench | Pithead | Test bench + release box (the tier-4 target). |
 | Production host | Production | Production stack; deploys only. |
 
-The run lock — **RESERVE**. Both harnesses take a `flock` on `/var/lock/rig-e2e.lock` before
-the first service-touching action and hold it on an inherited FD for the whole run, so the
-kernel releases it the moment the run dies — `kill -9` included, no stale-lock cleanup.
-rigforge#183 defines the mechanism;
-[#430](https://github.com/p2pool-starter-stack/pithead/issues/430) is this repo's mirror; the
-shared path on every box is the protocol. Mutating runs hold it exclusive; read-only runs
+The run lock — **RESERVE**. The harness takes a `flock` on `$PITHEAD_E2E_LOCK_FILE` (default
+`~/.pithead-e2e.lock`, writable by the user who runs it) before the first service-touching action
+and holds it on an inherited FD for the whole run, so the kernel releases it the moment the run
+dies — `kill -9` included, no stale-lock cleanup. Mutating runs hold it exclusive; read-only runs
 (`run.sh --check` / `--readiness`) hold it shared, so concurrent readers coexist but still
 exclude mutators. `tests/integration/run.sh` takes it on the target box (over SSH for `--host`);
-`e2e.sh` also takes it on the loaner rig it borrows. A busy box makes the run exit 75
-(`EX_TEMPFAIL`) naming the holder; set `RIG_LOCK_WAIT=1` to queue instead. `/run/rig-e2e.holder`
-is a display-only sidecar naming the holder — the flock is authoritative, and a stale sidecar
-is harmless. The bench runner sets that wait during its reserved-lock handoff, and the harness
-forwards it to both pre-gates and its detached run; other callers keep the opt-in exit-75 default.
+`e2e.sh` also takes it on the loaner rig it borrows, and forwards a set `PITHEAD_E2E_LOCK_FILE`
+to both. A busy box makes the run exit 75 (`EX_TEMPFAIL`) naming the holder; set
+`PITHEAD_E2E_LOCK_WAIT=1` to queue instead. `$PITHEAD_E2E_LOCK_FILE.holder` is a display-only
+breadcrumb beside the lock naming the holder — the flock is authoritative, and a stale breadcrumb
+is harmless.
+
+The default path is per user, so it excludes only runs of this harness under the same account.
+Another tool or account is excluded only when both use the same lock file. A job runner that
+schedules these boxes holds its own lock around the whole job; the harness neither inherits nor
+verifies it.
 
 **CHECK** — and **FREE**, which is not a step for anyone. A harness frees the lock by dying:
 it holds it on an inherited descriptor, so the kernel drops it when the run ends, however it
@@ -460,7 +463,7 @@ free at that instant and nothing more. For however long the work then takes, the
 unprotected and a harness run can take the lock underneath it:
 
 ```bash
-ssh <box> 'flock -n -x /var/lock/rig-e2e.lock true' || ssh <box> 'cat /run/rig-e2e.holder'
+ssh <box> 'flock -n -x ~/.pithead-e2e.lock true' || ssh <box> 'cat ~/.pithead-e2e.lock.holder'
 ssh <box> 'cat /etc/bench-role'   # the box's static owner
 ```
 
