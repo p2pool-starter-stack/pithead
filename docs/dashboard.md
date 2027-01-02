@@ -572,8 +572,8 @@ confirmation. Two modes edit the same set of keys and submit the same `{worker, 
 
 Either way, click **Apply to rig**; RigForge validates the change, applies it, and — if the miner
 doesn't come back to a live hashrate — rolls it back on its own. The panel shows the outcome
-(applied / rejected / rolled back — or failed with the rig's reason, when its own rollback
-path broke) and appends it to the history.
+(applied / rejected / rolled back / superseded by a newer change — or failed with the rig's reason,
+when its own rollback path broke) and appends it to the history.
 
 > NOTE: An appliance rig defaults `DONATION` to 0 and honours any value from 0 up; the compiled
 > minimum is 0 from RigForge 1.18.1. Worker Inspect shows the value in the rig's `config.json`, not

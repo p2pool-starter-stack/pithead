@@ -68,6 +68,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - On a DIY Docker host, the boot unit's host egress audit line lost its quotes under systemd, so the audit table was missing after a reboot until the next `./pithead up` (#4385).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
+- The change history of a worker now shows "Replaced by a newer change" when a rig with RigForge 1.20.0 reports that a newer change or upgrade replaced this one before it started. Before, the entry could stay "Queued on the rig" (#4873).
 
 ### Security
 
