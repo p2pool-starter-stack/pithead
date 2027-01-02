@@ -183,7 +183,7 @@ _poll_fleet_result() {
     return 1
 }
 
-_rigforge_upgrade_real_leg() { # <rig> <latest-tag> [single|fleet]
+_rigforge_upgrade_real_leg() {
     local rig="$1" tag="$2" via="${3:-single}" body status id
     it_step "   #1237: driving a REAL upgrade to $tag through the $via upgrade route…"
     if [ "$via" = fleet ]; then body="$(_post_fleet_upgrade "$tag")"; else body="$(_post_worker_upgrade "$rig" "$tag")"; fi
