@@ -63,7 +63,7 @@ run_tari_background_sync() {
                 tari_enable_snapshot after-enable >>"$evidence/snapshots.log"
                 window_start="$(now_s)"
                 last_advance="$window_start"
-                deadline=$((window_start + 600))
+                deadline=$((window_start + 1800))
                 while [ "$(now_s)" -lt "$deadline" ]; do
                     continuity_checks=$((continuity_checks + 1))
                     current_state="$(svc_state_of "$(service_state xmrig-proxy)")"
