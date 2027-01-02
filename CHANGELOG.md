@@ -49,6 +49,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - Stopping the Tari payout wallet no longer has to end in SIGKILL: its container drops every
   capability and lacked `KILL`, so its init could not pass the stop signal to the wallet. Compose
   and the Quadlet unit now keep it (#2919).
+- An appliance that saved `network.tor_egress_firewall: false` on an earlier release no longer
+  refuses dashboard saves: the boot removes the key, logs a warning and keeps the firewall on.
+  Restoring a backup that holds `false` now succeeds the same way. A new `false` is still refused
+  (#4928).
 - On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
   restart the machine, and `./pithead up` loads the table from the egress map in the image when the
   install directory has none (#4955).

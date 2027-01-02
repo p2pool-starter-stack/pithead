@@ -124,13 +124,20 @@ assert_not_contains "wizard restore drops unrecognized archive env policy" "$(ca
 assert_eq "wizard restore derives disabled dashboard auth from config" "$(sed -n 's/^DASHBOARD_AUTH_HASH_B64=//p' "$RS/.env")" ""
 assert_contains "wizard restore regenerates the dashboard proxy target" "$(cat "$RS/Caddyfile")" "reverse_proxy 127.0.0.1:8000"
 assert_not_contains "wizard restore discards stale generated Caddy policy" "$(cat "$RS/Caddyfile")" STALE-GENERATED-CADDY
+jq '.network.tor_egress_firewall = false' "$RH/${RS#/}/config.json" >"$RH/c.tmp" && mv "$RH/c.tmp" "$RH/${RS#/}/config.json"
+tar -czf "$RSPOOL/restore-archive" -C "$RH" "${RS#/}/config.json" "${RS#/}/.env" "${RS#/}/Caddyfile" && : >"$RSPOOL/restore-passphrase" && rm -f "$RSPOOL/applied"
+out=$(cd "$RS" && PITHEAD_APPLIANCE=1 PATH="$RS/bin:$PATH" run_sourced "$RS" firstboot_consume_restore "$RSPOOL" 2>&1 && echo rc0)
+assert_contains "wizard restore accepts a backup holding a firewall opt-out (#4928)" "$out" rc0
+assert_contains "wizard restore warns that the firewall stays enforced" "$out" "the firewall stays enforced"
+assert_eq "wizard restore drops the restored opt-out" "$(jq -r '(.network // {}) | has("tor_egress_firewall")' "$RS/config.json")" false
+jq '.network.tor_egress_firewall = false | .workers.list = [{name: "rig"}, {name: "rig"}]' "$RH/${RS#/}/config.json" >"$RH/c.tmp" && mv "$RH/c.tmp" "$RH/${RS#/}/config.json"
+tar -czf "$RH/replay.tar.gz" -C "$RH" "${RS#/}/config.json" "${RS#/}/.env"
+out=$(cd "$RS" && PITHEAD_APPLIANCE=1 PATH="$RS/bin:$PATH" run_sourced "$RS" restore_apply "$RH/replay.tar.gz" "" "$RH/errf" "$RH/card.json" 2>&1)
+assert_contains "installer restore warns about the firewall (#4928)" "$out" "the firewall stays enforced"
+assert_not_contains "installer restore prints no other validator text from the archive" "$out" "duplicate names"
 rm -rf "$RH"
-rm -f "$RSPOOL/applied" "$RS/config.json" # clean slate for the rejection cases below
+rm -f "$RSPOOL/applied" "$RS/config.json"
 
-# 1b) Installer door (installer=1): the config surfaces for the credentials card, but the
-# machine itself is NOT restored — decrypted keys must never rest on the stick — and the
-# accepted archive + passphrase park in the volatile carry dir, never the ESP, for the install
-# branch to apply straight onto the target's data (install_restore_to_target, below).
 printf 'STICK-CADDY\n' >"$RS/Caddyfile"
 printf 'STICK-DB\n' >"$RS/data/dashboard/dashboard.db"
 cp "$rarchive" "$RSPOOL/restore-archive"

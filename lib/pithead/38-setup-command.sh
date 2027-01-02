@@ -26,7 +26,7 @@ setup_confirmed() {
     local restored=0 node_host
     node_host=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null) || node_host=""
     if ! is_deployed && [ -n "$node_host" ] && [ "$(env_get MONERO_NODE_HOST)" = "$node_host" ]; then restored=1; fi
-    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored parse_and_validate_config
+    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored PITHEAD_CONFIG_RESTORED_FIREWALL=0 parse_and_validate_config
     preflight_resources
     check_stratum_exposure setup
     load_preserved_state
