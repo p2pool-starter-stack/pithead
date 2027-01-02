@@ -50,6 +50,10 @@ EXPECTED_STEPS = [
     ("", "make pithead"),
     (
         "recovery-contracts",
+        'bash tests/stack/lib/live-install.sh plant "$RUNNER_TEMP/live-install"',
+    ),
+    (
+        "recovery-contracts",
         "bash tests/stack/standalone/test_tor_recovery.sh\n"
         "bash tests/stack/standalone/test_tor_bootstrap_recovery.sh\n"
         "bash tests/stack/standalone/test_tor_heal_outage_recovery.sh\n"
@@ -57,6 +61,7 @@ EXPECTED_STEPS = [
         "bash tests/stack/standalone/test_tor_reset.sh",
     ),
     ("recovery-contracts", "bash tests/stack/standalone/test_data_reset.sh"),
+    ("recovery-contracts", "bash tests/stack/standalone/test_tor_recovery_info.sh"),
     ("recovery-contracts", "bash tests/stack/standalone/test_directory_linebreaks.sh"),
     ("recovery-contracts", "bash tests/stack/standalone/test_os_update_recovery.sh"),
     ("recovery-contracts", "bash tests/stack/standalone/test_firstboot_journal.sh"),
@@ -65,6 +70,10 @@ EXPECTED_STEPS = [
     ("recovery-contracts", "python3 tests/stack/standalone/test_stratum_port.py"),
     ("recovery-contracts", "python3 tests/stack/standalone/test_quadlet_provenance.py"),
     ("recovery-contracts", "python3 tests/stack/standalone/test_systemd_removal.py"),
+    (
+        "always() && recovery-contracts",
+        'bash tests/stack/lib/live-install.sh verify "$RUNNER_TEMP/live-install"',
+    ),
     ("recovery-contracts", "bash tests/inventory.sh > /dev/null"),
     ("recovery-contracts", "make test-tools"),
     ("integration-selftest", "make test-integration-harness-selftest"),
@@ -74,7 +83,7 @@ steps = []
 for chunk in re.split(r"(?m)^      - ", shard.partition("    steps:\n")[2])[1:]:
     if chunk.startswith("uses:"):
         continue
-    cond = re.search(r"(?m)^        if: matrix\.shard == '([a-z-]+)'$", chunk)
+    cond = re.search(r"(?m)^        if: (always\(\) && )?matrix\.shard == '([a-z-]+)'$", chunk)
     block = re.search(r"(?m)^        run: \|\n((?:          .*\n?)+)", chunk)
     line = re.search(r"(?m)^        run: (.+)$", chunk)
     cmd = (
@@ -82,7 +91,7 @@ for chunk in re.split(r"(?m)^      - ", shard.partition("    steps:\n")[2])[1:]:
         if block
         else (line.group(1) if line else "")
     )
-    steps.append((cond.group(1) if cond else "", cmd))
+    steps.append(("".join(filter(None, cond.groups())) if cond else "", cmd))
 if steps != EXPECTED_STEPS:
     failures.append(f"shell-standalone-shard: steps are {steps}, expected {EXPECTED_STEPS}")
 used = set(re.findall(r"(?m)^        if: matrix\.shard == '([a-z-]+)'$", shard))

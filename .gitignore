@@ -7,6 +7,7 @@ config.json.restore-old.*
 Caddyfile.restore-old.*
 .env.pithead.*
 config.json.pithead.*
+config.json.remove.*
 Caddyfile.pithead.*
 .env.dryrun
 .env.apply-incomplete

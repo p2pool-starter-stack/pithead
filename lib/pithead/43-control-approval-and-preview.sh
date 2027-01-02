@@ -320,15 +320,9 @@ control_preview() { # <request-file> <id> <actor> <control-dir>
         if control_changed_config_paths "$staged" | grep -qx 'dashboard.energy.price_feed'; then
             result=$(printf '%s' "$result" | jq '.changes += [{flag:"APPROVAL",key:"dashboard.energy.price_feed",msg:"Electricity price feed endpoint changed — the host will contact this remote source for operating-cost data."}] | .approval_required = true')
         fi
-        # An adopted rig (#2641): a CONFIRM row, so the preview is destructive and the commit needs
-        # the typed APPLY. The warning names what is trusted; never the token.
         if [ -n "$worker_new" ]; then
-            result=$(printf '%s' "$result" | jq --arg rigs "$(printf '%s' "$worker_new" | paste -sd, - | sed 's/,/, /g')" '.changes += [{flag:"CONFIRM",key:"workers.list",msg:"Adopting a rig: \($rigs). The dashboard will send this rig'"'"'s control token to that address and can change its pools and its thermal limits from then on, so check the address is the rig itself. Changing or removing an adopted rig is not possible from the dashboard."}] | .destructive = true')
+            result=$(printf '%s' "$result" | jq --arg rigs "$(printf '%s' "$worker_new" | paste -sd, - | sed 's/,/, /g')" '.changes += [{flag:"CONFIRM",key:"workers.list",msg:"Adopting a rig: \($rigs). The dashboard will send this rig'"'"'s control token to that address and can change its pools and its thermal limits from then on, so check the address is the rig itself. Changing an adopted rig is not possible from the dashboard."}] | .destructive = true')
         fi
-        # local_miner.enabled (2026-09-13 perimeter audit round 2): also config.json-only, no
-        # porcelain row. Ordinary like dashboard.energy — a documented dashboard toggle
-        # (docs/workers.md), not a security control — but named explicitly rather than left
-        # unaccounted for, which is the exact gap that let it bypass classification entirely.
         if ! jq -e --slurpfile live "$CONFIG_FILE" '(.local_miner.enabled // false) == ($live[0].local_miner.enabled // false)' "$staged" >/dev/null 2>&1; then
             result=$(printf '%s' "$result" | jq '.changes += [{flag:"INFO",key:"local_miner.enabled",msg:"The co-located local miner toggle changed."}]')
         fi

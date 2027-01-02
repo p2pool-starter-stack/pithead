@@ -66,7 +66,7 @@ if ! sudo -n true 2>/dev/null; then
 else
     XB="$(cd "$SANDBOX" && pwd -P)/backup-xsurface"
     mkdir -p "$XB/build/tari" "$XB/data/tor" "$XB/data/dashboard" "$XB/bin" \
-        "$XB/ctl/staged" "$XB/ctl/results" "$XB/ctl/audit"
+        "$XB/ctl/staged" "$XB/ctl/results" "$XB/ctl/audit" "$XB/units"
     cp "$STACK" "$XB/pithead"
     cp "$ROOT/build/tari/config.toml.template" "$XB/build/tari/"
     XB_DOCKER_LOG="$XB/docker.log"
@@ -81,7 +81,9 @@ esac
 exit 0
 EOS
     printf '#!/usr/bin/env bash\nexec "$@"\n' >"$XB/bin/sudo"
-    chmod +x "$XB/bin/docker" "$XB/bin/sudo"
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$XB/bin/systemctl"
+    chmod +x "$XB/bin/docker" "$XB/bin/sudo" "$XB/bin/systemctl"
+    echo planted >"$XB/units/pithead-egress.service"
     cat >"$XB/.env" <<'EOS'
 TOR_EGRESS_FIREWALL=false
 MONERO_ONION_ADDRESS=mona.onion
@@ -97,15 +99,14 @@ EOS
     xb_id="a0a0a0a0-0000-4000-8000-0000000033b3"
     printf '{"id":"%s","action":"backup","actor":"admin"}\n' "$xb_id" >"$XB/req.json"
 
-    # The GUI half, as the privileged control user: the real CLI is the child control_backup starts.
-    # shellcheck disable=SC2024  # the redirect is deliberately the caller's: only the command is privileged
-    sudo -n env PATH="$XB/bin:$PATH" PITHEAD_SELF="$XB/pithead" APP_GID="$(id -g)" CONTROL_BACKUP_KIT_TTL_S=0 \
+    # shellcheck disable=SC2024
+    sudo -n env PATH="$XB/bin:$PATH" PITHEAD_SELF="$XB/pithead" APP_GID="$(id -g)" CONTROL_BACKUP_KIT_TTL_S=0 PITHEAD_UNIT_DIR="$XB/units" \
         bash -Eeuo pipefail -c 'cd "$1"; source ./pithead; shift; "$@"' _ "$XB" \
         control_process_request "$XB/req.json" "$XB/ctl" >"$XB/gui.out" 2>&1
     assert_eq "the GUI backup (privileged) is applied" "$(jq -r .status "$XB/ctl/results/$xb_id.json" 2>/dev/null)" "applied"
-
-    # The CLI half, as the configured non-root operator, with no chown in between.
-    (cd "$XB" && PATH="$XB/bin:$PATH" PITHEAD_BACKUP_PASSPHRASE=hunter2 ./pithead backup -y) >"$XB/cli.out" 2>&1
+    assert_rc "the GUI backup removed pithead-egress.service from its sandbox unit directory" \
+        "$([ ! -e "$XB/units/pithead-egress.service" ] && echo 0 || echo 1)" "0"
+    (cd "$XB" && PATH="$XB/bin:$PATH" PITHEAD_BACKUP_PASSPHRASE=hunter2 PITHEAD_UNIT_DIR="$XB/units" ./pithead backup -y) >"$XB/cli.out" 2>&1
     assert_rc "the operator's ./pithead backup -y succeeds after a GUI backup" "$?" "0"
     xb_archive="$(ls "$XB"/backups/pithead-backup-*.tar.gz.enc 2>/dev/null | head -1)"
     { [ -n "$xb_archive" ] && [ -s "$xb_archive" ]; } &&

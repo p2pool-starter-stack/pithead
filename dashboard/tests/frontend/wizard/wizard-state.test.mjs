@@ -110,11 +110,19 @@ test("submit carries the auth-mode choice beside the config", async () => {
   restore();
 });
 
-test("submit reveals guidance for an untouched invalid Monero address", async () => {
+test("a saved invalid Monero address is explained before any submit and is never sent", async () => {
   const config = { ...REF, monero: { ...REF.monero, wallet_address: "not-an-address" } };
   const { inst, restore } = await appOn([stateFor("setup", { config })]);
-  assert.doesNotMatch(renderToString(inst.render()), /A primary Monero address starts with 4/);
+  assert.match(renderToString(inst.render()), /<p class="c-bad">A primary Monero address starts with 4/);
+  let posts = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => {
+    posts += 1;
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
   await inst.submit({ preventDefault() {} });
+  globalThis.fetch = real;
+  assert.equal(posts, 0);
   assert.match(renderToString(inst.render()), /A primary Monero address starts with 4/);
   restore();
 });

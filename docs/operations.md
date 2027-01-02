@@ -406,9 +406,11 @@ takeover.
 The runner dispatches a fixed set of actions and rejects everything else: `apply --dry-run
 --porcelain` (preview), `apply -y` (commit), a release upgrade — the dashboard's
 [Upgrade button](dashboard.md#upgrading-from-the-dashboard), for which the runner re-derives the
-target from the GitHub release API itself and refuses any other version — the two worker actions
-(`worker-apply`, `worker-upgrade`), which forward a config change or an upgrade to a rig's own
-control API rather than touching this host, and the `restart` / `apply` lifecycle pair. An
+target from the GitHub release API itself and refuses any other version — the three worker actions
+(`worker-apply`, `worker-upgrade`, `worker-remove`), which forward a config change, an upgrade or a
+token release to a rig's own control API (`worker-remove` also
+[deletes the rig's entry](dashboard.md#removing-a-rig) from `config.json`), and the `restart` /
+`apply` lifecycle pair. An
 unrecognized action is rejected and audited, never run.
 
 The spool lives under `./data/control/`: `requests/` (the only directory the dashboard container

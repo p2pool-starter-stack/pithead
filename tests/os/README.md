@@ -167,7 +167,7 @@ Submitting `tor-heal` to bench-ci needs `--timeout-minutes 240`: the ladder runs
 and a half hours after provisioning, and the tier's default run window ends the job after the
 second gate has passed but before the host recovery applies. The phase vocabulary of this
 harness is machine-read in two places: `run.sh` prints its `--phase` usage line for `--help`,
-and the bench-ci client derives the phases a tier4-kvm submission may name from that same line
+followed by the phase descriptions in `run-help.txt`, and the bench-ci client derives the phases a tier4-kvm submission may name from that same line
 (`bench_ci/catalogue.py`, `_KVM_PHASE_RE`); a new phase must be added to both that line and
 the argument case or bench-ci rejects it as `not available at this commit`.
 
@@ -395,8 +395,9 @@ the host's `/etc`.
   node configured). A pasted subaddress, a primary address with a trailing space and one
   with a trailing newline are each accepted by the wizard's `/submit` and refused by the host with its
   explanation, the pasted answer kept on the form, no `config.json` installed, and the
-  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
-  submit, #4735; `selftest-paste-address-refusal.sh`). Because a configuration preview lists only changed values, the later
+  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352;
+  `selftest-paste-address-refusal.sh`). The leg POSTs with curl, past the page, which stops a subaddress
+  and trims the whitespace before it submits (#4735). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
   the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable
@@ -519,10 +520,25 @@ the host's `/etc`.
   records one `by-design` skip per call. An image that ships it without the unit on the rig, or a
   rig the probe cannot read, fails the leg (`selftest-rig-update-route.sh`).
 - **rigmedia** — M14, #1829/#2069: the other rig a user can have. Boots the image as removable
-  media beside a blank internal disk (the install phase's own boot shape, USB bus,
-  `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
-  stick, no containers, volatile journald, an unaided reboot returns it mining, and the blank
-  disk stays byte-for-byte untouched. Reaching the wizard again from a stick-run rig needs the
+  media (the install phase's own boot shape, USB bus, `removable=on`) and answers `RigForge`
+  without ever installing. It runs the whole cycle twice. The first cycle (#4545, case A) adds a
+  30 GiB virtio disk after the stick in boot order that already holds an existing OS: a GPT, a
+  256 MiB FAT ESP ("EFI System Partition") with a stub `EFI/BOOT/BOOTX64.EFI` and
+  `loader/loader.conf`, and a 512 MiB ext4 `existing-root` with an `os-release`, a kernel stub and
+  an init stub. The fixture models a populated, mountable OS-shaped disk whose labels differ from
+  the appliance's; it is not a disk firmware can boot, and real multi-disk firmware stays manual.
+  The second cycle (case B) has the stick as the only disk. Each cycle asserts the rig mines from
+  the stick, no containers, volatile journald and an unaided reboot returns it mining. Its first
+  boot and the end of its update cycle also assert, from the guest, the disk inventory (the stick
+  carries `esp,system-a,system-b,data` on the USB bus; case A shows exactly one more disk with only
+  the fixture's two partitions; case B shows none) and that `/data` and the generated
+  `data.mount` both name the stick's fourth partition. After first boot, `systemd-repart`'s
+  journal must name the stick and no other device. Case A hashes the whole
+  internal disk before first boot and after the update cycle and requires it byte-identical.
+  `rigmedia-disk-verdict.sh` holds those verdicts and `rigmedia-disk-leg.sh` the fixture, the
+  guest probe and the rows; `selftest-rigmedia-disk.sh` pins them, the fixture's cleanup on every
+  failing step and the order of the two cycles (a failed case A under `--keep` leaves its guest
+  alone). Reaching the wizard again from a stick-run rig needs the
   bootloader path (#1318) and is not this leg's job. Its update leg (#4543,
   `rigmedia-update-leg.sh`) runs `pithead rig-update check` and `install` against the bench-local
   release seam with the running version aged: Tor is asserted idle before and after the check and
