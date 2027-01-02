@@ -15,9 +15,14 @@ _proof_served_onions() {
 }
 
 _proof_tari_node_onion() {
-    local onion
+    local onion line
     onion="$(rx "sudo -n cat $(quote_arg "$1/tari/hostname")" 2>/dev/null)"
-    assert_contains "$2" "$(rx "docker exec tari grep ^public_addresses /tmp/tari-runtime-config.toml")" "/onion3/${onion%.onion}:18189"
+    line="$(rx "docker exec tari grep ^public_addresses /tmp/tari-runtime-config.toml")"
+    if [ -n "$onion" ] && [[ "$line" == *"/onion3/${onion%.onion}:18189"* ]]; then
+        it_pass "$2"
+    else
+        it_fail "$2" "the running node's public address differs from the served hostname"
+    fi
 }
 
 _proof_pithead() {

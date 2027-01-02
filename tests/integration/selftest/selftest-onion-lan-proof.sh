@@ -102,6 +102,18 @@ assert_eq "a Tor move that republishes and restores passes" "$(drive run_tor_mov
 assert_eq "an apply that keeps the cached addresses fails the proof" "$(drive run_tor_move_proof stale-env)" 1
 assert_eq "a move that serves the same keys fails the proof" "$(drive run_tor_move_proof same-keys)" 1
 assert_eq "a running Tari node left on the old address fails the proof" "$(drive run_tor_move_proof stale-node)" 1
+stale_report=$(
+    rx() {
+        case "$1" in
+        *hostname*) echo moved-tari.onion ;;
+        *) echo 'public_addresses = ["/onion3/live-tari:18189"]' ;;
+        esac
+    }
+    it_fail() { printf '%s' "$*"; }
+    _proof_tari_node_onion /moved row
+)
+assert_eq "a stale node address is reported without printing either address" \
+    "$stale_report" "row the running node's public address differs from the served hostname"
 assert_eq "a repaired marker and a degraded start that exits 3 pass" "$(drive run_lan_guard_status_proof lan-good)" 0
 assert_eq "an unrepaired marker directory fails the proof" "$(drive run_lan_guard_status_proof no-repair)" 1
 assert_eq "a node port that is not published after the repair fails the proof" "$(drive run_lan_guard_status_proof unpublished)" 1
