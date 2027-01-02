@@ -152,14 +152,11 @@ chk "data-reset's repair tools are baked (e2fsck + mkfs.ext4, #1069 W11)" \
     'data_reset_repair_tools_present "$ROOT"'
 chk "image-upgrade gate's guest-local reflink filesystem tool is baked" \
     'test -x "$ROOT/usr/sbin/mkfs.xfs"'
-# Hugepages: the sysctl the Dockerfile calls load-bearing for the memory caps.
 chk "hugepage reservation baked (RandomX dataset must land in hugetlbfs)" 'grep -q "vm.nr_hugepages=3072" "$ROOT/etc/sysctl.d/99-pithead-hugepages.conf"'
-# The low-RAM sizing that corrects that sysctl at boot: without it a small machine gets the
-# silent 6 GiB carve-out back.
 chk "hugepages sizing unit enabled (low-RAM boots degrade loudly, not silently)" 'test -L "$ROOT/etc/systemd/system/multi-user.target.wants/pithead-hugepages.service"'
 chk "address watch timer enabled and its script executable (#2463)" 'test -L "$ROOT/etc/systemd/system/timers.target.wants/pithead-address-watch.timer" && test -f "$ROOT/etc/systemd/system/pithead-address-watch.service" && test -x "$ROOT/usr/local/sbin/pithead-address-watch"'
 chk "hugepages sizing script present and executable" 'test -x "$ROOT/usr/local/sbin/pithead-hugepages"'
-# The pool's second writer (#1724): the miner unit must not be able to grow nr_hugepages through either sysfs subtree xmrig writes. The live unit's readback is the battery's; this pins the ship.
+chk "a small machine masks the baked reservation before systemd-sysctl applies it (#4010)" 'grep -qxF "ExecStartPre=-/usr/local/sbin/pithead-hugepages --mask-baked-sysctl" "$ROOT/etc/systemd/system/systemd-sysctl.service.d/pithead-small-ram.conf"'
 chk "miner unit drop-in fences BOTH hugepage sysfs subtrees (#1724)" 'grep -qxF "ReadOnlyPaths=/sys/devices/system/node /sys/kernel/mm/hugepages" "$ROOT/etc/systemd/system/xmrig.service.d/pithead-hugepages.conf"'
 
 echo "==> docker-export artefacts (all six members)"

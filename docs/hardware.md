@@ -9,7 +9,7 @@ Hardware sizing for coordinators and mining workers, on Compose or
 |---|---|---|
 | **Coordinator-only** | P2Pool, XMRig proxy, Tor, dashboard and supporting services; Monero and optional Tari nodes run here unless configured remote. Separate workers connect to its advertised stratum endpoint, port `3333` by default. | The [stack-host budget](#the-stack-host) below follows the local nodes; allow storage for sync, growth and migration, and keep the coordinator reachable by its workers. |
 | **Coordinator plus local worker** | The same coordinator, plus an opt-in XMRig worker on its CPU, connected to its own stratum over loopback. Separate workers can connect too. | The coordinator budget still applies, plus CPU and memory headroom for the miner. Installer support alone does not establish useful co-located performance. Follow [local-worker setup](workers.md#mine-on-the-stack-host-itself) and cap miner threads to leave room for nodes. |
-| **Worker-only** | XMRig through RigForge, connected to an existing coordinator. No chains, P2Pool, coordinator dashboard or stack containers run on the worker. | Use [RigForge's worker hardware requirements](https://github.com/p2pool-starter-stack/rigforge#-hardware-requirements), not the chain-storage budget below. Allow space for the OS and miner, and network access to the coordinator; the appliance requires wired ethernet. |
+| **Worker-only** | XMRig through RigForge, connected to an existing coordinator. No chains, P2Pool, coordinator dashboard or stack containers run on the worker. | **No RAM or CPU floor:** the boot unit reserves nothing for a rig, and RigForge then reserves only what its miner needs. A machine with 3 GB of RAM or less mines in RandomX light mode, which is slower, not broken. Use [RigForge's worker hardware requirements](https://github.com/p2pool-starter-stack/rigforge#-hardware-requirements) for sizing beyond "it mines", not the chain-storage budget below. Allow space for the OS and miner, and network access to the coordinator; the appliance requires wired ethernet. |
 
 The appliance's [role chooser](appliance.md#what-is-this-machine) currently displays **Pithead**,
 **Pithead + RigForge** and **RigForge**. The middle choice is the coordinator configuration with
@@ -173,7 +173,8 @@ A node running elsewhere is left out of this budget entirely — see
 > repeating setup's: it warns when the HugePages reservation is missing or smaller than this
 > machine's budget (3072 pages, or the appliance's reduced pool on a low-RAM machine, never less
 > than the 1296 pages of P2Pool's RandomX dataset and its two caches), and when free memory is under
-> 2 GB right now. A pool too small for P2Pool's RandomX dataset (1040 pages, about 2 GiB) matters
+> 2 GB right now. On a RigForge rig, RigForge sizes the pool for its miner, so doctor warns only when
+> the pool is empty. A pool too small for P2Pool's RandomX dataset (1040 pages, about 2 GiB) matters
 > most: P2Pool then puts the dataset and its caches in ordinary RAM, up to about 2.5 GB that its
 > 4 GB memory limit holds but the rest of the machine loses. In a larger pool that is still short
 > of the budget the same can happen when monerod's own RandomX pages leave fewer than 1040 free as

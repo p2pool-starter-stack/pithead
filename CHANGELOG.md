@@ -45,6 +45,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The rig role reserves no hugepages at boot: it releases the baked 6 GB reservation and leaves the
+  pool to RigForge. A rig renders RandomX mode `auto`; with 3 GB of RAM or less it mines in light mode with
+  the pool capped at what light mode needs, instead of a dataset-sized pool that left the system too
+  little memory. A machine below 7 GB, in any role, no longer takes the baked reservation in early
+  boot before releasing it, and `doctor` no longer measures a rig's pool against the coordinator's budget (#4010).
 - The LAN guard starts again the nodes it stopped itself once its rule is current, its scheduled
   check no longer discards its own warnings, a node that keeps crashing is left down after three
   restarts, and `apply` with no change names stopped services (#4086).

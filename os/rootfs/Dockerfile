@@ -219,12 +219,9 @@ COPY os/rootfs/pithead-podman-events.conf /etc/containers/containers.conf.d/pith
 COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
 COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
-# Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
-# this unit corrects it every boot on smaller RAM — loudly — before either boot owner starts a
-# container. Its own unit, not a pithead-boot stage: the reservation lands on EVERY boot, the unprovisioned first one included.
 COPY os/overlay/pithead-hugepages.service /etc/systemd/system/pithead-hugepages.service
 COPY os/overlay/pithead-hugepages /usr/local/sbin/pithead-hugepages
-# The pool's SECOND writer (#1724): xmrig runs as root and grows nr_hugepages through sysfs; this drop-in fences the miner unit off both subtrees.
+COPY os/overlay/pithead-sysctl-small-ram.conf /etc/systemd/system/systemd-sysctl.service.d/pithead-small-ram.conf
 COPY os/overlay/pithead-xmrig-hugepages.conf /etc/systemd/system/xmrig.service.d/pithead-hugepages.conf
 COPY os/overlay/pithead-serial-port-present /usr/local/sbin/pithead-serial-port-present
 ARG SERIAL_GETTY_UNIT_PREFIX=serial-getty

@@ -325,6 +325,9 @@ the host's `/etc`.
   unreadable marker, a silent or late dashboard and the text of failure rows.
   `selftest-update-healthgate-leg.sh` feeds hostile guest text to leg 5's install reply and
   slot marker failure rows.
+  `selftest-rig-small-guest-leg.sh` checks that the 2 GiB rig leg accepts only the boot unit's own
+  line printed after the reboot, bounds the pool once the miner is up, fails when the guest's boot id changes while it mines, and keeps the
+  guest's console with a failed row.
   `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
   `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
   about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.

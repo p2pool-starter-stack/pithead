@@ -128,6 +128,14 @@ check_hugepages_reserved() {
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" total free need who="this machine needs for RandomX" short
     total=$(awk '/^HugePages_Total/{print $2}' "$meminfo" 2>/dev/null || true)
     free=$(awk '/^HugePages_Free/{print $2}' "$meminfo" 2>/dev/null || true)
+    if [ "$(machine_role)" = rig ] && [[ "$total" =~ ^[0-9]+$ ]]; then
+        if [ "$total" -gt 0 ]; then
+            dr_ok "HugePages reserved: ${total} total, ${free:-?} free (RigForge sizes this pool for its miner)."
+        else
+            dr_warn "HugePages_Total is 0: RigForge has reserved no pool for its miner, which mines slower without one."
+        fi
+        return 0
+    fi
     need=$(hugepages_decision_pages)
     if [ "$need" -lt "$P2POOL_RANDOMX_PAGES" ]; then
         need=$P2POOL_RANDOMX_PAGES who="P2Pool's RandomX dataset and its two caches need"

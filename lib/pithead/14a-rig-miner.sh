@@ -28,8 +28,19 @@ rig_coordinator_ip() {
     getent ahostsv4 "$host" 2>/dev/null | awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print $1; exit }'
 }
 
+_rig_randomx_sizing() {
+    local kb mode=auto ceiling_mb=0
+    kb=$(awk '/^MemTotal:/{print $2}' "${PITHEAD_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+    case "$kb" in '' | *[!0-9]*) kb=3145728 ;; esac
+    if [ "$kb" -lt 3145728 ]; then
+        ceiling_mb=$(((138 + $(nproc)) * 2))
+        [ "$kb" -lt 2392064 ] || mode=light
+    fi
+    printf '%s %s\n' "$mode" "$ceiling_mb"
+}
+
 render_rig_miner_config() {
-    local dir tok allow keep tmp
+    local dir tok allow keep tmp mode ceiling_mb
     dir=$(rigforge_dir)
     if [ ! -d "$dir" ]; then
         warn "This machine is a rig, but there is no RigForge tree at $dir — this image does not carry the miner."
@@ -46,11 +57,13 @@ render_rig_miner_config() {
     allow=$(rig_coordinator_ip)
     [ -n "$allow" ] || warn "The rig's control API stays off: the pool host does not resolve to an IPv4 address to pin it to. The read-only feed still serves, token required."
     keep=$(jq -sc 'if length == 1 and (.[0] | type == "object") then .[0] | with_entries(select(.key | IN("DONATION", "autotune", "watchdog", "watchdog_interval_min", "max_temp_c"))) else {} end' "$dir/config.json" 2>/dev/null) || keep='{}'
+    read -r mode ceiling_mb < <(_rig_randomx_sizing)
     tmp=$(mktemp "$dir/config.json.XXXXXX") || return 1
-    JQ_TOK="$tok" jq --argjson keep "$keep" --arg allow "$allow" '$keep + {pools: [({url: .pool, user: (.worker // "")}
+    JQ_TOK="$tok" jq --argjson keep "$keep" --arg allow "$allow" --arg mode "$mode" --argjson ceiling "$ceiling_mb" '$keep + {pools: [({url: .pool, user: (.worker // "")}
         + (if (.stratum_password // "") == "" then {} else {pass: .stratum_password} end))],
         ACCESS_TOKEN: env.JQ_TOK, api: "enabled", rig_id: .rig_id}
-        + (if $allow == "" then {} else {control: "enabled", api_allow_from: $allow} end)' \
+        + (if $allow == "" then {} else {control: "enabled", api_allow_from: $allow} end) + {xmrig: {randomx: {mode: $mode}}}
+        + (if $ceiling > 0 then {hugepages_pool_ceiling_mb: $ceiling} else {} end)' \
         "$PWD/rig.json" >"$tmp" 2>/dev/null && mv -fT -- "$tmp" "$dir/config.json" || {
         rm -f "$tmp"
         return 1

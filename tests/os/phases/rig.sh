@@ -1,8 +1,10 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh" && source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
+# shellcheck source=tests/os/rig-small-guest-leg.sh
+source "${BASH_SOURCE[0]%/*}/../rig-small-guest-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-_rig_mining_up() { # <tries>, 10 s apart — 0 once the xmrig unit is active with its process up
+_rig_mining_up() {
     local n=0
     while [ "$n" -lt "$1" ]; do
         _ssh "systemctl is-active --quiet xmrig && pgrep -x xmrig >/dev/null" && return 0
@@ -441,6 +443,6 @@ phase_rig() {
             "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" "${PITHEAD_OS_MONERO_NODE_PASSWORD:-}" \
             "${PITHEAD_OS_TARI_NODE_HOST:-}" "${PITHEAD_OS_TARI_GRPC_PORT:-}" "$ip"
     fi
-
-    rig_setup_again_coordinator_leg "$token" # #1318: Set up again as a coordinator, from the updated slot
+    rig_setup_again_coordinator_leg "$token"
+    rig_small_guest_leg "$img"
 }
