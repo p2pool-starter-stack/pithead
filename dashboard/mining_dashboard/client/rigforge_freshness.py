@@ -22,3 +22,7 @@ def feed_stale(report, now=None) -> bool:
         return True
     age = feed_age(report.get("generated_at"), now)
     return age is None or age > STALE_AFTER_S
+
+
+def api_report(worker):
+    return worker.get("rigforge") or worker.get("shared_report") or {}

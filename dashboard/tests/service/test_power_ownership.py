@@ -140,3 +140,36 @@ def test_a_report_carried_over_failed_probes_is_still_counted_once(monkeypatch):
         second = _merge(rows(), *replies)
         preserve_newer_reports(first, second)
         assert _energy(monkeypatch, second)["total_watts"] == 140.0
+
+
+def test_a_moved_miners_api_keeps_its_power_in_the_total(monkeypatch):
+    api = "10.0.0.1:8081"
+    away = _reply(api, 140.0) | {"connection": {"pool": "127.0.0.1:1", "uptime": 60}}
+    plain = {k: v for k, v in away.items() if k != "rigforge"}
+    failed, unprobed = {"api_ok": False, "endpoint": api}, {"endpoint": api}
+    last = []
+    for replies in (
+        (away, away),
+        (failed, failed),
+        (plain, plain),
+        (unprobed, away),
+        (unprobed, failed),
+        (unprobed, failed),
+    ):
+        merged = _merge(
+            [_row("moved", "10.0.0.1", 0, 0), _row("here", "10.0.0.1", 1, 1400)], *replies
+        )
+        preserve_newer_reports(last, merged)
+        last = merged
+        assert not merged[1].get("rigforge")
+        got = _energy(monkeypatch, merged, estimates=("here",))
+        assert (got["total_watts"], got["hs_per_watt"], got["incomplete"]) == (140.0, 10.0, False)
+
+
+def test_a_moved_miners_api_power_is_read_from_the_connected_rows_probe(monkeypatch):
+    api = "10.0.0.1:8081"
+    away = _reply(api, 140.0) | {"connection": {"pool": "127.0.0.1:1", "uptime": 60}}
+    rows = [_row("moved", "10.0.0.1", 0, 0), _row("here", "10.0.0.1", 1, 1400)]
+    rows[0]["status"] = "offline"
+    got = _energy(monkeypatch, _merge(rows, {"endpoint": api}, away), estimates=("here",))
+    assert (got["total_watts"], got["hs_per_watt"]) == (140.0, 10.0)

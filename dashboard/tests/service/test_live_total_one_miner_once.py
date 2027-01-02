@@ -6,6 +6,7 @@ import pytest
 from mining_dashboard.client import xmrig_client as xc
 from mining_dashboard.config.config import STRATUM_PORT, TIER_DEFAULTS
 from mining_dashboard.service import data_helpers as dh
+from mining_dashboard.service.live_total import live_total
 from mining_dashboard.service.metrics import build_metrics
 from mining_dashboard.service.worker_probe import WorkerProber
 from mining_dashboard.web.views.infra_views import build_workers
@@ -150,3 +151,24 @@ def test_a_connected_rig_between_shares_counts_its_ten_minute_rate():
 def test_a_proxy_row_without_a_connection_count_keeps_its_reading():
     legacy = {"id": "old", "ip": HOST, "hashrate": [100, 200, 300]}
     assert _header([legacy], RigApis({API: 15000}))[0] == "15.00 kH/s"
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_connected_row_ignores_a_moved_miners_feed_after_a_failed_probe(restart):
+    rows = [_row("a", 0, 400, 0, 0), _row("b", 1, 1, 2, 2)]
+    elsewhere = RigApis({API: 9000}, pool="203.0.113.9:3333")
+    prober = WorkerProber()
+    for apis in (elsewhere, RigApis({}), elsewhere, elsewhere):
+        workers = dh._normalize_proxy_workers({"workers": rows}, now=NOW)
+        if restart:
+            prober = WorkerProber()
+        results = asyncio.run(prober.probe(xc.XMRigWorkerClient(apis), workers))
+        merged = dh._merge_direct_stats(workers, results, "3333")
+    assert [(w["name"], w["status"], w.get("api_ok")) for w in merged] == [
+        ("a", "offline", None),
+        ("b", "online", True),
+    ]
+    assert merged[1]["mining"]["state"] == "mining_here"
+    shown = {w["name"]: w for w in build_workers(merged)}["b"]
+    assert (shown["h60"], shown["telemetry_h60"]) == (2000, None)
+    assert live_total(merged) == 2000

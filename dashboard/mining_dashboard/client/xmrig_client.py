@@ -352,19 +352,23 @@ class XMRigWorkerClient:
         entry = from_gateway(ip, _INTERNAL_NET) and _worker_override(token, None, source_ip=ip)
         return bool(entry and entry.get("local_miner"))
 
-    async def get_stats(self, ip, name):
+    def _probe_target(self, ip, name):
         name_token = name.split("+")[0].strip()[:_MAX_NAME_TOKEN] if name else ""
         safe_ip = _safe_probe_host(ip)
         override = _worker_override(name_token, safe_ip, source_ip=ip) or {}
+        host = override.get("host", safe_ip)
+        return name_token, safe_ip, override, host, override.get("port", XMRIG_API_PORT)
+
+    def api_address(self, ip, name):
+        *_, host, port = self._probe_target(ip, name)
+        return None if host is None else f"{host}:{port}"
+
+    async def get_stats(self, ip, name):
+        name_token, safe_ip, override, host, port = self._probe_target(ip, name)
         adopted = bool(override.get("token"))
-        if "host" in override:
-            host = override["host"]
-        elif safe_ip:
-            host = safe_ip
-        else:
+        if host is None:
             return {}
 
-        port = override.get("port", XMRIG_API_PORT)
         url = f"http://{host}:{port}/1/summary"
         if override.get("read_token"):
             headers = self._auth_header(name_token, override["read_token"])
