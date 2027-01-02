@@ -51,10 +51,39 @@ install_host_fence() {
     make_host_tool_stubs "$HOST_FENCE_DIR" "$HOST_FENCE_DIR/calls.log" $tools
     real="$(command -v sudo)" && make_host_sudo_fence "$HOST_FENCE_DIR" "$real"
     export PATH="$HOST_FENCE_DIR:$PATH"
+    host_fence_snapshot_units
+}
+
+host_fence_unit_hash() {
+    local f dir="${HOST_FENCE_UNIT_DIR:-/etc/systemd/system}"
+    [ -d "$dir" ] || return 0
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$f" 2>/dev/null || true
+        else
+            shasum -a 256 "$f" 2>/dev/null || true
+        fi
+    done < <(find "$dir" -maxdepth 1 -type f -name 'pithead*' 2>/dev/null | LC_ALL=C sort)
+}
+
+host_fence_snapshot_units() {
+    HOST_FENCE_UNIT_SUMS="$(host_fence_unit_hash)"
+}
+
+host_fence_changed_units() {
+    comm -3 <(printf '%s\n' "$1" | LC_ALL=C sort) <(printf '%s\n' "$2" | LC_ALL=C sort) |
+        awk 'NF {print $NF}' | LC_ALL=C sort -u | tr '\n' ' '
 }
 
 host_fence_final_check() {
-    local leaks
+    local leaks now
     leaks="$(host_fence_leaks | tr '\n' ' ')"
     if [ -z "$leaks" ]; then ok "the host firewall and systemctl stubs still lead PATH"; else bad "the host firewall and systemctl stubs still lead PATH" "resolved past the fence: $leaks"; fi
+    now="$(host_fence_unit_hash)"
+    if [ "${HOST_FENCE_UNIT_SUMS+x}" = x ] && [ "$HOST_FENCE_UNIT_SUMS" = "$now" ]; then
+        ok "the live /etc/systemd/system/pithead* units are unchanged by the suite"
+    else
+        bad "the live /etc/systemd/system/pithead* units are unchanged by the suite" "changed, added or removed since the start of the run: $(host_fence_changed_units "${HOST_FENCE_UNIT_SUMS:-}" "$now")"
+    fi
 }

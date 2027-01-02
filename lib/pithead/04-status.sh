@@ -262,6 +262,20 @@ stack_status() {
     fi
 }
 
+report_stopped_services() {
+    local expected running s note="" stopped=()
+    expected=$(docker compose config --services 2>/dev/null) || return 0
+    while IFS= read -r s; do
+        [ -n "$s" ] || continue
+        running=$(docker compose ps --status running --status restarting -q "$s" 2>/dev/null) || return 0
+        [ -z "$running" ] || continue
+        if os_migration_hold_active && [[ " $REVENUE_CHAIN_CONTAINERS " == *" $s "* ]]; then continue; fi
+        case "$s" in p2pool | xmrig-proxy) note=" The dashboard keeps p2pool and xmrig-proxy stopped while a node is down or syncing." ;; esac
+        stopped+=("$s")
+    done <<<"$expected"
+    [ "${#stopped[@]}" -eq 0 ] || warn "Stopped services: ${stopped[*]}. Run '$0 up' to start them.$note"
+}
+
 dashboard_state() {
     curl -fsS --noproxy '*' --max-time "$1" --header @- "http://127.0.0.1:8000/api/state" 2>/dev/null <<<"X-Pithead-Proxy-Secret: $(env_get DASHBOARD_PROXY_SECRET 2>/dev/null)"
 }

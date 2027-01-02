@@ -696,9 +696,7 @@ services:
       # Tor guard self-heal (#424): opt-in; when true the dashboard probes Tor clearnet egress
       # and restarts tor (via docker-control) if it's stuck on a failing guard. Default off.
       - TOR_AUTO_HEAL=${TOR_AUTO_HEAL:-false}
-      # Tari chain health (#2464): the public explorer, fetched hourly through Tor, is the verdict's
-      # independent reference.
-      - TARI_EXPLORER_URL=${TARI_EXPLORER_URL:-https://textexplore.tari.com/?json}
+      - TARI_EXPLORER_URL=${TARI_EXPLORER_URL-https://textexplore.tari.com/?json}
       - P2POOL_CLEARNET=${P2POOL_CLEARNET:-false}
       - P2POOL_URL=${P2POOL_URL}
       - MONERO_WALLET_ADDRESS=${MONERO_WALLET_ADDRESS}
@@ -864,14 +862,9 @@ services:
       retries: 3
       start_period: 60s
 
-  # --- Docker Socket Proxy (read-only) ---
-  # Read-only window onto the Docker API for the dashboard's container stats/logs.
-  # POST stays off, so this proxy can never write — container control goes through the
-  # separate, tightly-scoped docker-control proxy below.
   docker-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: docker-proxy
-    # Memory ceiling (#132 — see monerod). A tiny socket proxy (~13 MiB observed).
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped
@@ -880,23 +873,16 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # Immutable root filesystem (#90): HAProxy reads its config and the (read-only) Docker socket
-    # and writes nothing persistent — only ephemeral scratch is needed.
     read_only: true
     tmpfs:
       - /run
       - /tmp
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     environment:
       - CONTAINERS=1
       - LOGS=1
-    # Isolated from the mining bridge (#345): on its own `proxy_net`, reachable ONLY via a port
-    # published to the host loopback — the host-networked dashboard reaches it at 127.0.0.1:12375,
-    # but no mining container (monerod/tari/p2pool/xmrig-proxy) can. Inspect (`/containers/<id>/json`
-    # → Config.Env → secrets) is thus unreachable from a compromised mining container. The dashboard
-    # calls `GET /containers/<id>/logs` and, for the container-health alert (#337), inspect itself —
-    # so the shim contemplated in #345 would need a logs+inspect allowance, not logs-only.
     ports:
       - "127.0.0.1:12375:2375"
     networks:
@@ -912,19 +898,9 @@ services:
       retries: 3
       start_period: 30s
 
-  # --- Docker Control Proxy (start/stop only) ---
-  # A second, minimal proxy used ONLY to stop/start p2pool + xmrig-proxy — node-down worker
-  # failover (Issue #31), holding the miner until the nodes finish syncing (Issue #35) — plus
-  # tor (#424) and monerod after a tor heal (#972).
-  # With POST=1 but every section (CONTAINERS, EXEC, IMAGES, …) left off, the v0.5.0 ruleset
-  # allows exactly `POST /containers/<id>/{start,stop}` and denies everything else
-  # (create/kill/exec/reads — and the pause/unpause routes v0.5.0 added, which sit behind their
-  # own ALLOW_PAUSE/ALLOW_UNPAUSE opt-ins, left off here). Kept separate from the read-only
-  # proxy above so opening POST here can't widen that proxy's container access.
   docker-control:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: docker-control
-    # Memory ceiling (#132 — see monerod). A tiny socket proxy (~13 MiB observed).
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped
@@ -933,24 +909,17 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # Immutable root filesystem (#90): HAProxy reads its config and the (read-only) Docker socket
-    # and writes nothing persistent — only ephemeral scratch is needed.
     read_only: true
     tmpfs:
       - /run
       - /tmp
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     environment:
       - POST=1
       - ALLOW_START=1
       - ALLOW_STOP=1
-    # Isolated from the mining bridge (#345): same posture as docker-proxy. The tecnativa ruleset
-    # can't scope start/stop to specific containers, so keeping this proxy off `mining_net` and only
-    # on the host loopback is what stops a compromised mining container from start/stopping the whole
-    # stack. The dashboard reaches it at 127.0.0.1:12376; it only ever names p2pool/xmrig-proxy —
-    # plus tor for the opt-in guard self-heal restart (#424), and monerod right after a successful
-    # tor heal (#972: a tor cycle strands monerod's peers, so the heal re-dials the local node too).
     ports:
       - "127.0.0.1:12376:2375"
     networks:

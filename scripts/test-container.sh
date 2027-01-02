@@ -117,14 +117,11 @@ while :; do
     esac
 done
 
-# Build when asked, or when the image is not there yet. Not on every run: the layers are stable and
-# a rebuild on each invocation is the difference between a 20-second loop and a 4-minute one.
 if [ "$BUILD" -eq 1 ] || ! "$ENGINE" image inspect "$IMAGE" >/dev/null 2>&1; then
     echo "test-container: building $IMAGE (first run pulls the toolchain; later runs reuse it)"
-    # The Makefile is the single source for both pins (#1679, #1688) — read them, never retype them.
     "$ENGINE" build \
-        --build-arg "SHELLCHECK_VERSION=$(make -s -C "$ROOT" print-shellcheck-version)" \
-        --build-arg "SHFMT_VERSION=$(make -s -C "$ROOT" print-shfmt-version)" \
+        --build-arg "SHELLCHECK_VERSION=$(make -s --no-print-directory -C "$ROOT" print-shellcheck-version)" \
+        --build-arg "SHFMT_VERSION=$(make -s --no-print-directory -C "$ROOT" print-shfmt-version)" \
         --build-arg "PITHEAD_UID=$(id -u)" \
         --build-arg "PITHEAD_GID=$(id -g)" \
         -t "$IMAGE" "$ROOT/tests/runner" || exit 1

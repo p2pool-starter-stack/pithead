@@ -1,25 +1,10 @@
-# Resolve a worker name to its dial target (host + control_port + token) from the HOST's OWN
-# config.json — never the caller's intent (#122 SSRF). Shared by control_worker_apply and
-# control_worker_upgrade, which had drifted this whole resolution+validation block out of sync
-# line-for-line: the worker-name charset pin, the three WORKER_LIST_JQ lookups, and the
-# host/port/token guards. On success sets RESOLVED_HOST/RESOLVED_CPORT/RESOLVED_TOKEN and returns
-# 0. On failure sets RESOLVE_WORKER_ERR to the operator-facing rejection message (leaving the
-# RESOLVED_* vars empty) and returns 1 — the caller writes its own rejected result/audit line with
-# that message, since worker-apply and worker-upgrade audit under different action names.
-resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.g. "edit"/"upgrade">
+resolve_worker_target() {
     local worker="$1" verb="$2"
-    RESOLVED_HOST="" RESOLVED_CPORT="" RESOLVED_TOKEN="" RESOLVE_WORKER_ERR=""
-    # The worker name is a config.json lookup key AND (in name-auth) a bearer; pin its charset.
-    # LC_ALL=C so [!-~] is the printable-ASCII BYTE range: under a UTF-8 locale GNU grep reads the
-    # range by collation order and rejects ordinary names like "rig1" (caught by the release gate on a
-    # UTF-8 box; CI runs under C and missed it). jq's test() above is codepoint-based and unaffected.
+    RESOLVED_HOST="" RESOLVED_CPORT="" RESOLVED_TOKEN="" RESOLVE_WORKER_ERR="" RESOLVE_WORKER_DIALABLE_HOST=""
     if ! printf '%s' "$worker" | LC_ALL=C grep -qE '^[!-~]{1,128}$'; then
         RESOLVE_WORKER_ERR="malformed or missing 'worker' name in the request."
         return 1
     fi
-    # Resolve the rig's ADDRESS + BEARER from the HOST's config.json — never the intent. A rig with no
-    # host or no token cannot be a target (fail closed): the rig's control path is bearer-mandatory and
-    # we only ever dial an operator-set host.
     local host cport token
     host=$(jq -r --arg n "$worker" "$WORKER_LIST_JQ"'worker_list[] | select(.name == $n) | .host // ""' "$CONFIG_FILE" 2>/dev/null | head -1)
     cport=$(jq -r --arg n "$worker" "$WORKER_LIST_JQ"'worker_list[] | select(.name == $n) | .control_port // 8082' "$CONFIG_FILE" 2>/dev/null | head -1)
@@ -41,8 +26,7 @@ resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.
         RESOLVE_WORKER_ERR="worker '$worker' has no token in workers.list[] — the rig's control API is bearer-mandatory."
         return 1
     fi
-    # Re-resolve at the point of use. A target that became local after its descriptor was approved
-    # must not receive a root-runner request or the masked bearer.
+    RESOLVE_WORKER_DIALABLE_HOST="$host"
     if _control_host_is_internal "$host"; then
         RESOLVE_WORKER_ERR="worker '$worker' resolves inside this host's own network — its control address must be a distinct rig."
         return 1
@@ -150,13 +134,6 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         return 0
     fi
     rm -f "$bodyf"
-    # Poll the rig's /status for THIS change_id's terminal outcome. The rig stages → validates →
-    # applies → liveness-checks → rolls back if the miner doesn't return live, seconds later. The 20s
-    # deadline (plus the 15s dial above) stays under the dashboard's CONTROL_WAIT_S POST wait, so the
-    # dashboard always catches a terminal-ish result and records it in the config history. Terminals
-    # are applied / rejected / rolled_back / failed — failed is the rig unable to restore its own
-    # rollback backup (present since the v1.11.2 fleet floor), a real fault the result must carry
-    # with its reason, never a deadline-burned "accepted".
     local sbody scode status reason ckeys deadline=$((SECONDS + 20))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 2
@@ -182,8 +159,7 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | rejected | rolled_back | failed)
-            # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
+        applied | rejected | rolled_back | failed | superseded)
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody") ||
                 ! ckeys=$(jq -c '.changed_keys // []' "$sbody"); then
                 rm -f "$sbody"
@@ -315,17 +291,6 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
     local change_id
     change_id=$(jq -r '.change_id // ""' "$bodyf" 2>/dev/null | head -c 64)
     rm -f "$bodyf"
-    # Poll the rig's /status for THIS change_id's terminal outcome. The cap is a deliberate
-    # trade: a no-rebuild upgrade (the common case — git checkout + restart) reaches terminal in
-    # well under 90s, while a pin-change rebuild (~10 min) times out to "accepted" below and the
-    # badge (#596) clears on its own when the rig reports the new version. Polling the full build
-    # would hand a hostile/hung rig 12 minutes of the single-threaded root drain per intent
-    # (sec-review finding) — 90s keeps the stall bound in worker-apply's envelope. Since
-    # rigforge#320 (v1.12.0) the rig writes an in-progress "started" plus first-class noop
-    # (already on the target) and throttled (its own 6h anti-beacon window) terminals; "started",
-    # like a non-matching change_id, just means keep polling. Terminals are applied / noop /
-    # throttled / rolled_back / failed. The cap is overridable (CONTROL_WU_POLL_CAP) so the stack
-    # tests can prove the timeout→accepted fallback in seconds.
     local sbody scode status reason deadline=$((SECONDS + ${CONTROL_WU_POLL_CAP:-90}))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 5
@@ -352,8 +317,7 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | noop | throttled | rolled_back | failed)
-            # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
+        applied | noop | throttled | rolled_back | failed | superseded)
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody"); then
                 rm -f "$sbody"
                 continue

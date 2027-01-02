@@ -95,7 +95,8 @@ esac
 exit 0
 SYSCTL
 chmod +x "$SB/bin/systemctl"
-export SB_JOURNAL_LOG="$SB/journal.log" SB_ADDR SB_ONION
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$SB_DOCKER_LOG"\n' >"$SB/bin/docker" && chmod +x "$SB/bin/docker"
+export SB_DOCKER_LOG="$SB/docker.log" SB_JOURNAL_LOG="$SB/journal.log" SB_ADDR SB_ONION
 SB_NOW=$(date +%s) && export SB_NOW
 sb_iso() { date -u -d "@$((SB_NOW + $1))" +%Y-%m-%dT%H:%M:%SZ; }
 sb_unzip() {
@@ -122,7 +123,6 @@ sb_req() {
     printf '{"id":"%s","action":"%s","actor":"admin"%s}\n' "$1" "$2" "${3:-}" >"$SB/req-$1.json"
     printf '%s\n' "$SB/req-$1.json"
 }
-
 echo "== control channel: support-bundle applies one zip and audits the verb (#4036, #4127) =="
 sid1="c403c403-0000-4000-8000-000000000001"
 sb_run "$(sb_req "$sid1" support-bundle)"
@@ -149,7 +149,6 @@ assert_contains "support-bundle is audited applied" \
     "$(cat "$SB/audit/control.log")" '"action":"support-bundle","status":"applied"'
 assert_eq "the applied result carries the effective window" \
     "$(jq -r '(.since | test("^[0-9]{4}-.*Z$")) and (.until | test("^[0-9]{4}-.*Z$"))' "$SB/results/$sid1.json")" "true"
-
 echo "== control channel: the zip holds the whole journal, the kernel log, the boot list and a manifest =="
 sb_unzip "$SB/results/$sid1.zip" "$SB/extract1"
 assert_contains "the default window is the last 72 hours" \
@@ -166,7 +165,8 @@ assert_contains "monerod journal lines land in its per-unit file" \
     "$(cat "$SB/extract1/bundle/logs/monerod.service.log")" "monerod:"
 assert_contains "tor bootstrap state is collected" \
     "$(cat "$SB/extract1/bundle/tor.txt")" "Bootstrapped 100%"
-
+assert_rc "the bundle listed containers through the stub, not the host" "$(grep -qF 'ps -a --format {{.Names}}' "$SB/docker.log" 2>/dev/null && echo 0 || echo 1)" "0"
+assert_eq "the stub lists no containers, so no container log is collected" "$(find "$SB/extract1/bundle/containers" -type f -name '*.log' 2>/dev/null | wc -l | tr -d ' ')" "0"
 echo "== control channel: the unit list comes from the installed unit files, not a hand-kept string =="
 assert_eq "an installed pithead service the old list never held is collected" \
     "$(sb_man "$SB/extract1" '[.files[].path] | index("logs/pithead-zzdummy.service.log") != null')" "true"

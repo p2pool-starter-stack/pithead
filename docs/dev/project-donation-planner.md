@@ -2,8 +2,11 @@
 
 `service/donation/planner.py` plans routed wall time for an opt-in project
 slice without changing the XvB controller or routing any miners.
-The feature ships dark. This planner has no I/O and is not called by the
-controller yet.
+The feature ships dark. The planner has no I/O. `service/donation/executor.py`
+calls it once per switching cycle. The XvB controller calls the executor on every
+cycle: while donation is disabled the executor returns at once, and while the
+destination is unavailable it records a fallback and returns false, so the
+controller runs its two-pool cycle.
 
 ## Provisional policy and owner go-live checklist
 
@@ -33,7 +36,9 @@ numbers from 0.1 through 10, and `max_fraction` is a finite fraction from 0 thro
 Debt and overhead must be nonnegative; cycle, trigger and dwell must be positive.
 The cycle must fit the P2Pool minimum remainder.
 
-Each cycle credits `percent / 100 * cycle_ms` to debt. Once debt reaches the
+Each cycle credits `percent / 100 * cycle_ms` to debt. A cycle whose P2Pool dwell
+ends early instead credits `percent / 100` of the wall time it actually ran, and
+the executor starts no project slice in it. Once debt reaches the
 trigger, the planner spends as much as the reserve and P2Pool remainder allow,
 rounded down to whole milliseconds. The XvB allocation is preserved exactly.
 The combined XvB and project allocation cannot exceed `cycle_ms * max_fraction`;

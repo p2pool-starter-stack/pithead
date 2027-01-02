@@ -54,13 +54,16 @@ test("a pasted subaddress shows its explanation before any submit is sent (#4352
   }
 });
 
-test("the page does not stop a subaddress submit: the host refuses it after the request (#4352, #4735)", async () => {
+test("a pasted subaddress is stopped on the page: Apply disabled, no /submit sent (#4352, #4735)", async () => {
   const { inst, restore } = await appOn([stateFor("setup")]);
   paste(inst, SUBADDRESS);
-  const requests = await submitted(inst);
-  assert.equal(requests.length, 1, "the explanation is advice, the submit still goes out");
-  const config = JSON.parse(new URLSearchParams(requests[0].body).get("config"));
-  assert.equal(config.monero.wallet_address, SUBADDRESS);
+  const out = renderToString(inst.render());
+  assert.ok(out.includes(SUBADDRESS_EXPLANATION), "the page names the subaddress mistake");
+  assert.ok(
+    /<button[^>]*type="submit"[^>]*disabled/.test(out) || /<button[^>]*disabled[^>]*type="submit"/.test(out),
+    "Apply is disabled while the address is a subaddress",
+  );
+  assert.deepEqual(await submitted(inst), [], "the page stops the submit before it reaches the host");
   restore();
 });
 
@@ -73,12 +76,12 @@ test("a primary address pasted clean shows no complaint (#4352)", async () => {
   restore();
 });
 
-for (const [label, suffix, sent] of [
-  ["a trailing space", " ", `${PRIMARY} `],
-  ["a trailing newline", "\n", PRIMARY],
-  ["a trailing CRLF", "\r\n", PRIMARY],
+for (const [label, suffix] of [
+  ["a trailing space", " "],
+  ["a trailing newline", "\n"],
+  ["a trailing CRLF", "\r\n"],
 ]) {
-  test(`${label} pasted after a primary address reads valid on the page and submits what the field holds (#4352, #4735)`, async () => {
+  test(`${label} pasted after a primary address reads valid on the page and submits the trimmed address (#4352, #4735)`, async () => {
     const { inst, restore } = await appOn([stateFor("setup")]);
     paste(inst, `${PRIMARY}${suffix}`);
     const out = renderToString(inst.render());
@@ -86,7 +89,7 @@ for (const [label, suffix, sent] of [
     const requests = await submitted(inst);
     assert.equal(requests.length, 1);
     const config = JSON.parse(new URLSearchParams(requests[0].body).get("config"));
-    assert.equal(config.monero.wallet_address, sent);
+    assert.equal(config.monero.wallet_address, PRIMARY);
     restore();
   });
 }

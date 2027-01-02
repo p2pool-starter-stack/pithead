@@ -120,6 +120,8 @@ source "$HERE/lib/run-state.sh" || exit $?
 source "$HERE/lib/run-tari-wallet.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-lan-guard.sh
 source "$HERE/lib/run-lan-guard.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-lan-guard-recovery.sh
+source "$HERE/lib/run-lan-guard-recovery.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-scenario.sh
 source "$HERE/lib/run-scenario.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-source-image.sh

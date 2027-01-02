@@ -146,10 +146,7 @@ export function renderSetup(app) {
                     autocomplete="off" autocapitalize="off" spellcheck=${false}
                     placeholder="4… (95 characters)" required />
             <//>
-            ${
-              (!addrInvalid || app.state.moneroWalletTouched) &&
-              html`<p class=${addrInvalid ? "c-bad" : "text-muted"}>${addr.message}</p>`
-            }
+            <p class=${addrInvalid ? "c-bad" : "text-muted"}>${addr.message}</p>
 
             <h2>Monero node</h2>
             <${RadioField} label="Where does Monero data come from?" name="monero-mode"
@@ -313,7 +310,7 @@ export function renderSetup(app) {
             ${
               diskPicked &&
               html`<${Err}>${error}<//>
-              <button type="submit" class="btn-toggle active" disabled=${(!rig && !!jsonError) || app.state.submitting}>
+              <button type="submit" class="btn-toggle active" disabled=${(!rig && !!jsonError) || app.state.submitting || (!rig && !keepEverything && addrInvalid)}>
                 ${
                   app.state.submitting
                     ? app.state.probing

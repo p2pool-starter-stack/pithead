@@ -337,6 +337,7 @@ Image=$(_qcompose_image docker-proxy)
 Network=proxy.network
 Environment=CONTAINERS=1 LOGS=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
+Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
 Tmpfs=/run
 Tmpfs=/tmp
 PublishPort=127.0.0.1:12375:2375
@@ -358,6 +359,7 @@ Image=$(_qcompose_image docker-control)
 Network=proxy.network
 Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
+Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
 Tmpfs=/run
 Tmpfs=/tmp
 PublishPort=127.0.0.1:12376:2375

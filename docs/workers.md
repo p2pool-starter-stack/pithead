@@ -421,11 +421,11 @@ If the block also carries a `control` object — `{change_id, status, reason}`, 
 own control-API `/status` response read-only — the dashboard reconciles it against the [Worker
 Inspect](dashboard.md#worker-inspect) change history (#579): a still-`accepted` row whose
 `change_id` matches is updated to the reported terminal `status` — `applied` / `rejected` /
-`rolled_back` / `failed` (a control-apply outcome) or `noop` (already on the target) / `throttled`
-(the rig's own anti-beacon window, retry-later not a fault — both control-upgrade outcomes). This
-is how a rollback, or any other terminal outcome the rig reports past the host runner's own
-status-poll deadline, still reaches a terminal state without a second authenticated dial to the
-control port.
+`rolled_back` / `failed` (a control-apply outcome), `noop` (already on the target) / `throttled`
+(the rig's own anti-beacon window, retry-later not a fault — both control-upgrade outcomes) or
+`superseded` (a newer change replaced it before it ran, from RigForge v1.20.0). This is how a
+rollback, or any other terminal outcome the rig reports past the host runner's own status-poll
+deadline, still reaches a terminal state without a second authenticated dial to the control port.
 
 RigForge ships this mirror from **v1.15.0** (rigforge#346). A rig on an older release, or one with
 no `control` block at all (plain xmrig, or a rig that has never taken a control-apply/-upgrade),
@@ -447,10 +447,10 @@ tell them from a clone, so give each rig its own pool `user` or `rig-id`.
 | --- | --- | --- |
 | **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. A poll in which the rig's feed does not answer leaves the fault set. | Re-key one copy: give it its own worker name (pool `user`), a new rig id and a new access token, then adopt it from its own row under that name. The fault clears within one window, once the old id answers from one machine address only. A new token alone, or a re-keyed copy that keeps the worker name, still reaches the proxy as one worker, so the fault stays. |
 | **Moved stick** — the same stick in different hardware | One IP keeps answering with the same id while the display hints (MAC prefix, board UUID, CPU model) change. It is recorded as an info event, `rig-identity` / `moved-hardware`, in the Security panel's event log, at most once an hour per rig id, however long the stick was off between the two answers. The event needs the same address: hardware that gets another DHCP address records no event. Nothing is blocked. | Nothing: the record, history and token follow the id. |
-| **Dead stick** — the machine is gone or off | The row goes offline and stops answering. No fault is raised by the dead stick alone; a replacement booted from a copy counts as a clone only while the original's last answer is still inside the window. | Adopt the replacement; remove the dead entry once the replacement is live. |
+| **Dead stick** — the machine is gone or off | The row goes offline and stops answering. No fault is raised by the dead stick alone; a replacement booted from a copy counts as a clone only while the original's last answer is still inside the window. | Adopt the replacement; [remove](dashboard.md#removing-a-rig) the dead entry once the replacement is live. |
 
-A clone shares the token, so rotating the token on one rig (the Remove rig action, tracked in
-issue #4016) reaches only the copy that answers the rotation; the other copy keeps the old token until it
+A clone shares the token, so rotating the token on one rig
+([Removing a rig](dashboard.md#removing-a-rig)) reaches only the copy that answers the rotation; the other copy keeps the old token until it
 is re-keyed, which is why the fault stays up until one copy is re-keyed. The fault state is held in
 memory: a dashboard restart forgets it and raises it again within the window if both copies still
 answer. A stick whose DHCP address changes can raise the fault for up to one window while the old

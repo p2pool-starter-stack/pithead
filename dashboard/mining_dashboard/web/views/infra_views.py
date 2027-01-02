@@ -15,7 +15,7 @@ formats at the edge and emits tokens the client maps to CSS, never HTML.
 import logging
 import time
 
-from mining_dashboard.client.rigforge_freshness import feed_stale
+from mining_dashboard.client.rigforge_freshness import api_report, feed_stale
 from mining_dashboard.config import config
 from mining_dashboard.config.remote_node_migration import tari_health
 from mining_dashboard.helper.utils import format_disk_size, format_duration
@@ -263,7 +263,7 @@ def build_energy(workers, prices=None):
     repeated = repeated_power_rows(workers)
     for worker in workers:
         name = worker.get("name", "")
-        rf = worker.get("rigforge") or {}
+        rf = api_report(worker)
         if feed_stale(rf):
             rf = {}
         power = rf.get("power") or {}

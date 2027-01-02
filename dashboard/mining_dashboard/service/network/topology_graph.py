@@ -52,7 +52,7 @@ TOPOLOGY_NODES = [
     {"id": "host-updates", "label": "OS + release fetches", "zone": ZONE_HOST, "scope": "host"},
     {"id": "host-containers", "label": "image pulls", "zone": ZONE_HOST, "scope": "host"},
     {"id": "tor", "label": "tor", "zone": ZONE_TOR},
-    {"id": "internet", "label": "Tor network", "zone": ZONE_NET},
+    {"id": "internet", "label": "Internet", "zone": ZONE_NET},
 ]
 
 
