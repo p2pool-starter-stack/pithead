@@ -26,7 +26,12 @@ import {
 import { PreviewModal } from "./configpreview.mjs";
 import { coerceForType, focusSection, pathGet, pathSet } from "./configsync.mjs";
 import { ConfigVersion } from "./configversion.mjs";
-import { controlCommitResult, controlFetch, requirePreviewResponse } from "./controlclient.mjs";
+import {
+  controlCommitResult,
+  controlFetch,
+  requirePreviewResponse,
+  tracked,
+} from "./controlclient.mjs";
 
 export { editableCandidate, PreviewModal };
 
@@ -94,6 +99,8 @@ export class ConfigView extends Component {
       error: null,
     };
     this.modalRef = createRef();
+    this.save = tracked(this.save.bind(this));
+    this.commit = tracked(this.commit.bind(this));
   }
   componentDidMount() {
     this.load(true);
@@ -447,10 +454,7 @@ export class ConfigView extends Component {
 
 // --- One-click upgrade (#59) ---------------------------------------------------------
 
-// POST the upgrade intent, then wait out the whole run. Exported for node --test — this network
-// flow is the logic; UpgradeControl only maps its outcome onto UI state. The server answers 202
-// straight away, so the real outcome arrives via pollResult, skipping "running" and the restart.
-export async function runUpgrade(version) {
+export const runUpgrade = tracked(async (version) => {
   const res = await controlFetch("/api/control/upgrade", {
     method: "POST",
     headers: CONTROL_HEADERS,
@@ -459,12 +463,8 @@ export async function runUpgrade(version) {
   await requirePreviewResponse(res);
   const out = await res.json();
   return pollResult(out.id, "running", UPGRADE_POLL_MAX);
-}
+});
 
-// Header control for #59, rendered next to the new-release badge only when the server reports
-// BOTH a newer release and an enabled control channel. The typed UPGRADE confirm is UX, not a
-// security control — the host runner re-derives the target from the GitHub release API and
-// refuses anything that isn't the latest published release.
 export class UpgradeControl extends Component {
   constructor(props) {
     super(props);

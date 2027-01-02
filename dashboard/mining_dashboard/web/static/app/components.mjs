@@ -5,6 +5,7 @@ import { BackupPanel } from "../system/backupview.mjs";
 import { DiagnosticsPanel } from "../system/diagview.mjs";
 import { NodeAlertBanner } from "../system/nodealert.mjs";
 import { OsVerdictBanner } from "../system/osupdate.mjs";
+import { PowerBackBanner } from "../system/power.mjs";
 import { SecurityPanel } from "../system/securityview.mjs";
 import { SupportBundlePanel } from "../system/supportbundle.mjs";
 import { SyncView } from "../system/syncview.mjs";
@@ -25,12 +26,8 @@ import {
   XvBStats,
 } from "./overview.mjs";
 import { Component, Fragment, html } from "./preact.mjs";
-import { HeroBand, ThemeSwitcher } from "./ui.mjs";
+import { DevFooter, HeroBand, ThemeSwitcher } from "./ui.mjs";
 
-// One-time discoverability hint (#425): the earnings + XvB tier calculators are Advanced-view
-// cards, invisible from the default Simple view. Points at Advanced until the operator acts on
-// it (the inline button switches views; dashboard.js retires the hint on any Advanced visit) or
-// dismisses it outright; `ui.hintDismissed` persists in localStorage, so it shows once per browser.
 function AdvancedHint({ ui, onView, onDismissHint }) {
   if (ui.view !== "simple" || ui.hintDismissed) return null;
   return html`
@@ -191,6 +188,7 @@ export function App({
         <main id="dashboard-main">
             <${NodeAlertBanner} alert=${state.node_alert} />
             <${OsVerdictBanner} os=${state.os_update} />
+            <${PowerBackBanner} />
             ${reloading ? html`<div class="disconnected-banner" role="status" aria-live="polite">${reloading}</div>` : null}
             ${!connected ? html`<div class="disconnected-banner" role="status" aria-live="polite">Disconnected — showing data from ${state.last_update}. Retrying…${recoveryNeeded ? html`<${ConnectionRecovery} />` : null}</div>` : null}
             <${MinerConnection} />
@@ -207,6 +205,7 @@ export function App({
                               onToggleSeries=${onToggleSeries} onAvgWindow=${onAvgWindow}
                               onDismissHint=${onDismissHint} onInspect=${onInspect}
                               suspended=${!!state.syncing} />
+            <${DevFooter} version=${state.version} />
         </main>
         ${inspect}
     <//>`;

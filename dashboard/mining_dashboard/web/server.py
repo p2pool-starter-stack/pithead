@@ -9,7 +9,7 @@ from functools import partial
 
 from aiohttp import web
 
-from mining_dashboard.client.rigforge_freshness import feed_stale
+from mining_dashboard.client.rigforge_freshness import api_report, feed_stale
 from mining_dashboard.client.xmrig_client import strip_sentinel_credentials
 from mining_dashboard.config import config, documents
 from mining_dashboard.service import audit_service, control_service
@@ -21,6 +21,7 @@ from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, egress_audit_views
 from mining_dashboard.web.views.charts import canonical_window, parse_window
+from mining_dashboard.web.views.power_views import handle_control_power
 from mining_dashboard.web.views.prometheus import CONTENT_TYPE as PROMETHEUS_CONTENT_TYPE
 from mining_dashboard.web.views.prometheus import render_prometheus
 from mining_dashboard.web.views.views import build_state, get_shell_html
@@ -285,6 +286,7 @@ _RECORDABLE_WORKER_STATUSES = (
     "failed",
     "noop",
     "throttled",
+    "superseded",
 )
 
 
@@ -405,7 +407,7 @@ async def handle_worker_upgrade(request):
         raise web.HTTPBadRequest(text="'version' must look like vX.Y.Z.")
     data = request.app["latest_data"] or {}
     live = next((w for w in data.get("workers", []) if w.get("name") == worker), None)
-    rigforge = (live or {}).get("rigforge") or {}
+    rigforge = api_report(live or {})
     appliance = bool(rigforge.get("appliance"))
     running = None if feed_stale(rigforge) else rigforge.get("version")
     if running and parse_semver(running) and parse_semver(running) == parse_semver(version):
@@ -611,8 +613,8 @@ def create_app(state_manager, latest_data_ref):
                 # archive the host produced for the id it names in its result.
                 web.post("/api/control/backup", handle_control_backup),
                 web.get("/api/control/backup-download", download_views.handle_backup_download),
-                # Appliance OS update: one route, a closed action set, every judgment host-side.
                 web.post("/api/control/os-update", handle_control_os_update),
+                web.post("/api/control/power", handle_control_power),
                 *diagnostics_views.control_routes(),
             ]
         )

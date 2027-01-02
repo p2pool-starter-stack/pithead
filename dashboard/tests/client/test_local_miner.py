@@ -78,7 +78,12 @@ async def test_unreachable_api_is_reported_as_such(local_endpoints):
     session = FakeSession(exc=OSError("refused"))
     row = {"name": "pithead", "ip": GATEWAY, "status": "online", "uptime": 5}
     [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
-    assert result == {"api_ok": False, "adopted": False, "local_miner": True}
+    assert result == {
+        "api_ok": False,
+        "adopted": False,
+        "local_miner": True,
+        "endpoint": "127.0.0.1:8081",
+    }
     [w] = _merge_direct_stats([row], [result], "3333")
     assert w["mining"]["state"] == "api_unreachable"
     assert w["local_miner"] is True and GATEWAY not in w["ip"]
@@ -124,7 +129,8 @@ async def test_an_unprobed_offline_row_is_still_tagged_and_hides_the_gateway(loc
     row = {"name": "pithead", "ip": GATEWAY, "status": "offline", "uptime": 0}
     session = FakeSession(response=FakeResponse(200, {}))
     [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
-    assert result == {"local_miner": True} and session.calls == []
+    assert result == {"local_miner": True, "endpoint": "127.0.0.1:8081"}
+    assert session.calls == []
     [w] = _merge_direct_stats([row], [result], "3333")
     assert w["ip"] == "this machine" and w["mining"]["state"] == "unknown"
 
@@ -145,7 +151,9 @@ async def test_a_row_without_a_name_is_probed_without_raising(local_endpoints, n
     session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
     row = {"name": name, "ip": "8.8.8.8", "status": "offline"}
     assert XMRigWorkerClient(session).is_local_miner(GATEWAY, name) is False
-    assert await WorkerProber().probe(XMRigWorkerClient(session), [row]) == [{}]
+    [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
+    assert result == {"endpoint": "8.8.8.8:8080"}
+    assert session.calls == []
 
 
 @pytest.mark.parametrize(

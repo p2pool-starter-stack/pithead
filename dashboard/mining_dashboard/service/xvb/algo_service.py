@@ -4,6 +4,8 @@ import math
 import time
 
 from mining_dashboard.config.config import (
+    DONATION_ENABLED,
+    DONATION_PERCENT,
     ENABLE_XVB,
     MONERO_WALLET_ADDRESS,
     P2POOL_URL,
@@ -26,11 +28,14 @@ from mining_dashboard.config.config import (
     XVB_TOR_SOCKS5,
     XVB_WIN_ROUND_HOLD_S,
 )
+from mining_dashboard.config.donation_destination import load_destination
 from mining_dashboard.helper.utils import (
     resolve_target_threshold,
     shares_in_pplns_window,
     xvb_stats_are_stale,
 )
+from mining_dashboard.service.donation.executor import run_donation_cycle
+from mining_dashboard.service.donation.pools import build_pools
 from mining_dashboard.service.xvb.pplns_window import pplns_window_terms
 from mining_dashboard.service.xvb.steering_projection import (
     max_donation_fraction,
@@ -63,55 +68,37 @@ class AlgoService:
         self.maint_margin_abs_cap = XVB_MAINT_MARGIN_ABS_CAP
         self.control_gain = XVB_CONTROL_GAIN
         self.p2pool_reserve_factor = XVB_P2POOL_RESERVE_FACTOR
-        # Closed-loop state: the fraction of each cycle currently donated to XvB.
-        # Advanced once per real cycle by the calibration loop (not in _smart_sleep).
-        # None until the first decision seeds it from the feedforward estimate.
         self.donation_fraction = None
-        # (fetch-timestamp, avg_1h) history for the protective projection — appended
-        # only when a genuine fetch lands (last_update moved), pruned to the lookback.
         self._avg1h_trend = []
 
-    async def switch_miners(self, mode, state_label=None):
-        """
-        Configures the upstream pool priority for the XMRig Proxy.
-        """
-        # The local p2pool pool dials direct (it's on the bridge). The XvB pool routes through Tor by
-        # default (#166) — its per-pool `socks5` makes the proxy reach eu.xmrvsbeast.com via Tor
-        # (DNS resolved proxy-side), so donation mining doesn't expose the home IP. `xvb.tor: false`
-        # opts out. Only the XvB pool gets `socks5`; the local pool never does.
-        p2pool_pool = {
-            "url": P2POOL_URL,
-            "user": MONERO_WALLET_ADDRESS,
-            "pass": "x",
-            "coin": "monero",
-        }
-        xvb_pool = {"url": XVB_POOL_URL, "user": XVB_DONOR_ID, "pass": "x", "coin": "monero"}
-        if XVB_TOR_ENABLED:
-            xvb_pool["socks5"] = XVB_TOR_SOCKS5
-
-        if mode == "P2POOL":
-            pools = [{**p2pool_pool, "enabled": True}, {**xvb_pool, "enabled": False}]
-        else:
-            pools = [{**xvb_pool, "enabled": True}, {**p2pool_pool, "enabled": False}]
-
+    async def switch_miners(self, mode, state_label=None) -> bool:
+        pools = build_pools(
+            mode,
+            load_destination(),
+            donation_enabled=DONATION_ENABLED,
+            donation_percent=DONATION_PERCENT,
+            xvb_tor_enabled=XVB_TOR_ENABLED,
+            xvb_tor_socks5=XVB_TOR_SOCKS5,
+            p2pool_url=P2POOL_URL,
+            p2pool_user=MONERO_WALLET_ADDRESS,
+            xvb_url=XVB_POOL_URL,
+            xvb_user=XVB_DONOR_ID,
+        )
         try:
-            # Fetch current full configuration to preserve other settings
             current_config = await asyncio.to_thread(self.proxy_client.get_config)
             if not current_config or not isinstance(current_config, dict):
                 logger.error("Failed to fetch valid proxy config, aborting switch.")
-                return
-
+                return False
             current_config["pools"] = pools
-
-            # Execute update via Proxy Client with the full configuration
             await asyncio.to_thread(self.proxy_client.update_config, current_config)
 
-            # Update state manager with the new active mode
             final_label = state_label if state_label else mode
             await asyncio.to_thread(self.state_manager.update_xvb_stats, mode=final_label)
             logger.info(f"Switched Proxy to mode: {mode} (Label: {final_label})")
+            return True
         except Exception as e:
             logger.error(f"Failed to switch proxy mode: {e}")
+            return False
 
     def get_decision(
         self, current_hr, stable_hr, p2pool_stats, p2p_stats, xvb_stats, shares, advance=True
@@ -466,15 +453,12 @@ class AlgoService:
                     logger.info(
                         "Smart-sleep: donation target needs attention — ending P2Pool dwell early."
                     )
-                    return
+                    return False
             except Exception as e:
                 logger.debug(f"Smart-sleep check error: {e}")
+        return True
 
     async def run(self):
-        """
-        Periodic task to execute the mining strategy algorithm.
-        Determines the optimal mining mode and manages worker switching cycles.
-        """
         logger.info("Service Started: Algorithm Control Loop")
         await asyncio.sleep(5)
 
@@ -510,20 +494,27 @@ class AlgoService:
                     current_hr, stable_hr, p2pool_stats, p2p_stats, xvb_stats, shares
                 )
 
-                # Record the fraction of this cycle actually routed to XvB so the
-                # dashboard can show routed-vs-credited (the live credit factor), and persist
-                # the controller's own commanded fraction so a restart / backup failover resumes
-                # warm rather than re-seeding cold (#249).
                 await asyncio.to_thread(
                     self.state_manager.update_xvb_stats,
                     donation_fraction=self._routed_fraction(decision, xvb_duration),
                     commanded_fraction=self.donation_fraction or 0.0,
                 )
 
+                if await run_donation_cycle(
+                    self,
+                    current_hr=current_hr,
+                    stable_hr=stable_hr,
+                    p2pool_stats=p2pool_stats,
+                    p2p_stats=p2p_stats,
+                    xvb_stats=xvb_stats,
+                    shares=shares,
+                    decision=decision,
+                    xvb_ms={"XVB": XVB_TIME_ALGO_MS, "SPLIT": xvb_duration}.get(decision, 0),
+                ):
+                    continue
+
                 if decision == "P2POOL":
                     await self.switch_miners("P2POOL", state_label="P2POOL")
-                    # Poll during the dwell so a hashrate/average drop is caught
-                    # within seconds instead of after the full cycle.
                     await self._smart_sleep(XVB_TIME_ALGO_MS / 1000)
 
                 elif decision == "XVB":

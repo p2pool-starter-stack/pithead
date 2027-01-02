@@ -13,10 +13,8 @@ lan_guard_prepare_up() {
     lan_guard_check_keep_running || return 1
 }
 
-# A staged rule has no start marker. Stop any already-running LAN node before even the first
-# loopback-bound compose pass; a failed engine query cannot be mistaken for an empty set.
 lan_guard_stop_published() {
-    local ids kp c id seen=" "
+    local ids kp c id name seen=" "
     for kp in $(lan_guard_published); do
         c=$(lan_guard_container "${kp#*:}")
         [[ "$seen" == *" $c "* ]] && continue
@@ -30,6 +28,9 @@ lan_guard_stop_published() {
             if ! docker stop "$id"; then
                 warn "lan-guard:stop-failed — could not stop $c; its ports may still be exposed."
                 return 1
+            fi
+            if ! name=$(docker inspect -f '{{.Name}}' "$id" 2>/dev/null) || ! lan_guard_note_stop "${name#/}"; then
+                warn "lan-guard:stop-unrecorded — $c was stopped but the stop could not be recorded, so run './pithead up' once the firewall is fixed."
             fi
             [[ " ${LAN_GUARD_STOPPED_SERVICES[*]} " == *" $c "* ]] || LAN_GUARD_STOPPED_SERVICES+=("$c")
         done

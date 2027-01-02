@@ -113,11 +113,13 @@ timer_flush_trace() {
         sleep() { :; }
         _lan_probe() { echo closed; }
         _lan_assert_open() { :; }
+        assert_lan_guard_self_restart() { echo "self-restart $*" >>"$TRACE"; }
         it_fail() { echo "fail" >>"$TRACE"; }
         rx() {
             case "$1" in
             *'stop pithead-lan.timer'*) echo timer-stop >>"$TRACE" ;;
             *'start pithead-lan.timer'*) echo timer-start >>"$TRACE" ;;
+            *'pithead up'*) echo up >>"$TRACE" ;;
             *'iptables'*) echo flush >>"$TRACE" ;;
             *'is-active pithead-lan.timer'*) echo inactive ;;
             *'is-active pithead-lan-check'*)
@@ -136,8 +138,8 @@ timer_flush_trace() {
         rm -f "$states"
     )
 }
-for case_ in "inactive|timer-stop flush timer-start " \
-    "activating activating inactive|timer-stop flush timer-start " \
+for case_ in "inactive|timer-stop flush timer-start self-restart 18081 up " \
+    "activating activating inactive|timer-stop flush timer-start self-restart 18081 up " \
     "activating|timer-stop timer-start fail " \
     "|timer-stop timer-start fail "; do
     got="$(timer_flush_trace "${case_%%|*}")"

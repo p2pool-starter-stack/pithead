@@ -33,7 +33,8 @@ dashboard's own stop and start of `p2pool` and `xmrig-proxy` still succeed throu
 half renders the Quadlet unit with `render-quadlet`, installs it as a disposable fixture on a
 private loopback port, and replays the create denial — first on the fixed `Environment` line,
 then with the pre-fix `CONTAINERS=1` line planted back, which must answer a non-403. Cleanup
-removes only the fixture unit, container, private network and scratch files.
+removes only the fixture unit, container, private network and scratch files. The same leg asks
+both live proxies for a Podman-only healthcheck and container list (`/libpod/…`) and requires 403.
 `selftest-control-proxy-proof.sh` exercises the wrapper tally, the fixture rewrite and the
 surgery without a guest; the live result requires a tier-4 KVM job on the PR head.
 
@@ -270,7 +271,8 @@ NOTE: the OS-update test seam is gated on that marker. A root-owned `os-update-t
 beside the checkout redirects the release lookup and the bundle download to a bench-local URL and
 drops the Tor SOCKS, which cannot reach the bench; it is honoured only while `/etc/pithead-test-marker`
 exists. The file ships solely in harness-built images and `pithead-install` deletes it, so a release
-image — and any installed disk — ignores a planted seam file and keeps fetching over Tor. Bundle
+image as published — and any installed disk — ignores a planted seam file and keeps fetching over Tor.
+The `realupgrade` phase plants the marker in its scratch copy of a release image. Bundle
 verification runs for real either way, so the seam can redirect where the bytes come from, never
 what installs. Tier-1 sandboxes pin the gate through `PITHEAD_TEST_MARKER_FILE`; they never read
 the host's `/etc`.
@@ -653,7 +655,7 @@ the host's `/etc`.
   asset (the release publishes no signature for the image) and records the digest. A release image
   trusts only its baked RAUC keyring, so a scratch copy in the job workspace is patched offline
   with `losetup -Pf`: the dev signing certificate is appended to `/etc/rauc/keyring.pem` beside the
-  release certificate, `/etc/pithead-variant` is set to `debug` (the dev-chain candidate is a debug build, and the dashboard refuses a variant change), and a oneshot unit seeds the update-seam base URL and the chain-data
+  release certificate, `/etc/pithead-variant` is set to `debug` (the dev-chain candidate is a debug build, and the dashboard refuses a variant change), `/etc/pithead-test-marker` is planted so the old slot honours the seeded base URL, and a oneshot unit seeds the update-seam base URL and the chain-data
   sentinels once the stack checkout exists on `/data`. The planted paths and the certificate counts before and after go
   into the evidence file; the keyring is the only trust anchor the update path checks (it has no
   separate cosign key). If the copy will not mount or boot, the phase fails and reports; it never
