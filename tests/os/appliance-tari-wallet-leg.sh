@@ -3,6 +3,8 @@
 source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # shellcheck source=tests/os/lib/tari-wallet-checks.sh
 source "${BASH_SOURCE[0]%/*}/lib/tari-wallet-checks.sh"
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/lib/ssh-locked.sh"
 TARI_WALLET_TEST_ADDRESS=12M2aZjsSvTTcaFyzLxARkvwdxv8UHJeJBA6E1pEoP967ydCL8tv17vktNDHhqDgFg5LxtHrp9Wsd1cuhyW1p6fzimM
 TARI_WALLET_TEST_VIEW_KEY=0100000000000000000000000000000000000000000000000000000000000000
 TARI_WALLET_TEST_SPEND_KEY=e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76
@@ -77,11 +79,10 @@ phase_provision_tari_wallet() {
         "$unexercised" "Tari wallet: could not snapshot the guest's config.json"
         return 0
     }
-    if ! _ssh "set -eu
-cd /data/pithead
-jq -c '$(tari_wallet_swap_filter)' config.json >config.json.tari-wallet-test
+    if ! _ssh_locked "set -eu
+(umask 077 && jq -c '$(tari_wallet_swap_filter)' config.json >config.json.tari-wallet-test)
 mv config.json.tari-wallet-test config.json
-./pithead apply -y" >/dev/null 2>&1; then
+./pithead apply -y"; then
         bad "Tari wallet: ./pithead apply -y did not accept a view key and spend key"
         approval_restore_pending || bad "Tari wallet: cleanup after a failed apply also failed"
         return 0

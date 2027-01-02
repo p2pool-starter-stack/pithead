@@ -160,7 +160,7 @@ onion_apply_fail_out=$(
     tor_health_evidence() { printf 'TOR-EVIDENCE\n'; }
     ok() { :; }
     bad() { printf 'BAD:%s\n' "$1"; }
-    phase_provision_dashboard_onion_exposure
+    phase_provision_dashboard_onion_exposure 2>&1
 )
 assert_contains "a refused apply still restores the config" "$onion_apply_fail_out" "RESTORED"
 assert_contains "a refused apply is reported" "$onion_apply_fail_out" "BAD:onion exposure: ./pithead apply -y did not accept the onion-enabled config"

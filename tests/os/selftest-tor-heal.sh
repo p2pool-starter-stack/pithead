@@ -18,7 +18,7 @@ _ssh() {
     return "${guest_rc:-0}"
 }
 phase_tor_heal
-cmp "$ROOT/tests/os/tor-heal-guest.sh" "$work/guest-script"
+cat "$ROOT/tests/os/lib/locked-apply.sh" "$ROOT/tests/os/tor-heal-guest.sh" | cmp - "$work/guest-script"
 grep -q '#3118' "$work/pass"
 rm "$work/guest-script"
 provision_rc=1
@@ -58,11 +58,12 @@ grep -qx 'gateway=127.0.0.1' "$ROOT/tests/os/tor-heal-guest.sh"
     printf '{}\n' >config.json
     cat >pithead <<'STUB'
 #!/usr/bin/env bash
-[ "$*" = 'apply -y' ] || exit 23
+[ "$*" = 'apply -y' ] && [ -n "${PITHEAD_LOCK_HELD:-}" ] && ! flock -n .pithead.lock true || exit 23
 STUB
     chmod +x pithead
-    # shellcheck disable=SC2034 # extracted configure() reads this guest global.
+    # shellcheck disable=SC2034
     gateway=192.0.2.1
+    source "$ROOT/tests/os/lib/locked-apply.sh"
     eval "$(sed -n '/^configure() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
     configure false
     jq -e '.tor.auto_heal == false and (.notifications | has("tor") | not)' config.json >/dev/null
@@ -99,6 +100,7 @@ STUB
         if [ "$*" = 'compose stop tor' ]; then return "$stop_rc"; fi
     }
     stop_rc=$2
+    source "$ROOT/tests/os/lib/locked-apply.sh"
     eval "$(sed -n '/^scrub() {/p;/^restore() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
     trap restore EXIT
     exit "$1"

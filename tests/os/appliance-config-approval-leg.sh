@@ -6,13 +6,12 @@
 
 # shellcheck source=tests/os/appliance-password-fixture.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appliance-password-fixture.sh"
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/lib/ssh-locked.sh"
 
 APPROVAL_RESTORE_SNAPSHOT=""
-# Sensitive commits use the authenticated dashboard route. This phase repoints the appliance at
-# reserved nodes and must restore the original config afterward.
 
-# Keep this above the dashboard's 30-second answer window so a 202 response still carries the id.
-dashboard_control_post() { # <route> <json-body> [timeout]; keeps secrets out of curl's argv
+dashboard_control_post() {
     local cap=45
     [ -z "${3:-}" ] || cap="$3"
     printf '%s' "$2" | dashboard_curl -sSk -m "$cap" -H 'Content-Type: application/json' \
@@ -51,12 +50,10 @@ test "$(stat -c %a /data/pithead/data/control/.os1966-original-config.json)" = 6
 
 approval_restore_pending() {
     [ -n "$APPROVAL_RESTORE_SNAPSHOT" ] || return 0
-    # Keep the harness restore at a quiet phase boundary; apply does not stop a running runner (#2363).
     _control_requests_drained || return 1
-    _ssh 'set -euo pipefail
+    _ssh_locked 'set -euo pipefail
 install -m 600 /data/pithead/data/control/.os1966-original-config.json /data/pithead/config.json
-cd /data/pithead
-./pithead apply -y >/dev/null
+./pithead apply -y
 cmp -s /data/pithead/config.json /data/pithead/data/control/.os1966-original-config.json
 rm -f /data/pithead/data/control/.os1966-original-config.json' || return 1
     APPROVAL_RESTORE_SNAPSHOT=""
@@ -315,7 +312,7 @@ _restore_waits_for_control_drain_self_test() (
     local applied=0 drained=1
     APPROVAL_RESTORE_SNAPSHOT=/data/pithead/data/control/.os1966-original-config.json
     _control_requests_drained() { [ "$drained" -eq 0 ]; }
-    _ssh() { case "$*" in *'pithead apply'*) applied=1 ;; esac }
+    _ssh_locked() { case "$*" in *'pithead apply'*) applied=1 ;; esac }
     ! approval_restore_pending || return 1
     [ "$applied" -eq 0 ] || return 1
     drained=0

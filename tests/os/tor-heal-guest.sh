@@ -25,14 +25,13 @@ restore() {
     if [ "$sink_started" = 1 ]; then
         systemctl stop pithead-test-tor-alert.service >/dev/null 2>&1 || restored=1
     fi
-    cp "$work/config.json" config.json || restored=1
     if docker compose stop tor >"$work/restore-stop.log" 2>&1; then
         cp "$work/original-state" "$data/state" || restored=1
     else
         restored=1
     fi
     docker compose start tor >"$work/restore-start.log" 2>&1 || restored=1
-    ./pithead apply -y >"$work/restore.log" 2>&1 || restored=1
+    locked_apply "$work/restore.log" cat "$work/config.json" || restored=1
     if [ "$rc" != 0 ] || [ "$restored" != 0 ]; then
         for logfile in "$work"/*.log; do
             [ -f "$logfile" ] || continue
@@ -80,10 +79,8 @@ saturated() {
         ! grep -q '^CircuitBuildTimeBin ' "$1"
 }
 configure() {
-    jq --argjson enabled "$1" --arg webhook "http://$gateway:18918/" \
-        '.tor.auto_heal=$enabled | .notifications.webhooks=[$webhook]' config.json >"$work/next-config"
-    cp "$work/next-config" config.json
-    ./pithead apply -y >"$work/apply.log" 2>&1
+    locked_apply "$work/apply.log" jq --argjson enabled "$1" --arg webhook "http://$gateway:18918/" \
+        '.tor.auto_heal=$enabled | .notifications.webhooks=[$webhook]' config.json
 }
 write_poison() {
     awk '!/^CircuitBuild/ && !/^TotalBuildTimes /' "$work/original-state" >"$data/state"

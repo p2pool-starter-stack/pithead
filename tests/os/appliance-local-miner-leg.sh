@@ -19,7 +19,7 @@ restored_miner_matches() {
 cleanup() {
     local rc=$?
     trap - EXIT
-    if cp "$fixture/config.json" config.json && ./pithead apply -y >"$fixture/restore.log" 2>&1 && restored_miner_matches; then
+    if locked_apply "$fixture/restore.log" cat "$fixture/config.json" && restored_miner_matches; then
         printf '%s\n' 'local-miner: original configuration restored'
         rm -rf -- "$fixture"
     else
@@ -34,10 +34,7 @@ restored_miner_matches
 boot=$(cat /proc/sys/kernel/random/boot_id)
 env_before=$(sha256sum .env)
 for enabled in false true; do
-    jq --argjson enabled "$enabled" '.local_miner.enabled = $enabled' config.json >"$fixture/next.json"
-    cp "$fixture/next.json" config.json
-    # Capture privately inside the guest; the CLI deliberately prints the password.
-    ./pithead apply -y >"$fixture/apply.log" 2>&1
+    locked_apply "$fixture/apply.log" jq --argjson enabled "$enabled" '.local_miner.enabled = $enabled' config.json
     grep -Fq 'No configuration changes detected' "$fixture/apply.log"
     [ "$(sha256sum .env)" = "$env_before" ]
     [ "$(cat /proc/sys/kernel/random/boot_id)" = "$boot" ]

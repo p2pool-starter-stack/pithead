@@ -18,7 +18,7 @@ _ssh() {
     return "${guest_rc:-0}"
 }
 phase_tor_heal_exhausted
-cmp "$ROOT/tests/os/tor-heal-exhausted-guest.sh" "$work/guest-script"
+cat "$ROOT/tests/os/lib/locked-apply.sh" "$ROOT/tests/os/tor-heal-exhausted-guest.sh" | cmp - "$work/guest-script"
 grep -q '#4075' "$work/pass"
 rm "$work/guest-script"
 provision_rc=1

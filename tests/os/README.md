@@ -162,6 +162,10 @@ exercises its wrapper without a guest.
 
 The provision LAN-guard leg writes the three-switch `./pithead apply -y` output to `lan-guard-apply.log` in the guest's `/data/pithead` and, when the apply fails, prints its last 60 lines (redacted) with the exit code (#4281). `selftest-lan-guard-apply-output.sh` covers that branch without a guest.
 
+Every harness step that edits the guest's `config.json` and runs `./pithead apply` holds Pithead's mutation lock from before it reads the file until the apply is done, because `pithead-address-watch` otherwise renders `.env` from the new config in between and the apply refuses or recreates nothing (#3980). Host-side steps use `_ssh_locked` (`lib/ssh-locked.sh`). It waits up to `OS_LOCK_WAIT` seconds (1 to 300) for the lock and tries once more when the lock stayed busy; it never repeats a step that got the lock. On failure it prints the exit code and the last lines with secrets, addresses and changed settings masked, and leaves the exit code and the last five lines in `OS_LOCKED_REASON` for the failure row. Scripts streamed to the guest get `locked_apply` from `lib/locked-apply.sh` ahead of them; it takes the command that writes the new config and runs it under the lock. `selftest-harness-lock.sh` covers the wrapper and `selftest-locked-edits.sh` runs every edit against a competing writer, both without a guest.
+
+The onion exposure and reserved-node clearnet legs run the `apply` command instead of the dashboard's control commit because those settings are fixed at setup, and the local-miner apply output stays on the guest because the CLI prints the password.
+
 Submitting `tor-heal` to bench-ci needs `--timeout-minutes 240`: the ladder runs about three
 and a half hours after provisioning, and the tier's default run window ends the job after the
 second gate has passed but before the host recovery applies. The phase vocabulary of this

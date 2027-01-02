@@ -1,6 +1,7 @@
 # shellcheck shell=bash
-# Shared fixture/live verdict for the dashboard's appliance listener boundary (#2070).
 
+# shellcheck source=/dev/null
+source "${BASH_SOURCE[0]%/*}/lib/ssh-locked.sh"
 DASHBOARD_TEST_GLOBAL_V6="2001:db8:2070::1"
 DASHBOARD_TEST_FALLBACK_ULA="fd00:2070::1"
 
@@ -139,20 +140,8 @@ dashboard_onion_exposure_verdict() { # <Caddyfile> <ss> <doctor-json> <bridge-ga
     echo "onion-enabled appliance keeps Caddy's listeners private: the onion vhost binds the bridge gateway, no wildcard socket appears, and doctor agrees"
 }
 
-# dashboard.onion.enabled is a setup-time-only field: it names no row in ANY of 42-control-policy-
-# and-host-checks.sh's three committable-key tiers, so the dashboard's own control-commit API
-# refuses to change it at all ("this change alters a security-sensitive setting ... that is not
-# committable from the dashboard ... use 'Set up again' if you need to change it" — measured
-# directly: job 428 hit exactly this refusal when this leg first tried the control-commit route).
-# "Set up again" itself means a reboot into the wizard, too heavy for one leg — so this toggles it
-# the way `apply` (a host command, outside the dashboard's committable-key gate entirely) already
-# supports: edit config.json and re-apply, using appliance-config-approval-leg.sh's own
-# snapshot/restore pair (approval_capture_restore_snapshot/approval_restore_pending) so the box is
-# always left as it was found, whatever the verdict.
 phase_provision_dashboard_onion_exposure() {
-    local caddy sockets doctor prefix gw verdict apply_out
-    # Before the snapshot, so a spool that never drains leaves the guest exactly as it was found.
-    # Apply does not stop a running runner (#2363); this is the harness's phase boundary.
+    local caddy sockets doctor prefix gw verdict
     _control_requests_drained || {
         bad "onion exposure: the control spool never drained — refusing to cross the harness phase boundary"
         return
@@ -161,15 +150,11 @@ phase_provision_dashboard_onion_exposure() {
         bad "onion exposure: could not snapshot the guest's config.json"
         return
     }
-    if ! apply_out=$(_ssh 'set -eu
-cd /data/pithead
-jq -c ".dashboard.onion.enabled = true" config.json >config.json.onion-test
+    if ! _ssh_locked 'set -eu
+(umask 077 && jq -c ".dashboard.onion.enabled = true" config.json >config.json.onion-test)
 mv config.json.onion-test config.json
-./pithead apply -y' 2>&1); then
+./pithead apply -y'; then
         bad "onion exposure: ./pithead apply -y did not accept the onion-enabled config"
-        # #2680: apply's own reason, then tor's own account of it, read before the cleanup apply
-        # below recreates tor. Job 1000's only evidence was compose's "container tor is unhealthy".
-        printf '%s\n' "$apply_out" | tail -n 20 | tr -d '\r' | sed 's/^/     | /'
         tor_health_evidence
         approval_restore_pending || bad "onion exposure: cleanup after a failed apply also failed"
         return
