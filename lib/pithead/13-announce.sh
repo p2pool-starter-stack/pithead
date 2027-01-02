@@ -33,6 +33,8 @@ announce_local_miner() {
         fi
         return 0
     fi
+    local -
+    { set +x; } 2>/dev/null
     local bind port host secret
     bind=$(env_get STRATUM_BIND 2>/dev/null || true)
     [ -n "$bind" ] || bind="0.0.0.0"
@@ -56,6 +58,8 @@ announce_local_miner() {
 }
 
 announce_stratum_auth() {
+    local -
+    { set +x; } 2>/dev/null
     local sp
     sp=$(env_get PROXY_STRATUM_PASSWORD 2>/dev/null || true)
     if [ -z "$sp" ]; then

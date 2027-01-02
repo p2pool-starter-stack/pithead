@@ -212,23 +212,13 @@ parse_and_validate_config() {
     validate_worker_endpoints
     validate_energy_config
 
-    # Optional miner authentication on the stratum port (#152). xmrig-proxy's --access-password
-    # rejects rigs whose stratum 'pass' doesn't match, so only devices that know the secret can
-    # mine through the proxy (this also shrinks the #122 SSRF surface). Three modes:
-    #   ""/absent → disabled (default): any rig that can reach :3333 may mine; 'pass' is ignored.
-    #   "auto"    → generate a secret once and PERSIST it in .env (reused across apply, exactly like
-    #               PROXY_AUTH_TOKEN); set the same value as every rig's stratum 'pass'.
-    #   <literal> → use exactly this password.
-    # Rendered to PROXY_STRATUM_PASSWORD. The password travels CLEARTEXT over stratum, so this is
-    # access control ("who may mine"), not encryption — pair it with a LAN-only bind / firewall.
+    local _secret_xtrace_was_on=0
+    [[ $- != *x* ]] || { _secret_xtrace_was_on=1 && set +x; }
     STRATUM_PASSWORD=$(jq -r '.p2pool.stratum_password // ""' "$CONFIG_FILE")
     if [ "$STRATUM_PASSWORD" = "auto" ]; then
-        STRATUM_PASSWORD=$(env_get PROXY_STRATUM_PASSWORD) # reuse a previously generated one
+        STRATUM_PASSWORD=$(env_get PROXY_STRATUM_PASSWORD)
         [ -n "$STRATUM_PASSWORD" ] || STRATUM_PASSWORD=$(openssl rand -hex 12)
     fi
-    # A non-empty password is written to .env and substituted into the proxy's CLI args, so restrict
-    # it to a shell/.env-safe charset — a space, quote, or '$' could break .env parsing or the
-    # compose command. (The auto-generated hex always passes.)
     if [ -n "$STRATUM_PASSWORD" ] && ! printf '%s' "$STRATUM_PASSWORD" | grep -qE '^[A-Za-z0-9._:@-]{1,128}$'; then
         error "p2pool.stratum_password must be \"auto\", empty, or 1–128 chars of letters, digits, and . _ : @ - (no spaces or quotes)."
     fi
@@ -279,8 +269,8 @@ parse_and_validate_config() {
             log "Auto-generated missing local Monero node RPC credentials (saved in $CONFIG_FILE)."
         fi
     fi
+    [ "$_secret_xtrace_was_on" -eq 0 ] || set -x
 
-    # Resolve data directories ("auto"/empty/legacy DYNAMIC_DATA → the stack default under ./data)
     MONERO_DIR=$(resolve_default "$(jq -r '.monero.data_dir // empty' "$CONFIG_FILE")" "$PWD/data/monero")
     TARI_DIR=$(resolve_default "$(jq -r '.tari.data_dir // empty' "$CONFIG_FILE")" "$PWD/data/tari")
     P2POOL_DIR=$(resolve_default "$(jq -r '.p2pool.data_dir // empty' "$CONFIG_FILE")" "$PWD/data/p2pool")

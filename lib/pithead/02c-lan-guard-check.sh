@@ -112,9 +112,8 @@ lan_guard_check_now() {
                 grep -qv '^127\.0\.0\.1:' <<<"$published" || continue
             fi
             seen+="$name "
-            # A concurrent up may have restored the rule and marker while the lock was busy.
             if lan_guard_enforced "${ports[@]}" && lan_guard_marker_current; then return 0; fi
-            docker stop "$name" >/dev/null || rc=1
+            lan_guard_stop "$c" "$name" >/dev/null || rc=1
         done <<<"$names"
     done
     for c in monerod tari; do

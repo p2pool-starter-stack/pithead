@@ -390,3 +390,6 @@ rm -f "$CN_SDIR/monero.synced" "$CN_SDIR/tari.synced" "$CN_SDIR/monero.synced.to
 cnfw_apply false false
 mv "$V/bin/sudo.before-clearnet" "$V/bin/sudo"
 unset -f cnfw_apply cnfw_env
+
+# shellcheck source=tests/stack/firewall/rule-compare.sh
+source "$ROOT/tests/stack/firewall/rule-compare.sh"

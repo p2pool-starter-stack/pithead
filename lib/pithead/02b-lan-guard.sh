@@ -123,7 +123,7 @@ lan_guard_stop_rebound_nodes() {
                 fi
             done
             [ "$stop_node" = 1 ] || continue
-            docker stop "$name" >/dev/null || return 1
+            lan_guard_stop "$service" "$name" >/dev/null || return 1
             [[ " ${LAN_GUARD_REBOUND_SERVICES[*]} " == *" $service "* ]] || LAN_GUARD_REBOUND_SERVICES+=("$service")
             names=$(docker ps --filter label=com.docker.compose.project=pithead \
                 --filter "label=com.docker.compose.service=$service" --format '{{.Names}}' 2>/dev/null) || return 1

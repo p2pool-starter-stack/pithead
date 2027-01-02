@@ -167,6 +167,7 @@ test-onion-apply-password.sh|label
 test-payout-wallet-pairs.sh|chain
 test-payout-wallet-pairs.sh|field
 test-payout-wallet-pairs.sh|k
+test-payout-wallet-pairs.sh|key
 test-payout-wallet-pairs.sh|label
 test-payout-wallet-pairs.sh|phase
 test-payout-wallet-pairs.sh|signal

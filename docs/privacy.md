@@ -127,7 +127,7 @@ the watchdog verdict into `host_audit`:
 | --- | --- |
 | `leaking` | `outside` rose since the last check: the host's own processes sent traffic outside the map and outside Tor. |
 | `operator-choice` | Only a path the operator chose rose (`monero`/`tari.clearnet_initial_sync`, `p2pool.clearnet`, `xvb.tor`/`donation.tor: false`). |
-| `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (time sync, release fetches, image pulls). |
+| `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (NTP time sync, `www.debian.org` while NTP has not set the clock, release fetches, image pulls). |
 | `clean` | No alerting counter rose: `outside`, `allowlisted` and `choice` are all unchanged. |
 | `not-observed` | No audit table, an unreadable table, a table without the `would_drop` counter, or a counter that is not a number. |
 

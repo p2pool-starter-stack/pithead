@@ -4,7 +4,7 @@
 echo "== integration: stack_backup desired/applied data paths (#3877) =="
 BDP="$(cd "$SANDBOX" && pwd -P)/backup-data-paths"
 mkdir -p "$BDP/bin"
-BDP_RESOLVER=$(sed -n '/^    # Resolve data directories/,/^    \[ "\$DASHBOARD_DIR" == "\$_dash_cfg" \] && DASHBOARD_DIR_IS_DEFAULT=0$/p' "$STACK")
+BDP_RESOLVER=$(sed -n '/^    MONERO_DIR=\$(resolve_default/,/^    \[ "\$DASHBOARD_DIR" == "\$_dash_cfg" \] && DASHBOARD_DIR_IS_DEFAULT=0$/p' "$STACK")
 assert_contains "data-path fixture extracted the production resolver" "$BDP_RESOLVER" 'DASHBOARD_DIR=$(resolve_default'
 
 cat >"$BDP/bin/docker" <<'EOF'

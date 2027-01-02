@@ -1,5 +1,5 @@
 describe_env_change() {
-    case "$1" in *_VIEW_KEY) { set +x; } 2>/dev/null ;; esac
+    case "$1" in *_VIEW_KEY | *_PASSWORD | *_TOKEN | *_SECRET | *_PRIVKEY) { set +x; } 2>/dev/null ;; esac
     local old new
     old=$(env_get_file "$ENV_FILE" "$1") || return
     new=$(env_get_file "$2" "$1") || return

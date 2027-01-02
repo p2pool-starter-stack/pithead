@@ -186,10 +186,10 @@ tor_egress_iptables_canonical() { # <rule line>; compare generated rules despite
     printf '%s\n' "${pairs[@]}" | LC_ALL=C sort
 }
 
-tor_egress_sync_rules_match() { # <nft|iptables> <live rules>
+tor_egress_sync_rules_match() {
     local backend="$1" out="$2" prefix subnet ip actual expected active line drop_seen
     local expected_rules expected_line canonical matched
-    local -a sync_ips=()
+    local -a sync_ips=() expected_canonical=()
     prefix=$(env_get NETWORK_PREFIX 2>/dev/null)
     [ -n "$prefix" ] || prefix=172.28.0
     subnet=$(env_get NETWORK_SUBNET 2>/dev/null)
@@ -259,16 +259,19 @@ tor_egress_sync_rules_match() { # <nft|iptables> <live rules>
     if [ "$backend" = iptables ]; then
         while IFS= read -r ip; do [ -z "$ip" ] || sync_ips+=("$ip"); done <<<"$active"
         expected_rules=$(tor_egress_rules "$subnet" "$prefix.25" "${sync_ips[@]}")
+        while IFS= read -r expected_line; do
+            expected_canonical+=("$(tor_egress_iptables_canonical "-A DOCKER-USER -m comment --comment $TOR_EGRESS_TAG $expected_line")")
+        done <<<"$expected_rules"
         while IFS= read -r line; do
             [[ "$line" == *"$TOR_EGRESS_TAG"* ]] || continue
             canonical=$(tor_egress_iptables_canonical "$line") || return 1
             matched=0
-            while IFS= read -r expected_line; do
-                if [ "$canonical" = "$(tor_egress_iptables_canonical "-A DOCKER-USER -m comment --comment $TOR_EGRESS_TAG $expected_line")" ]; then
+            for expected_line in "${expected_canonical[@]}"; do
+                if [ "$canonical" = "$expected_line" ]; then
                     matched=1
                     break
                 fi
-            done <<<"$expected_rules"
+            done
             [ "$matched" = 1 ] || return 1
         done <<<"$out"
     fi
