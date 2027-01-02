@@ -17,11 +17,13 @@ from mining_dashboard.service import control_service
 from mining_dashboard.service.health.monerod_redial import MonerodRestartBudget
 from mining_dashboard.service.health.tor_heal_exhausted import (
     COOLDOWN_SEC,
+    DISRUPTIVE_SPACING_SEC,
+    DISRUPTIVE_WINDOW_SEC,
     EXHAUSTED_PROBE_SEC,
     MAX_DISRUPTIVE_PER_DAY,
     TorExhaustedMixin,
 )
-from mining_dashboard.service.health.tor_heal_history import DISRUPTIVE_WINDOW_SEC, TorHistoryMixin
+from mining_dashboard.service.health.tor_heal_history import TorHistoryMixin
 from mining_dashboard.service.health.tor_heal_restart import MAX_ATTEMPTS, TorRestartMixin
 
 logger = logging.getLogger("TorHeal")
@@ -34,7 +36,6 @@ PROBE_INTERVAL_SEC = 5 * 60  # active probe cadence (only while the heal is enab
 FIRST_ACTION_AFTER_SEC = 5 * 60
 BROKEN_AFTER_SEC = 15 * 60
 FAST_PROBE_SEC = 60
-DISRUPTIVE_SPACING_SEC = 60 * 60
 COMPLETING_HOLD_SEC = 2 * 60 * 60
 NEWNYM_ATTEMPTS = 2
 RECOVERY_CONFIRM_PROBES = 2

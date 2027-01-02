@@ -8317,6 +8317,7 @@
         "dashboard/tests/service/health/test_tor_heal_refinements.py",
         "dashboard/tests/service/health/test_tor_heal_refresh.py",
         "dashboard/tests/service/health/test_tor_heal_restart.py",
+        "dashboard/tests/service/health/test_tor_heal_shared_limits.py",
         "dashboard/tests/service/health/test_tor_heal_stale_consensus.py",
         "dashboard/tests/service/health/test_tor_probe.py",
         "dashboard/tests/service/health/test_update_checker.py",

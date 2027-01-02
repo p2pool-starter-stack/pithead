@@ -47,8 +47,8 @@ docker() {
     case "$*" in
     'compose stop tor') : >"$WORK/stopped" ;;
     'compose start tor') rm -f "$WORK/stopped" ;;
-    'compose restart monerod') printf 'monerod\n' >>"$WORK/redials" ;;
-    'compose restart tari') printf 'tari\n' >>"$WORK/redials" ;;
+    'compose restart monerod') printf 'monerod\n' >>"$WORK/redials" && [ "${REDIAL_FAIL:-}" != monerod ] ;;
+    'compose restart tari') printf 'tari\n' >>"$WORK/redials" && [ "${REDIAL_FAIL:-}" != tari ] ;;
     'inspect tari --format {{.State.Running}}') printf '%s\n' "${TARI_RUNNING:-true}" ;;
     'inspect monerod') [ "${MONEROD_ABSENT:-0}" = 0 ] ;;
     *'.State.Running'*) if [ -e "$WORK/stopped" ]; then printf 'false\n'; else printf 'true\n'; fi ;;
@@ -113,7 +113,7 @@ echo "== a bootstrap stall needs the same progress in both samples =="
 
 echo "== a persistent bootstrap stall is a reset reason =="
 tor_recovery_circuit_status() { return 1; }
-tor_recovery_bootstrap_persistent() { return 0; }
+tor_recovery_bootstrap_persistent() { printf '45\n'; }
 tor_recover check
 grep -q 'reset reason: bootstrap-stalled' "$WORK/log"
 EGRESS=up
@@ -316,4 +316,61 @@ tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"ou
 TOR_RECOVERY_PEERLESS=monerod tor_recover check
 grep -q 'reset reason: peerless-monerod' "$WORK/log"
 [ "$before" = "$(sha256sum "$WORK/tor/p2pool/hs_ed25519_secret_key")" ]
+tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":3}\n'; }
+
+echo "== a failed node re-dial fails the request and names the node =="
+fresh_reset() {
+    rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/redials"
+    rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+    unsaturated
+    seed_cache "$1"
+}
+for node in tari monerod; do
+    fresh_reset $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+    REDIAL_FAIL=$node control_process_request "$WORK/recover.json" "$WORK/control"
+    jq -e --arg node "$node" '.status == "failed" and .attempted == true and .cooldown_sec > 21500 and (.error | contains("restart \($node) manually"))' "$WORK/result" >/dev/null
+    [ "$(tail -1 "$WORK/audit")" = failed ]
+    [ "$(cat "$WORK/redials")" = "$(printf 'monerod\ntari')" ]
+    [ ! -e "$WORK/stopped" ]
+done
+
+echo "== a refusal inside the cooldown reports the time left and no attempt =="
+printf '%s\n' "$(($(date +%s) - 3600))" >"$WORK/control/tor-recovery-at"
+control_process_request "$WORK/recover.json" "$WORK/control"
+jq -e '.status == "failed" and .attempted == false and .cooldown_sec > 17900 and .cooldown_sec <= 18000' "$WORK/result" >/dev/null
+
+echo "== the automatic path keeps the trigger and its evidence in the result and the audit log =="
+(
+    # shellcheck source=lib/pithead/42-control-approval-helpers.sh
+    source "$ROOT/lib/pithead/42-control-approval-helpers.sh"
+    # shellcheck source=lib/pithead/02f-tor-recovery-reasons.sh
+    source "$ROOT/lib/pithead/02f-tor-recovery-reasons.sh"
+    tor_recovery_bootstrap_sample() { echo 'tor-id bootstrap45-no-circuit'; }
+    tor_recovery_circuit_status() { return 1; }
+    log() { printf '%s\n' "$*"; }
+    evidence() { jq -r .reason "$WORK/control/results/$id.json"; }
+    audited() { jq -rs 'map("\(.id) \(.status) \(.keys)")[]' "$WORK/control/audit/control.log"; }
+    fresh_reset 600
+    EGRESS=down control_process_request "$WORK/recover.json" "$WORK/control"
+    [ "$(jq -r .status "$WORK/control/results/$id.json")" = applied ]
+    stall='bootstrap-stalled - bootstrap 45 percent with no circuit in two samples 180 s apart and both clearnet targets failing'
+    [ "$(evidence)" = "$stall" ]
+    audited | grep -qxF "$id applied $stall"
+    audited | grep -qxF " started $stall"
+    tor_recovery_circuit_status() { printf 'circuit-established=0 pending=40\n'; }
+    fresh_reset 600
+    EGRESS=down control_process_request "$WORK/recover.json" "$WORK/control"
+    [ "$(evidence)" = 'circuits-pending - circuit-established 0 pending 40 in two readings and both clearnet targets failing' ]
+    fresh_reset $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+    EGRESS=up control_process_request "$WORK/recover.json" "$WORK/control"
+    [[ "$(evidence)" =~ ^stale-consensus\ -\ cached\ consensus\ [0-9]+\ s\ old$ ]]
+    fresh_reset 600
+    EGRESS=up control_process_request "$WORK/peerless.json" "$WORK/control"
+    [ "$(evidence)" = 'peerless-tari - the dashboard read no peers and the container runs' ]
+    fresh_reset 600
+    saturated
+    tor_recovery_heal_outage() { return 0; }
+    EGRESS=down control_process_request "$WORK/recover.json" "$WORK/control"
+    [[ "$(evidence)" = 'saturated - the dashboard heal recorded two failed recovery rounds'* ]]
+)
 echo 'tor unsaturated reset PASS'

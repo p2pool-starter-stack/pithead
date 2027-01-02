@@ -4,6 +4,7 @@ from mining_dashboard.service.health.tor_heal import (
     DISRUPTIVE_SPACING_SEC,
     EXHAUSTED_PROBE_SEC,
     MAX_ATTEMPTS,
+    MAX_DISRUPTIVE_PER_DAY,
     NEWNYM_ATTEMPTS,
 )
 
@@ -27,21 +28,42 @@ def tor_heal_status(healer):
     now = healer._clock()
     failing_since = healer._failing_since
     last_attempt = healer._last_attempt
+    outcome, evidence, at = healer._trigger_outcome or (None, None, now)
     return {
         "enabled": True,
         "broken_sec": None if failing_since is None else int(now - failing_since),
         "attempts": healer._attempts,
         "last_action": healer._recovery_step,
         "last_action_age_sec": None if last_attempt is None else int(now - last_attempt),
+        "cache_reset": outcome,
+        "cache_reset_evidence": evidence,
+        "cache_reset_age_sec": int(now - at),
+        "cache_reset_capped": healer._trigger_capped,
     }
+
+
+def _cache_reset_lines(heal):
+    lines = []
+    if heal.get("cache_reset"):
+        lines.append(
+            f"Tor auto-heal: {heal['cache_reset']}, {_minutes(heal['cache_reset_age_sec'])} min "
+            f"ago ({heal['cache_reset_evidence']})."
+        )
+    if heal.get("cache_reset_capped"):
+        lines.append(
+            f"Tor auto-heal has spent its {MAX_DISRUPTIVE_PER_DAY} disruptive actions of the last "
+            f"24 hours: no automatic reset until one of them is a day old. {DOCTOR_ADVICE}"
+        )
+    return lines
 
 
 def _heal_lines(heal):
     if not heal.get("enabled"):
         return []
+    cache_reset = _cache_reset_lines(heal)
     attempts = heal.get("attempts") or 0
     if not attempts:
-        return ["Tor auto-heal: no action taken yet."]
+        return cache_reset or ["Tor auto-heal: no action taken yet."]
     age = heal.get("last_action_age_sec")
     action = heal.get("last_action") or "recovery attempt"
     lines = [
@@ -59,7 +81,7 @@ def _heal_lines(heal):
         gap = DISRUPTIVE_SPACING_SEC if attempts > NEWNYM_ATTEMPTS else COOLDOWN_SEC
         if age < gap:
             lines.append(f"Next action after a {_minutes(gap - age)} min cooldown.")
-    return lines
+    return lines + cache_reset
 
 
 def build_node_alert(data):

@@ -1213,16 +1213,22 @@ does not reach the directory authorities together. Neither value is a setting. W
 probes pass, the dashboard heal reads the cache age from the host every 30 minutes, first 30 minutes after it starts and never while a host operation holds the pithead lock (so it cannot collide with `setup` or `apply`); a stale
 consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
 disruptive action under the daily cap above, and is retried no sooner than the six-hour
-cooldown. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
-and none is requested while `dashboard.control.enabled` is off, nor a clear of the outage record after one ends. Readings resume after an outage once egress
+cooldown. This request and the peerless one below share the outage ladder's limits: they wait
+60 minutes after the last disruptive action, including a restart the ladder made, and until the
+host's reset cooldown has passed, whoever started it. The host returns the time left with every
+`tor-recover` result. A request it refuses inside that cooldown (after an operator's reset or a
+dashboard restart) changes nothing, spends no daily action and is repeated when the cooldown ends.
+When the daily cap is spent while either cause holds, the heal logs it, writes one
+`tor-heal-exhausted` audit entry and sends one alert, and reports again only after an action has aged out. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
+and none is requested while `dashboard.control.enabled` is off, nor a clear of the outage record after one ends, nor a reset for a peerless node. Readings resume after an outage once egress
 returns, including when an operator or Docker restarted Tor during it.
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
 `peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
 `tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
 while a host operation holds the pithead lock. A peerless node gets one reset request per episode: once a
-reset was refused, failed, went unconfirmed for 15 minutes or did not bring its peers back (a
-refusal because a host operation took the lock first counts too), the heal requests no other reset for
+reset was refused for a reason other than the cooldown, failed, went unconfirmed for 15 minutes or
+did not bring its peers back (a refusal because a host operation took the lock first counts too), the heal requests no other reset for
 that node until it reports peers again, so a node that is peerless for a reason other than Tor uses one of the daily
 disruptive actions, not all of them. The host
 accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its
@@ -1232,7 +1238,14 @@ reconnected, or names the one still without peers, says that no further automati
 for it, and gives the command to restart it. A refused or
 failed reset raises an alert with the host's reason; no heal round follows while probes pass. The
 next attempt for a stale consensus waits for the six-hour cooldown; a peerless node waits until it has
-reported peers again and the six-hour cooldown has passed.
+reported peers again and the six-hour cooldown has passed. The dashboard's "Monero node offline"
+banner names the last of these resets, its outcome, its age and its cause, and says when the daily
+cap is spent. It does not count them as outage attempts.
+
+Every automatic reset keeps its trigger and evidence on the host: the request's result has a
+`reason`, and its control audit entry holds the same text under `keys`, which the Security view
+shows. A stalled bootstrap reads `bootstrap-stalled - bootstrap 45 percent with no circuit in two
+samples 180 s apart and both clearnet targets failing`. The text holds only fixed words and numbers.
 The host uses sudo for read-only access to Tor-owned state and identity keys.
 
 Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
@@ -1248,7 +1261,8 @@ six-hour cooldown.
 identity keys, backs up Tor's `state` (when one exists, for a reason other than a saturated
 history) and the four directory-cache files above (an explicit list, never a glob), and restarts
 Tor. It re-dials a running local Monero
-and Tari after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
+and Tari after the actual restart; if either re-dial fails, the reset is reported as failed and the
+warning names the node to restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
 that existing node once Tor is healthy. The command verifies Tor health and, when a local monerod exists, Monero peers, and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
 Restore the remaining baseline services through the caller's normal workflow and independently

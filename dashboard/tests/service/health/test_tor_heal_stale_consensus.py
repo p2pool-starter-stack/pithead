@@ -119,7 +119,7 @@ async def test_stale_consensus_honours_the_daily_disruptive_cap():
     healer._disruptive = [now[0]] * MAX_DISRUPTIVE_PER_DAY
     with patches[0], patches[1], patches[2]:
         await cycle(healer, now, 3)
-    assert host.submits == []
+    assert host.submits == ["tor-heal-exhausted"]
 
 
 async def test_stale_consensus_waits_for_its_jitter():
@@ -313,9 +313,10 @@ async def test_a_node_that_stays_peerless_gets_one_reset_per_episode():
     notify = AsyncMock(return_value=True)
     host, tari, healer, now, patches = chronic_tari(notify)
     with patches[0], patches[1], patches[2]:
-        await cycle(healer, now, 72 * 3600 // PROBE_INTERVAL_SEC)
+        await cycle(healer, now, 20 * 3600 // PROBE_INTERVAL_SEC)
+        assert len(healer._disruptive) == 1
+        await cycle(healer, now, 52 * 3600 // PROBE_INTERVAL_SEC)
     assert host.submits == ["tor-recover:tari"]
-    assert len(healer._disruptive) == 1
     texts = [call.args[0] for call in notify.await_args_list]
     assert len(texts) == 1 and "No further automatic reset" in texts[0]
 

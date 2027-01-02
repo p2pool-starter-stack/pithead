@@ -3,7 +3,9 @@ tor_recovery_bootstrap_persistent() {
     first=$(tor_recovery_bootstrap_sample) || return 1
     sleep 180
     second=$(tor_recovery_bootstrap_sample) || return 1
-    [ "$first" = "$second" ]
+    [ "$first" = "$second" ] || return 1
+    second=${second##*bootstrap}
+    printf '%s\n' "${second%-no-circuit}"
 }
 
 tor_recovery_circuit_status() {
@@ -18,6 +20,7 @@ tor_recovery_circuits_wedged() {
         [ "${BASH_REMATCH[1]}" = 0 ] || [ "${BASH_REMATCH[2]}" -ge "$TOR_RECOVERY_PENDING_LIMIT" ] || return 1
         [ "$i" = 2 ] || sleep 60
     done
+    printf 'circuit-established %s pending %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
 
 TOR_RECOVERY_CACHE_FILES="cached-microdesc-consensus cached-microdescs cached-microdescs.new cached-certs"
@@ -32,10 +35,14 @@ tor_recovery_consensus_age() {
     printf '%s\n' "$(($(date +%s) - mtime))"
 }
 
-tor_recovery_consensus_stale() {
-    local age
-    age=$(tor_recovery_consensus_age "$1") || return 1
-    [ "$age" -gt "$TOR_RECOVERY_CONSENSUS_STALE_SEC" ]
+tor_recovery_cooldown_left() {
+    local stamp="$1/tor-recovery-at" last='' left
+    [ -f "$stamp" ] && [ ! -L "$stamp" ] && read -r last <"$stamp" || last=0
+    [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
+    left=$((10#$last + TOR_RECOVERY_COOLDOWN_SEC - $(date +%s)))
+    [ "$left" -gt 0 ] || left=0
+    [ "$left" -le "$TOR_RECOVERY_COOLDOWN_SEC" ] || left=$TOR_RECOVERY_COOLDOWN_SEC
+    printf '%s\n' "$left"
 }
 
 tor_recovery_backup_state() {
@@ -71,28 +78,40 @@ tor_recovery_prune_cache_backups() {
     return 0
 }
 
-tor_recovery_redial_tari() {
-    if docker inspect tari --format '{{.State.Running}}' 2>/dev/null | grep -qx true; then
-        docker compose restart tari || warn "Tari re-dial failed; restart tari manually."
+tor_recovery_redial() {
+    if docker inspect "$1" --format '{{.State.Running}}' 2>/dev/null | grep -qx true; then
+        docker compose restart "$1" || {
+            warn "$2 re-dial failed; restart $1 manually."
+            return 1
+        }
     fi
+}
+
+tor_recovery_redial_nodes() {
+    local failed=0
+    tor_recovery_redial monerod Monero || failed=1
+    tor_recovery_redial tari Tari || failed=1
+    return "$failed"
 }
 
 tor_recovery_peerless_reason() {
     case "${TOR_RECOVERY_PEERLESS:-}" in
     tari)
         [ "$(docker inspect tari --format '{{.State.Running}}' 2>/dev/null)" = true ] || return 1
+        printf 'peerless-tari - the dashboard read no peers and the container runs\n'
         ;;
     monerod)
         tor_recovery_info | jq -e '.status == "OK" and .outgoing_connections_count == 0' >/dev/null 2>&1 || return 1
+        printf 'peerless-monerod - the host read no outgoing peers\n'
         ;;
     *) return 1 ;;
     esac
-    printf 'peerless-%s\n' "$TOR_RECOVERY_PEERLESS"
 }
 
 tor_recovery_reason() {
-    if tor_recovery_consensus_stale "$1"; then
-        printf 'stale-consensus\n'
+    local age
+    if age=$(tor_recovery_consensus_age "$1") && [ "$age" -gt "$TOR_RECOVERY_CONSENSUS_STALE_SEC" ]; then
+        printf 'stale-consensus - cached consensus %s s old\n' "$age"
     elif tor_recovery_peerless_reason; then
         return 0
     elif tor_recovery_state_saturated "$1/state"; then
@@ -103,16 +122,16 @@ tor_recovery_reason() {
 }
 
 tor_recovery_unsaturated_reason() {
-    local reason
+    local reason seen
     if tor_recovery_heal_outage "$(env_get CONTROL_DIR)"; then
-        reason=sustained-outage
-    elif tor_recovery_circuits_wedged; then
-        reason=circuits-pending
-    elif tor_recovery_bootstrap_persistent; then
-        reason=bootstrap-stalled
+        reason="sustained-outage - two failed heal rounds"
+    elif seen=$(tor_recovery_circuits_wedged); then
+        reason="circuits-pending - $seen in two readings"
+    elif seen=$(tor_recovery_bootstrap_persistent); then
+        reason="bootstrap-stalled - bootstrap $seen percent with no circuit in two samples 180 s apart"
     else
         return 1
     fi
     tor_recovery_egress_down || return 1
-    printf '%s\n' "$reason"
+    printf '%s and both clearnet targets failing\n' "$reason"
 }

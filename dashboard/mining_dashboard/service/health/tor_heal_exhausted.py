@@ -6,11 +6,38 @@ logger = logging.getLogger("TorHeal")
 
 COOLDOWN_SEC = 30 * 60
 MAX_DISRUPTIVE_PER_DAY = 4
+DISRUPTIVE_SPACING_SEC = 60 * 60
+DISRUPTIVE_WINDOW_SEC = 24 * 3600
 EXHAUSTED_PROBE_SEC = 15 * 60
 RE_ALERT_SEC = 60 * 60
 
 
 class TorExhaustedMixin:
+    _cap_notice = None
+    _trigger_capped = False
+
+    def _refresh_cap(self, now):
+        self._trigger_capped = False
+        self._disruptive = [t for t in self._disruptive if now - t < DISRUPTIVE_WINDOW_SEC]
+        if len(self._disruptive) < MAX_DISRUPTIVE_PER_DAY:
+            self._cap_notice = None
+
+    async def _report_trigger_capped(self, evidence):
+        self._trigger_capped = True
+        if self._cap_notice is None:
+            self._cap_notice = (
+                f"\U0001f9c5 Tor auto-heal is past its cap: all {MAX_DISRUPTIVE_PER_DAY} disruptive "
+                f"actions of the last 24 hours are spent ({evidence}). No automatic reset "
+                "follows until one of them is a day old; run './pithead tor-recover check'."
+            )
+            logger.warning("%s", self._cap_notice)
+            try:
+                control_service.submit("tor-heal-exhausted", actor="tor-heal")
+            except OSError:
+                logger.warning("Tor heal exhaustion could not be audited by the host")
+        if self._cap_notice and self._notify is not None and await self._notify(self._cap_notice):
+            self._cap_notice = ""
+
     async def _report_exhausted(self, now, evidence, outage_minutes):
         if self._history_since is None or now - self._history_since >= COOLDOWN_SEC:
             self._request_history()

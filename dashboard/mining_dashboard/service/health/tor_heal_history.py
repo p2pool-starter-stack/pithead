@@ -6,12 +6,14 @@ import uuid
 
 from mining_dashboard.config import config
 from mining_dashboard.service import control_service, request_spool
-from mining_dashboard.service.health.tor_heal_exhausted import MAX_DISRUPTIVE_PER_DAY
+from mining_dashboard.service.health.tor_heal_exhausted import (
+    DISRUPTIVE_SPACING_SEC,
+    MAX_DISRUPTIVE_PER_DAY,
+)
 
 logger = logging.getLogger("TorHeal")
 
 PENDING_CIRCUIT_LIMIT = 64
-DISRUPTIVE_WINDOW_SEC = 24 * 3600
 STALE_JITTER_SEC = 30 * 60
 STALE_RETRY_SEC = 6 * 3600
 PEERLESS_TRIGGER_SEC = 20 * 60
@@ -38,6 +40,7 @@ class TorHistoryMixin:
     _peer_health = {}
     _peerless_logged = False
     _trigger = None
+    _trigger_outcome = None
     _reconnect = None
     _peerless_spent = frozenset()
     _observe_next = None
@@ -129,6 +132,14 @@ class TorHistoryMixin:
                 )
             )
 
+    def _share_cooldown(self, result, now) -> bool:
+        left = result.get("cooldown_sec")
+        known = type(left) is int
+        ready = now + (min(max(left, 0), STALE_RETRY_SEC) if known else STALE_RETRY_SEC)
+        deferred = known and left > 0 and result.get("attempted") is False
+        self._stale_retry_at = ready if deferred else max(ready, self._stale_retry_at or ready)
+        return deferred
+
     async def _read_recovery(self, now):
         pending = self._pending_recovery is not None
         if pending:
@@ -137,8 +148,15 @@ class TorHistoryMixin:
                 return True
             self._pending_recovery = None
             trigger, self._trigger = self._trigger, None
+            answer = result or {}
+            deferred = self._share_cooldown(answer, now)
+            if answer.get("reason"):
+                logger.warning("Tor recovery reason read by the host: %s.", answer["reason"])
+            if answer.get("status") == "applied" or answer.get("attempted") is True:
+                self.consensus_stale = False
+                self.consensus_age_sec = None
             if trigger is not None:
-                self._finish_trigger(trigger, result, now)
+                self._finish_trigger(trigger, result, now, deferred)
             elif result is not None and result.get("status") == "applied":
                 self._recovery_step = "host-gated Tor state recovery"
                 self._recovery_notice = (
@@ -183,11 +201,16 @@ class TorHistoryMixin:
             return True
         return True
 
-    def _finish_trigger(self, trigger, result, now):
+    def _finish_trigger(self, trigger, result, now, deferred):
         evidence, services = trigger
         if result is not None and result.get("status") == "applied":
-            self._recovery_step = "Tor directory-cache recovery"
+            self._trigger_outcome = ("directory-cache reset applied", evidence, now)
             if services:
+                self._trigger_outcome = (
+                    f"directory-cache reset applied, waiting for {' and '.join(services)}",
+                    evidence,
+                    now,
+                )
                 self._reconnect = (services, now + RECONNECT_SEC, evidence)
                 return
             self._recovery_notice = (
@@ -197,8 +220,23 @@ class TorHistoryMixin:
             )
             return
         self._own_restart = False
+        if deferred:
+            self._disruptive.remove(self._recovery_requested_at)
+            minutes = int(self._stale_retry_at - now) // 60
+            self._trigger_outcome = (
+                "directory-cache reset deferred by the host's reset cooldown",
+                evidence,
+                now,
+            )
+            self._recovery_notice = (
+                f"Tor directory-cache recovery ({evidence}) was deferred: the host's six-hour reset "
+                f"cooldown has {minutes} minutes left. The heal asks again after that if the cause "
+                "remains."
+            )
+            return
         detail = (result or {}).get("error", "host result unconfirmed")
-        self._recovery_step = "Tor directory-cache recovery unconfirmed"
+        outcome = "unconfirmed" if result is None else "refused or failed"
+        self._trigger_outcome = (f"directory-cache reset {outcome}", evidence, now)
         if services:
             self._peerless_spent = self._peerless_spent | set(services)
             until = "it reports" if len(services) == 1 else "each reports"
@@ -238,11 +276,13 @@ class TorHistoryMixin:
             f"({evidence}); "
         )
         if not silent:
+            outcome = f"{' and '.join(services)} reconnected"
             self._recovery_notice = (
                 f"{done}Tor bootstrapped and {' and '.join(services)} reconnected."
             )
         elif now >= deadline:
             self._peerless_spent = self._peerless_spent | set(silent)
+            outcome = f"{' and '.join(silent)} still without peers"
             has, them, until = (
                 ("has", "it", "it reports")
                 if len(silent) == 1
@@ -257,11 +297,21 @@ class TorHistoryMixin:
         else:
             return
         self._reconnect = None
+        self._trigger_outcome = (f"directory-cache reset applied, {outcome}", evidence, now)
         logger.warning("%s", self._recovery_notice)
         if self._notify is not None and await self._notify(self._recovery_notice):
             self._recovery_notice = None
 
+    def _trigger_evidence(self, peerless):
+        if self.consensus_stale:
+            return f"cached consensus {self.consensus_age_sec} s old while clearnet probes pass"
+        return (
+            f"{' and '.join(peerless)} without peers for {PEERLESS_TRIGGER_SEC // 60} "
+            "minutes while clearnet probes pass"
+        )
+
     async def _observe_consensus(self, now, ok) -> bool:
+        self._refresh_cap(now)
         self._peerless_spent = frozenset(n for n in self._peerless_spent if not self._has_peers(n))
         await self._check_reconnect(now)
         if not ok or self._attempts or self._history_outage is not None or self._clear_history:
@@ -287,25 +337,24 @@ class TorHistoryMixin:
                 PEERLESS_TRIGGER_SEC // 60,
                 "unknown" if self.consensus_age_sec is None else self.consensus_age_sec,
             )
-        if not (self.consensus_stale or peerless) or self._reconnect is not None:
+        if (
+            not config.DASHBOARD_CONTROL_ENABLED
+            or not (self.consensus_stale or peerless)
+            or self._reconnect is not None
+        ):
             self._stale_due = None
             return False
-        if self._stale_retry_at is not None and now < self._stale_retry_at:
+        evidence = self._trigger_evidence(peerless)
+        if len(self._disruptive) >= MAX_DISRUPTIVE_PER_DAY:
+            await self._report_trigger_capped(evidence)
+            return False
+        spaced = (t + DISRUPTIVE_SPACING_SEC for t in self._disruptive)
+        if now < max([self._stale_retry_at or 0, *spaced]):
             return False
         if self._stale_due is None:
             self._stale_due = now + self._jitter(0, STALE_JITTER_SEC)
-        self._disruptive = [t for t in self._disruptive if now - t < DISRUPTIVE_WINDOW_SEC]
-        if now < self._stale_due or len(self._disruptive) >= MAX_DISRUPTIVE_PER_DAY:
+        if now < self._stale_due or not self._host_lock_free():
             return False
-        if not self._host_lock_free():
-            return False
-        if self.consensus_stale:
-            evidence = f"cached consensus {self.consensus_age_sec} s old while clearnet probes pass"
-        else:
-            evidence = (
-                f"{' and '.join(peerless)} without peers for {PEERLESS_TRIGGER_SEC // 60} "
-                "minutes while clearnet probes pass"
-            )
         logger.warning("Tor recovery trigger: %s; requesting tor-recover.", evidence)
         try:
             if peerless:
@@ -321,9 +370,11 @@ class TorHistoryMixin:
                 self._pending_recovery = control_service.submit("tor-recover", actor="tor-heal")
         except OSError:
             self._stale_retry_at = now + STALE_RETRY_SEC
+            self._trigger_outcome = ("directory-cache reset not submitted", evidence, now)
             logger.warning("Tor state recovery could not be submitted; no restart was attempted.")
             return False
         self._trigger = (evidence, peerless)
+        self._trigger_outcome = ("directory-cache reset requested", evidence, now)
         self._recovery_requested_at = now
         self._own_restart = True
         self._disruptive.append(now)
