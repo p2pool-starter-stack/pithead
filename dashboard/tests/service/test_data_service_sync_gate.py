@@ -1,9 +1,11 @@
 # ruff: noqa: F403, F405
 import mining_dashboard.collector.logs as logs_mod
-from mining_dashboard.config.config import NODE_DOWN_AFTER_SEC, P2POOL_ZMQ_STALE_SEC
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_ADVICE,
+    REMOTE_NODE_MIGRATION_REASON,
+)
 from mining_dashboard.service import data_setup
-from mining_dashboard.service.health.mining_guard import MiningGuard
-from mining_dashboard.service.health.node_alert import REFUSED_REASON, build_node_alert
+from mining_dashboard.service.health.node_alert import REFUSED_TITLE, build_node_alert
 from mining_dashboard.service.metrics import _sync_metric
 from mining_dashboard.web.views.infra_views import build_sync
 from mining_dashboard.web.views.monero_view import build_monero
@@ -104,7 +106,13 @@ def _restored(sm):
     return restored
 
 
-_REFUSED_ALERT = {"title": "Monero node not read", "reasons": [f"{REFUSED_REASON}."], "heal": []}
+_REFUSED_ALERT = {
+    "title": REFUSED_TITLE,
+    "reasons": [
+        f"monero.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
+    ],
+    "heal": [],
+}
 
 
 class TestSyncGateDecision:
@@ -255,13 +263,17 @@ class TestSyncGateDecision:
         svc.docker_control.start.assert_not_called()
         assert svc.miner_released is False
 
-    async def _refused_reading(self, host):
+    async def _refused_reading(self, monkeypatch, host="127.0.0.1", flag="monero"):
+        monkeypatch.setenv("REMOTE_NODE_MIGRATION", flag)
+        answer = {"is_syncing": False, "synchronized": True} if flag else None
         with (
             patch.object(logs_mod, "MONERO_NODE_HOST", host),
             patch.object(logs_mod, "MONERO_RPC_URL", f"http://{host}:18081"),
-            patch.object(logs_mod._monero_client, "get_sync_status", return_value=None),
+            patch.object(logs_mod._monero_client, "get_sync_status", return_value=answer) as probe,
         ):
-            return await logs_mod.get_monero_sync_status()
+            reading = await logs_mod.get_monero_sync_status()
+        assert not (flag and probe.called)
+        return reading
 
     def _started_with(self, snapshot, running):
         _, sm, proxy = _make_service()
@@ -277,7 +289,9 @@ class TestSyncGateDecision:
         svc.tari_health.recovery_after = 0
         return svc
 
-    @pytest.mark.parametrize("host", ["node.example", "9.9.9.9"])
+    @pytest.mark.parametrize(
+        ("host", "flag"), [("127.0.0.1", "monero"), ("node.example", ""), ("9.9.9.9", "")]
+    )
     @pytest.mark.parametrize(
         ("snapshot", "marker", "running"),
         [
@@ -294,8 +308,8 @@ class TestSyncGateDecision:
             pytest.param({"miner_released": False}, None, _MINERS, id="first-sync"),
         ],
     )
-    async def test_a_refused_node_address_mines_from_every_starting_state(
-        self, host, snapshot, marker, running, tmp_path, monkeypatch
+    async def test_a_refused_node_address_is_down_from_every_starting_state(
+        self, host, flag, snapshot, marker, running, tmp_path, monkeypatch
     ):
         reset = tmp_path / "sync-gate-reset"
         if marker is not None:
@@ -304,22 +318,21 @@ class TestSyncGateDecision:
         monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
         running = set(running)
         svc = self._started_with(snapshot, running)
-        reading = await self._refused_reading(host)
+        reading = await self._refused_reading(monkeypatch, host, flag)
         for _ in range(3):
             await self._iterate(svc, _TARI_SYNCED, monero_sync=reading)
-        assert running == _MINERS
-        assert svc.miner_released is True
-        assert svc.monero_health.down is False
-        assert svc.monero_health.healthy is True
+        assert "xmrig-proxy" not in running
+        assert svc.monero_health.down is True
         assert svc.latest_data["global_sync"] is False
         assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
-        status = build_monero(svc.latest_data, MagicMock())["health"]["status"]
-        assert status == f"Not read: {REFUSED_REASON}"
+        health = build_monero(svc.latest_data, MagicMock())["health"]
+        assert health["level"] == "red"
+        assert health["status"].startswith("hostname no longer allowed, use an IP literal")
 
     async def test_a_refused_node_address_is_named_while_required_tari_syncs(self, monkeypatch):
         monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
         svc = self._started_with(None, set())
-        reading = await self._refused_reading("node.example")
+        reading = await self._refused_reading(monkeypatch)
         await self._iterate(svc, {"is_syncing": True, "reachable": True}, monero_sync=reading)
         assert svc.latest_data["global_sync"] is True
         assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
@@ -330,7 +343,7 @@ class TestSyncGateDecision:
     ):
         monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
         svc = self._started_with(None, set())
-        reading = await self._refused_reading("node.example")
+        reading = await self._refused_reading(monkeypatch)
         await self._iterate(
             svc,
             {"is_syncing": True, "reachable": True},
@@ -347,21 +360,6 @@ class TestSyncGateDecision:
             card = build_sync(metrics, "")["monero"]
             assert card["state"] == "unavailable"
             assert {card[k] for k in ("percent", "current", "target", "remaining")} == {None}
-
-    @pytest.mark.parametrize("past_stale", [0, 1])
-    async def test_a_refused_node_address_stops_the_proxy_on_a_stale_block_feed(self, past_stale):
-        now = [0]
-        running = set(_MINERS)
-        svc = self._started_with({"miner_released": True}, running)
-        svc.mining_guard = MiningGuard(clock=lambda: now[0])
-        reading = await self._refused_reading("node.example")
-        p2p = {"uptime": 900, "out_peers": 3, "zmq_active": P2POOL_ZMQ_STALE_SEC + past_stale}
-        for now[0] in (0, NODE_DOWN_AFTER_SEC - 1):
-            await self._iterate(svc, _TARI_SYNCED, monero_sync=reading, p2p=p2p)
-        assert running == _MINERS
-        now[0] = NODE_DOWN_AFTER_SEC
-        await self._iterate(svc, _TARI_SYNCED, monero_sync=reading, p2p=p2p)
-        assert running == ({"p2pool"} if past_stale else _MINERS)
 
 
 async def test_migration_reset_with_real_persisted_release(tmp_path, monkeypatch):

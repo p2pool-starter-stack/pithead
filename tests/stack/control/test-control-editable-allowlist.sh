@@ -162,9 +162,8 @@ jq '.monero.mode="remote" | .monero.remote={host:"192.168.50.8",rpc_port:18081,z
     "$C/config.json" >"$C/remote.json"
 cp "$C/remote.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-printf '#!/usr/bin/env bash\nprintf "192.168.50.8 STREAM node.test\\n"\n' >"$C/bin/getent"
 printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "{\\"status\\":\\"OK\\",\\"nettype\\":\\"mainnet\\",\\"height\\":1,\\"target_height\\":1}\\n401"\n' >"$C/bin/curl"
-chmod +x "$C/bin/getent" "$C/bin/curl"
+chmod +x "$C/bin/curl"
 jq '.monero.node_password="rejected-password" | .monero.node_username={"__secret__":true}' \
     "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY
@@ -210,17 +209,10 @@ for k in $CONFIRM_TIER1_EXEMPT; do
 done
 
 echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1924) =="
-# 43-control-approval-and-preview.sh decides WHETHER TO PROBE from the changed porcelain key;
-# preflight_remote_nodes decides WHETHER TO DIAL from the staged chain MODE. Those are different
-# predicates, and an rc of 0 from the dial means either "every arm answered" or "no arm was dialled"
-# — the gate cannot tell those apart. The CONFIRM_TIER1_EXEMPT comment above argues the silent-skip
-# case can never be reached on a real config, because a non-remote chain's *.remote.* fields never
-# reach the render. That argument had nothing under tests/ pinning it; this does, against the
-# rendered .env rather than the render_env source.
 jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
-    tari:{wallet_address:"'"$VALID_TARI"'",remote:{host:"evil.example.com",grpc_port:9}},
+            remote:{host:"192.168.1.72",rpc_port:9,zmq_port:9}},
+    tari:{wallet_address:"'"$VALID_TARI"'",remote:{host:"192.168.1.72",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
@@ -230,9 +222,7 @@ assert_eq "monero.remote.rpc_port is inert on a local monero chain" "$(env_now M
 assert_eq "monero.remote.zmq_port is inert on a local monero chain" "$(env_now MONERO_ZMQ_PORT)" "18083"
 assert_eq "tari.remote.host is inert on a local tari chain" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
 
-# Inert endpoints still appear as confirmed settings in the editor. They carry no porcelain env
-# row until the chain enters remote mode, so the host must gate their source paths directly.
-jq '.monero.remote.host="stored.example.com" | .tari.remote.grpc_port=10' "$C/config.json" >"$C/cand.json"
+jq '.monero.remote.host="192.168.1.71" | .tari.remote.grpc_port=10' "$C/config.json" >"$C/cand.json"
 jq --arg id "$UUID5" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/cand.json" >"$C/data/control/requests/$UUID5.json"
 run_pending >/dev/null
 assert_eq "inactive Monero endpoint previews as CONFIRM" \
@@ -244,7 +234,7 @@ assert_eq "inactive endpoints are refused without typed APPLY" \
     "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
 gate_try "$C/cand.json" APPLY
 assert_eq "inactive endpoints apply behind typed APPLY" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "applied"
-assert_eq "confirmed inactive Monero endpoint is stored" "$(jq -r '.monero.remote.host' "$C/config.json")" "stored.example.com"
+assert_eq "confirmed inactive Monero endpoint is stored" "$(jq -r '.monero.remote.host' "$C/config.json")" "192.168.1.71"
 assert_eq "confirmed inactive Tari endpoint is stored" "$(jq -r '.tari.remote.grpc_port' "$C/config.json")" "10"
 assert_eq "confirmed inactive Monero endpoint stays inert" "$(env_now MONERO_NODE_HOST)" "172.28.0.26"
 assert_eq "confirmed inactive Tari endpoint stays inert" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
@@ -259,33 +249,16 @@ assert_eq "tari.remote.host is inert when tari.mode is off" "$(env_now TARI_GRPC
 jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"",node_password:"",
             remote:{host:"192.168.50.9",rpc_port:9,zmq_port:9}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.72",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "192.168.50.9"
-assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "evil.example.com:9"
+assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "192.168.1.72:9"
 
 echo "== black-box: the compose-profile token set is closed (#1929) =="
-# WHY THIS GUARD EXISTS. COMPOSE_PROFILES is on the confirm allowlist so that a tari.mode switch
-# commits with a typed APPLY instead of the Telegram tier — but that var is NOT tari's alone. What
-# stops it widening monero's door is describe_change's DEST row on a local_node flip, and what stops
-# a FUTURE profile inheriting the confirm tier for free is nothing at all. So pin the token set: add
-# one and this reddens, forcing the allowlist comment in 42-control-policy-and-host-checks.sh to be
-# re-read rather than inherited.
-#
-# Derived from the SHIPPED artifact, not retyped — a hand list cannot notice a token nobody
-# remembered, which is the whole failure mode.
-#
-# `grep -a` is NOT decoration (#2086). The built pithead trips grep's binary heuristic on some
-# filesystems — Docker Desktop's file sharing is one — and grep then prints "binary file matches"
-# instead of the matches, so the extractor returns NOTHING and the equality row below compares ""
-# to "" and passes. That is precisely what happened on the first Linux run of this file, and only
-# the two COUNT rows caught it; the set-equality row was green by construction.
 profile_tokens() { grep -a -oE 'profiles="(\$\{profiles:\+\$profiles,\})?[a-z_]+"' "$STACK" | sed 's/.*}//;s/profiles="//;s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
-# FIRING CONTROL: an extractor that silently stopped matching prints "" and every comparison below
-# would read as a clean, closed set. Prove it found something first.
 _pt="$(profile_tokens)"
 assert_eq "the profile-token extractor still matches render_env" "$(printf '%s' "$_pt" | wc -w | tr -d ' ')" "4"
 assert_eq "COMPOSE_PROFILES carries exactly the four known tokens" "$_pt" "local_node local_tari payout_confirm tari_payout_confirm"

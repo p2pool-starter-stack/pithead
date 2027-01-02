@@ -18,6 +18,8 @@ it_err() { printf '  \033[1;31m!\033[0m %s\n' "$1" >&2; }
 have() { command -v "$1" >/dev/null 2>&1; }
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/redact-addr.sh"
+# shellcheck source=tests/os/lib/reserved-node-hosts.sh
+source "${BASH_SOURCE[0]%/*}/reserved-node-hosts.sh" || exit $?
 KEY="$HOME/.ssh/pithead-os-test"
 ip=""
 SSH_ERR="/tmp/pithead-os-ssh.err"
@@ -277,8 +279,7 @@ require_owner_payouts() {
     }
 }
 require_host() {
-    # timeout bounds every remote call (see _ssh) — without it each one dies 127 and the whole
-    # run reads as a bricked guest, so it is a hard dependency, not a nicety.
+    resolve_reserved_node_hosts
     for c in virsh virt-install qemu-img timeout; do
         have "$c" || {
             echo "missing $c — install libvirt/qemu (see tests/os/README.md)" >&2

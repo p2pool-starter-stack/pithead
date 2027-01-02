@@ -292,7 +292,7 @@ UUID3="33333333-3333-4333-8333-333333333333"
 jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"192.168.50.10",rpc_port:18081,zmq_port:18083}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"baseline-tari.example",grpc_port:18142}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.61",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
@@ -300,7 +300,7 @@ jq -n --arg w "$CFG_VECTOR_XMR" '{
 jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"192.168.50.11",rpc_port:18089,zmq_port:18090}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"reserved-tari.example",grpc_port:18142}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.63",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -311,7 +311,25 @@ assert_eq "reserved-node preview does not demand the approval envelope" "$(jq -r
 assert_eq "monero endpoint named in preview_values" \
     "$(jq -r '.preview_values[] | select(.key=="monero.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "192.168.50.11"
 assert_eq "tari endpoint named in preview_values" \
-    "$(jq -r '.preview_values[] | select(.key=="tari.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "reserved-tari.example"
+    "$(jq -r '.preview_values[] | select(.key=="tari.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "192.168.1.63"
+rm -f "$RESULTS/$UUID3.json" "$STAGED/$UUID3.json"
+echo "== black-box: the dashboard replaces a stored host name with a private address (#4710) =="
+jq '.monero.remote.host = "node.invalid"' "$C/config.json" >"$C/named.json" && mv "$C/named.json" "$C/config.json"
+(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead render >/dev/null 2>&1)
+assert_eq "the stored name is down before the change" "$(run_sourced "$C" env_get_file "$C/.env" REMOTE_NODE_MIGRATION)" "monero"
+replace_node() {
+    jq "$1" "$C/config.json" | jq --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:.}' >"$REQS/$UUID3.json"
+    run_pending >/dev/null
+    printf '{"id":"%s","action":"commit","actor":"admin","confirm":"APPLY"}\n' "$UUID3" >"$REQS/$UUID3.json"
+    (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" bash -c '. ./pithead; preflight_remote_nodes() { remote_node_addresses_allowed "$1"; }; control_run_pending' "$C/pithead" >/dev/null 2>&1)
+    jq -r '.status' "$RESULTS/$UUID3.json"
+}
+assert_eq "another setting is refused while the name is stored" "$(replace_node '.dashboard.energy.cost_per_kwh = 0.2')" "rejected"
+assert_eq "another name is refused" "$(replace_node '.monero.remote.host = "other.invalid"')" "rejected"
+assert_eq "a private address is accepted" "$(replace_node '.monero.remote.host = "192.168.50.12"')" "applied"
+assert_eq "the new address is stored and used, and the node is no longer down" \
+    "$(jq -r .monero.remote.host "$C/config.json") $(run_sourced "$C" env_get_file "$C/.env" MONERO_NODE_HOST) $(run_sourced "$C" env_get_file "$C/.env" REMOTE_NODE_MIGRATION)" "192.168.50.12 192.168.50.12 "
+unset -f replace_node
 rm -f "$RESULTS/$UUID3.json" "$STAGED/$UUID3.json"
 # shellcheck source=tests/stack/control/config-concurrency.sh
 source "$HERE/control/config-concurrency.sh"

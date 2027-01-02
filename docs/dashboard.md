@@ -41,7 +41,7 @@ Sync Mode gives each chain its own progress card:
 
 - **Monero Sync**: verified block height vs. the network tip, with blocks remaining. A green check
   means the chain is caught up; a remote node refused because its address is not a private IP address
-  is not read, so its card shows `—` and "Node not read" with no block counts. It also shows Pruned
+  is not read, so its card shows `—` and "Node down: address not allowed" with no block counts. It also shows Pruned
   or Full mode and the on-disk DB size (also in the **XMR Network** panel of the operational view) —
   local node only; with `monero.mode: remote` the mode reads `Unknown`, since the stack doesn't probe
   a node it doesn't run — so you can confirm a reused chain matches your `monero.prune` setting.
@@ -325,8 +325,8 @@ points it averages rows into buckets that cover every row. No page renders the b
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the
 proxy. Monero is always required, for local and remote nodes. The dashboard probes the
-configured Monero RPC; stale P2Pool stats do not count as reachability. A stored Monero node that is
-not a private IP address is not probed, so only the triggers below cover it. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
+configured Monero RPC; stale P2Pool stats do not count as reachability. A stored remote node that is
+not a private IP address is never contacted and counts as down, and a banner names the setting. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
 of confirmed reachability for recovery. Readmission waits for every required node
 to be confirmed healthy, so a dashboard restart mid-outage does not admit workers prematurely.
 

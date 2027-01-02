@@ -210,15 +210,9 @@ SCREENED="$(
 import json, re, sys
 
 SCREEN = re.compile(r"(password|passwd|secret|tokens?|login|username|user|key|wallet|address"
-                    r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|auth|_id|source)$")
+                    r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|migration_fp|auth|_id|source)$")
 
 
-# An ARRAY is classified on its own account, whatever its name and whether the reference
-# populates it (#1723). Two blind spots meet: an empty list yields no element to screen, and a
-# scalar element's path ends in "[]", which no `$`-anchored suffix can match.
-# The list is yielded WHOLE rather than as a sentinel, so its LENGTH reaches the classifier as a
-# measurement (#1748) — ELEMENT_SHAPE_UNKNOWN's premise is that the reference carries no element,
-# and that had been a sentence in the output rather than something read from the document.
 
 
 def walk(node, path=""):

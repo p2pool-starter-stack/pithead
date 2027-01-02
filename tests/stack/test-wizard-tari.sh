@@ -96,11 +96,9 @@ echo "== unit: the disk figure shown is the stack's own budget, and follows mone
 assert_contains "local Monero: the whole stack's budget, 320+200+5+2+1" \
     "$(wt_run note-local "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n1\n\n\n\n\n\n\n\n")" "needs ~528 GiB"
 assert_contains "remote Monero: Monero's chain drops out of the budget" \
-    "$(wt_run note-remote "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\nn\nnode.example.com\n\n\nn\n1\n\n\n\n\n\n\n")" "needs ~208 GiB"
+    "$(wt_run note-remote "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\nn\n192.168.1.50\n\n\nn\n1\n\n\n\n\n\n\n")" "needs ~208 GiB"
 
 echo "== unit: an explicit answer beats the disk-derived default, both ways (#1916) =="
-# The probe picks the DEFAULT, never the answer. An operator with a big disk who does not want Tari
-# and one with a small disk who has an external drive in mind must both be able to say so.
 c="$(
     wt_run roomy-declined "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n1\nnano\n\n\n\n\n\n\n" >/dev/null
     wt_cfg roomy-declined
@@ -123,14 +121,10 @@ assert_contains "an unrecognised answer says so" "$out" "Not 1/2/3"
 assert_eq "an unrecognised answer takes the default, which is off" "$(jq -r '.tari.mode' <<<"$(wt_cfg garbage)")" "off"
 
 echo "== unit: answer 3 writes tari.mode remote with the node it was given (#1916) =="
-# The third answer has to collect a host: parse_and_validate_config refuses tari.mode "remote"
-# without tari.remote.host, so a wizard that wrote the mode and asked nothing would produce a
-# config that fails the very next command. The gRPC port is deliberately answered with a
-# non-number — jq --argjson aborts on one, which would have thrown away every answer already given.
-wt_run remote-node "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n3\n$VALID_TARI\ntari.example.com\nbanana\n\n\n\n\n\n\n" >/dev/null
+wt_run remote-node "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n3\n$VALID_TARI\n192.168.1.51\nbanana\n\n\n\n\n\n\n" >/dev/null
 c="$(wt_cfg remote-node)"
 assert_eq "answer 3: tari.mode remote" "$(jq -r '.tari.mode' <<<"$c")" "remote"
-assert_eq "answer 3: the node host is carried through" "$(jq -r '.tari.remote.host' <<<"$c")" "tari.example.com"
+assert_eq "answer 3: the node host is carried through" "$(jq -r '.tari.remote.host' <<<"$c")" "192.168.1.51"
 assert_eq "answer 3: a non-numeric port falls back to 18142 instead of aborting the wizard" \
     "$(jq -r '.tari.remote.grpc_port' <<<"$c")" "18142"
 assert_eq "answer 3: the payout address is still required and stored" "$(jq -r '.tari.wallet_address' <<<"$c")" "$VALID_TARI"

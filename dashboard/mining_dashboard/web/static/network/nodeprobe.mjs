@@ -35,7 +35,7 @@ const REASONS = {
   auth: "The node answered, but rejected the configured login.",
   "missing-tool": "This machine could not run the check — the fault is here, not with your node.",
   address: "The address cannot work from the mining container.",
-  dns: "The node name did not resolve.",
+  hostname: "A hostname is no longer allowed. Use the node's private IP address.",
   unusable: "The endpoint did not complete the live protocol check.",
   unknown: "The check did not complete.",
 };

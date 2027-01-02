@@ -318,20 +318,27 @@ class TestRunIteration:
         assert svc.latest_data["monero_sync"]["stale"] is True
         assert svc.alert_service.process.await_args.kwargs["monero_stale"] is True
 
-    async def test_refused_reading_and_guard_state_reach_the_alerter(self):
+    async def test_refused_readings_reach_the_alerter(self):
         svc, sm, proxy = _make_service()
         proxy.get_workers.return_value = {"workers": []}
         svc.alert_service.process = AsyncMock(return_value=[])
-        svc.fail_closed_held = True
-        await self._run_one_iteration(
-            svc,
-            monero_sync={"is_syncing": False, "reachable": True, "refused": True},
-            tari_sync={"is_syncing": False, "reachable": True},
-        )
-        kwargs = svc.alert_service.process.await_args.kwargs
-        assert kwargs["monero_refused"] is True
-        assert kwargs["guard_active"] is svc.mining_guard.active
-        assert kwargs["fail_closed_held"] is True
+        for monero, tari in ((True, False), (False, True)):
+            await self._run_one_iteration(
+                svc,
+                monero_sync={"is_syncing": False, "reachable": not monero, "refused": monero},
+                tari_sync={"is_syncing": False, "reachable": not tari, "refused": tari},
+            )
+            kwargs = svc.alert_service.process.await_args.kwargs
+            assert (kwargs["monero_refused"], kwargs["tari_refused"]) == (monero, tari)
+            assert kwargs["monero_healthy"] is svc.monero_health.healthy
+            assert kwargs["tari_healthy"] is svc.tari_health.healthy
+        with patch("mining_dashboard.service.data_service.tari_is_local", return_value=None):
+            await self._run_one_iteration(
+                svc,
+                monero_sync={"is_syncing": False, "reachable": True},
+                tari_sync={"is_syncing": False, "reachable": True},
+            )
+        assert svc.alert_service.process.await_args.kwargs["tari_healthy"] is None
 
     async def test_chain_verdict_attached_and_passed_to_the_alerter(self):
         svc, sm, proxy = _make_service()

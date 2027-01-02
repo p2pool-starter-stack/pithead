@@ -43,7 +43,7 @@ def _parse_hhmm(value):
 
 
 class AlertEdgesMixin:
-    def _node_edges(self, label, down, attr):
+    def _node_edges(self, label, down, attr, cause=""):
         prev = getattr(self, attr)
         setattr(self, attr, down)
         if prev is None or down == prev:
@@ -54,7 +54,7 @@ class AlertEdgesMixin:
                 (
                     self.EVT_NODE_DOWN,
                     self._fmt(
-                        f"\U0001f534 ⛓️ {label} node is DOWN — workers failing over to backup pools."
+                        f"\U0001f534 ⛓️ {label} node is DOWN — workers failing over to backup pools.{cause}"
                     ),
                 )
             ]

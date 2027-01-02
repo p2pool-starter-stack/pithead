@@ -10,6 +10,7 @@ from mining_dashboard.config.config import (
     TELEGRAM_ENABLED,
     TELEGRAM_EVENTS,
 )
+from mining_dashboard.config.remote_node_migration import refused_node_message
 from mining_dashboard.helper.utils import format_hashrate
 from mining_dashboard.service.health.container_health import EDGE_MESSAGES, ContainerHealthMonitor
 from mining_dashboard.service.network.egress_status import (
@@ -21,7 +22,7 @@ from mining_dashboard.service.notify.alert_retry import AlertOutbox
 from mining_dashboard.service.notify.egress_firewall_edges import EgressFirewallEdgesMixin
 from mining_dashboard.service.notify.monero_health_edges import MoneroHealthEdgesMixin
 from mining_dashboard.service.notify.notify_sinks import config_sinks
-from mining_dashboard.service.notify.refused_edges import RefusedEdgesMixin
+from mining_dashboard.service.notify.refused_node_latch import RefusedNodeLatchMixin
 from mining_dashboard.service.notify.tari_node_edges import TariNodeEdgesMixin
 from mining_dashboard.service.notify.telegram_notifier import TelegramNotifier
 from mining_dashboard.service.workers.worker_presence import WorkerPresenceMonitor
@@ -44,11 +45,15 @@ def build_default_notifier():
     )
 
 
+def _refused_cause(node, refused):
+    return f" {refused_node_message(node)}" if refused else ""
+
+
 class AlertService(
     AlertEdgesMixin,
     EgressFirewallEdgesMixin,
     MoneroHealthEdgesMixin,
-    RefusedEdgesMixin,
+    RefusedNodeLatchMixin,
     TariNodeEdgesMixin,
 ):
     EVT_NODE_DOWN = "node_down"
@@ -115,11 +120,9 @@ class AlertService(
         self._daily_target_min = _parse_hhmm(daily_time)
         self._daily_last = None
         self._daily_seeded = False
-        # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
+        self._refused_held = {}
         self._prev_monero_down = None
-        self._refused_alerted = None
-        self._p2pool_held = False
         self._prev_monero_stale = None
         self._prev_tari_down = None
         self._tari_outage_rejected = False
@@ -171,11 +174,12 @@ class AlertService(
         *,
         monero_down,
         monero_refused=False,
-        guard_active=None,
-        fail_closed_held=False,
+        monero_healthy=False,
         monero_stale=False,
         monero_health=None,
         tari_down,
+        tari_refused=False,
+        tari_healthy=False,
         tari_required,
         miner_released,
         workers,
@@ -217,13 +221,18 @@ class AlertService(
                 )
             )
 
-        alerts += self._node_edges("Monero", monero_down, "_prev_monero_down")
-        alerts += self._refused_edges(
-            monero_refused, guard_active or {}, workers_rejected, fail_closed_held
+        monero_down = self._held_down(
+            "monero", monero_down, monero_healthy, miner_released and not workers_rejected
+        )
+        tari_down = self._held_down("tari", tari_down, tari_healthy)
+        alerts += self._node_edges(
+            "Monero", monero_down, "_prev_monero_down", _refused_cause("monero", monero_refused)
         )
         alerts += self._stale_edges(monero_stale)
         alerts += self._monero_health_edges(monero_health)
-        alerts += self._tari_node_edges(tari_down, tari_required, workers_rejected)
+        alerts += self._tari_node_edges(
+            tari_down, tari_required, workers_rejected, _refused_cause("tari", tari_refused)
+        )
 
         if self._prev_released is None:
             self._prev_released = miner_released
@@ -321,23 +330,15 @@ class AlertService(
         return f"[{self.host_label}] {text}" if self.host_label else text
 
     async def process(self, **signals) -> list[tuple[str, str]]:
-        """Evaluate this cycle's signals and dispatch any alerts to every sink that carries
-        them (#380). Near-no-op when every sink is disabled — except the payout-wallet baseline
-        (#375), which must persist every cycle regardless: the dashboard's 72h tamper banner
-        reads the kv keys ``_wallet_edges`` writes, and alerts-off is the default stack. Each
-        send runs off-thread so a slow or blocked endpoint can't stall the data loop. Returns
-        the alerts that were dispatched (handy for tests/logging)."""
         if not self.enabled:
             try:
-                # Seed/update the kv baseline and change record; the returned alert (the
-                # Telegram message) is the only part that stays notifier-gated.
                 self._wallet_edges(signals.get("observed_wallet", ""))
-            except Exception as exc:  # never let the tripwire break the data loop
+            except Exception as exc:
                 logger.debug("Wallet baseline update failed (%s)", type(exc).__name__)
-            # Keep the container-health debounce state current even with every sink off (#490):
-            # `dashboard.fail_closed` reads `self.containers.is_confirmed_bad("dashboard")` off
-            # the same tracker this alerting path would otherwise be the only feeder for. No
-            # alert fires here — just the state update the alerting branch below does anyway.
+            try:
+                self._drop_latches()
+            except Exception as exc:
+                logger.debug("Refused-node latch drop failed (%s)", type(exc).__name__)
             containers = signals.get("containers")
             if containers is not None:
                 try:
@@ -347,13 +348,13 @@ class AlertService(
             return []
         signals.setdefault("egress_firewall", live_firewall_state())
         signals.setdefault("watchdog", live_watchdog_verdict())
-        await self._outbox.send([], self._event_sinks)
+        await self._deliver([])
         try:
             alerts = self.evaluate(**signals)
-        except Exception as exc:  # never let an alerting bug break the data loop
+        except Exception as exc:
             logger.warning("Alert evaluation failed (%s)", type(exc).__name__)
             return []
-        await self._outbox.send(alerts, self._event_sinks)
+        await self._deliver(alerts)
         return alerts
 
     async def degradation_alert(self, kind, drop_frac):

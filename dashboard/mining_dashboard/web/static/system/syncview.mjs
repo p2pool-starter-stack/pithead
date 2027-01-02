@@ -58,7 +58,7 @@ export function SyncView({ sync }) {
                 <div class="status-text">
                     ${
                       sync.monero.state === "unavailable"
-                        ? html`Node not read: progress unavailable<br/>`
+                        ? html`Node down: address not allowed, no progress<br/>`
                         : html`Synced: ${sync.monero.current} / ${sync.monero.target}<br/>
                     <small>(${sync.monero.remaining} blocks left)</small><br/>`
                     }
@@ -69,8 +69,12 @@ export function SyncView({ sync }) {
                 <h2 class="text-accent text-center">Tari Sync</h2>
                 <${Gauge} percent=${sync.tari.percent} state=${sync.tari.state} />
                 <div class="status-text">
-                    Synced: ${sync.tari.current} / ${sync.tari.target}<br/>
-                    <small>(${sync.tari.remaining} blocks left)</small><br/>
+                    ${
+                      sync.tari.state === "unavailable"
+                        ? html`Node down: address not allowed, no progress<br/>`
+                        : html`Synced: ${sync.tari.current} / ${sync.tari.target}<br/>
+                    <small>(${sync.tari.remaining} blocks left)</small><br/>`
+                    }
                     <small class="text-muted">${nodeLocation(sync.tari.local)}${sync.tari.local == null ? "" : " node"}</small>
                 </div>
             </div>

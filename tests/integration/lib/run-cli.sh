@@ -77,12 +77,12 @@ parse_args() {
             ;;
         --remote-tari-host)
             if ! valid_remote_host "${2:-}"; then
-                it_err "--remote-tari-host contains unsupported characters. Use a bare hostname or IPv4 address."
+                it_err "--remote-tari-host contains unsupported characters. Use the node's private IPv4 address."
                 exit 2
             fi
             case "$2" in
             *:*)
-                it_err "--remote-tari-host takes a bare host or IPv4 address; Pithead renders tari.remote.grpc_port separately."
+                it_err "--remote-tari-host takes a bare private IPv4 address; Pithead renders tari.remote.grpc_port separately."
                 exit 2
                 ;;
             esac

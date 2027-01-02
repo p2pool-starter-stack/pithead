@@ -38,15 +38,6 @@ class TestMoneroCardView:
         ]
         assert h["level"] == "unknown" and "not answering" in h["status"]
 
-    def test_a_refused_node_address_says_what_to_change(self, _metrics):
-        from mining_dashboard.service.health.monero_health import MoneroChainHealth
-
-        refused = {"is_syncing": False, "reachable": True, "refused": True}
-        verdict = MoneroChainHealth().observe(refused, local=False)
-        h = build_pool_network({"monero_sync": {"health": verdict}}, _metrics())["monero"]["health"]
-        assert h["level"] == "unknown"
-        assert "monero.remote.host is not a private IP address" in h["status"]
-
     async def test_a_down_private_node_never_reads_as_a_refused_address(self, _metrics):
         import mining_dashboard.collector.logs as logs
         from mining_dashboard.service.health.monero_health import MoneroChainHealth
@@ -60,7 +51,7 @@ class TestMoneroCardView:
         verdict = MoneroChainHealth().observe(down, local=False)
         h = build_pool_network({"monero_sync": {"health": verdict}}, _metrics())["monero"]["health"]
         assert "Node not answering" in h["status"]
-        assert "Not read" not in h["status"]
+        assert "hostname" not in h["status"]
 
 
 def test_syncing_health_never_claims_at_tip_and_keeps_peer_numbers():

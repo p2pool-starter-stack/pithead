@@ -73,9 +73,11 @@ provision_paste_address_refusals() {
     provision_paste_refusal "$ip" "$jar" "a primary address pasted with a trailing newline" "$HARNESS_WALLET"$'\n' "control character or newline" || return 1
 }
 provision_wizard_refusals() {
-    provision_node_preflight "$1" "$2" unreachable.invalid dns \
-        "The node name did not resolve to an address." "the unreachable Tari consumer" || return 1
-    provision_node_preflight "$1" "$2" 127.0.0.1 address container "a loopback Tari endpoint" || return 1
-    provision_node_preflight_accepts_reserved_name "$1" "$2" || return 1
-    provision_paste_address_refusals "$1" "$2"
+    local ip="$1" jar="$2"
+    provision_node_preflight "$ip" "$jar" "$ip" unusable \
+        "did not complete Tari's GetTipInfo gRPC call" "a private address where no Tari node answers" || return 1
+    provision_node_preflight "$ip" "$jar" 127.0.0.1 address \
+        "Only a private address is accepted" "a loopback Tari endpoint" || return 1
+    provision_node_preflight_refuses_hostname "$ip" "$jar" || return 1
+    provision_paste_address_refusals "$ip" "$jar"
 }

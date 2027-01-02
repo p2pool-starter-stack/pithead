@@ -115,10 +115,21 @@ test("a refused Monero node shows no progress figures while Tari keeps its own (
   };
   const out = renderToString(SyncView({ sync: { ...SYNCING, monero } }));
   const [card, tari] = out.split("Monero Sync")[1].split("Tari Sync");
-  assert.match(card, /Node not read: progress unavailable/);
+  assert.match(card, /Node down: address not allowed, no progress/);
   assert.match(card, /—/);
   assert.match(card, /--p:\s*0%/);
   assert.doesNotMatch(card, /Synced:|blocks left|check-big|null/);
   assert.match(tari, /Synced: 40,000 \/ 500,000/);
   assert.match(tari, /460,000 blocks left/);
+});
+
+test("a refused Tari node shows no progress figures while Monero keeps its own (#4710)", () => {
+  const blank = { percent: null, current: null, target: null, remaining: null };
+  const tari = { ...SYNCING.tari, ...blank, state: "unavailable" };
+  const [monero, card] = renderToString(SyncView({ sync: { ...SYNCING, tari } }))
+    .split("Monero Sync")[1]
+    .split("Tari Sync");
+  assert.match(card, /Node down: address not allowed, no progress/);
+  assert.doesNotMatch(card, /Synced:|blocks left|check-big|null/);
+  assert.match(monero, /Synced:/);
 });

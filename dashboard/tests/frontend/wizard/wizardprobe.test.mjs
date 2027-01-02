@@ -157,7 +157,7 @@ test("reasons: each known failure reason gets its own sentence", () => {
     "auth",
     "missing-tool",
     "address",
-    "dns",
+    "hostname",
     "unusable",
     "unknown",
   ];
@@ -192,9 +192,7 @@ test("reasons: an unrecognised reason did not COMPLETE, and is never reported as
     const s = one(failed(reason)).sentence;
     assert.equal(s, "The check did not complete.", JSON.stringify(reason));
   }
-  // The sibling that proves the assertion above is not vacuous: a reason it DOES know reads
-  // differently, so "did not complete" is not simply what every row says.
-  assert.notEqual(one(failed("dns")).sentence, "The check did not complete.");
+  assert.notEqual(one(failed("hostname")).sentence, "The check did not complete.");
 });
 
 test("reasons: missing-tool blames THIS machine, and drops the host's sentence that blames yours", () => {

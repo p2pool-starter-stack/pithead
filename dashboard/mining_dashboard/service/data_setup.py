@@ -20,6 +20,11 @@ from mining_dashboard.config.config import (
     WORKER_FALLOFF_SEC,
     monero_is_local,
 )
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_VERDICT,
+    refused_node_reading,
+    remote_node_migrated,
+)
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
 )
@@ -292,15 +297,24 @@ class DataSetupMixin:
         )
 
     def _observe_monero(self, monero_sync):
+        if remote_node_migrated("monero") or monero_sync.get("refused"):
+            monero_sync["health"] = dict(REMOTE_NODE_MIGRATION_VERDICT)
+            self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
+            return
         monero_sync["health"] = self.monero_chain.observe(monero_sync, local=monero_is_local())
         self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
 
+    async def _read_tari(self, tari_client):
+        if remote_node_migrated("tari"):
+            return refused_node_reading()
+        return await tari_client.get_sync_status()
+
     async def _observe_tari(self, tari_client, tari_sync):
-        """One cycle of Tari health: the debounced node-down flag (#31), returned, and the chain
-        verdict (#2464) attached as ``tari_sync["health"]`` for the panel, /api/state and doctor.
-        Off mode has no node to judge; the peer count is asked only of a node that answered."""
         if TARI_MODE == "off":
             return False
+        if remote_node_migrated("tari"):
+            tari_sync["health"] = dict(REMOTE_NODE_MIGRATION_VERDICT)
+            return self.tari_health.update(False)
         try:
             reachable = tari_sync.get("reachable", False)
             connections = (

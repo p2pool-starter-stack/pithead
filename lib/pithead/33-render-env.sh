@@ -38,8 +38,7 @@ render_env() {
     if [ "$TARI_MODE" == "local" ]; then
         profiles="${profiles:+$profiles,}local_tari"
     elif [ "$TARI_MODE" == "remote" ]; then
-        # Reuse the parse-time validated globals (see Monero above) — single source of truth.
-        tari_grpc_addr="${TARI_REMOTE_HOST}:${TARI_REMOTE_GRPC_PORT}"
+        case "$TARI_REMOTE_HOST" in *:*) tari_grpc_addr="[${TARI_REMOTE_HOST}]:${TARI_REMOTE_GRPC_PORT}" ;; *) tari_grpc_addr="${TARI_REMOTE_HOST}:${TARI_REMOTE_GRPC_PORT}" ;; esac
     fi
     local tor_profiles="$profiles"
 
@@ -332,8 +331,7 @@ render_env() {
         write_secret_sidecar "$monero_secret_file" "${3:-$monero_secret_file}" "${PAYOUT_CONFIRM_ENABLED:-false}" "Monero payout wallet" "$MONERO_VIEW_KEY"
     fi
 
-    # Subshell umask (#368): secrets are owner-only from the first byte. Serialize each expansion
-    # before the heredoc so embedded line breaks become quoted escapes, not dotenv assignments.
+    [[ ",${REMOTE_NODE_MIGRATION:-}," != *,monero,* ]] || MONERO_USER="" MONERO_PASS=""
     (
         umask 077
         cat <<EOF >"$target"
@@ -450,6 +448,8 @@ MONERO_OUT_PEERS=$(dotenv_render_value "$out_peers")
 MONERO_RPC_BIND=$(dotenv_render_value "$rpc_bind")
 MONERO_ZMQ_BIND=$(dotenv_render_value "$zmq_bind")
 MONERO_NODE_HOST=$(dotenv_render_value "$mono_host")
+REMOTE_NODE_MIGRATION=$(dotenv_render_value "${REMOTE_NODE_MIGRATION:-}")
+REMOTE_NODE_MIGRATION_FP=$([ -z "${REMOTE_NODE_MIGRATION:-}" ] || remote_node_hosts_fp)
 MONERO_RPC_URL=$(dotenv_render_value "$mono_rpc_url")
 MONERO_RPC_PORT=$(dotenv_render_value "$rpc_port")
 MONERO_ZMQ_PORT=$(dotenv_render_value "$zmq_port")

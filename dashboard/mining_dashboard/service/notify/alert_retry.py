@@ -18,9 +18,9 @@ class AlertOutbox:
         queue = [p for p in self.pending if now - p[2] < RETRY_MAX_AGE_S]
         if not alerts and now < self._retry_at:
             self.pending = queue
-            return
+            return []
         queue += [(evt, text, now) for evt, text in alerts]
-        failed, kept = set(), []
+        failed, kept, sent = set(), [], []
         for evt, text, since in queue:
             sinks = event_sinks(evt)
             delivered = False
@@ -31,8 +31,11 @@ class AlertOutbox:
                     failed.add(id(sink))
                 else:
                     delivered = True
-            if sinks and not delivered:
+            if delivered:
+                sent.append((evt, text))
+            elif sinks:
                 kept.append((evt, text, since))
         self.pending = kept[-RETRY_MAX_PENDING:]
         self._wait = min(max(self._wait * 2, RETRY_FIRST_S), RETRY_EVERY_S) if kept else 0
         self._retry_at = now + self._wait
+        return sent

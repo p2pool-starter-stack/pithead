@@ -80,6 +80,7 @@ main() {
     up)
         _reject_options up "$@"
         require_deployed
+        require_no_stale_remote_node
         stack_up
         ;;
     down)
@@ -88,6 +89,7 @@ main() {
         ;;
     restart)
         require_deployed
+        require_no_stale_remote_node
         stack_restart "$@"
         ;;
     tor-recover)
@@ -129,6 +131,7 @@ main() {
     recovery-bundle) recovery_bundle "$@" ;;
     reset-dashboard)
         require_deployed
+        require_no_stale_remote_node
         reset_dashboard "$@"
         ;;
     config-reset) config_reset "$@" ;;
