@@ -100,19 +100,9 @@ COPY pithead pithead-completion.bash VERSION config.reference.json config.core-k
 COPY build/monero/bitmonero.conf.template /opt/pithead/build/monero/bitmonero.conf.template
 COPY build/tari/ /opt/pithead/build/tari/
 COPY build/tari-wallet/ /opt/pithead/build/tari-wallet/
+COPY build/socket-proxy/ /opt/pithead/build/socket-proxy/
 RUN chmod +x /opt/pithead/pithead
 
-# The engine bridge, and the reason the appliance can provision at all: pithead drives the stack
-# with `docker compose`, podman-docker maps `docker` onto podman, and podman's compose command
-# delegates to the FIRST provider it finds — this pinned docker-compose v2 binary, which then
-# speaks the compat API on podman.socket. The appliance therefore runs the exact same compose
-# lifecycle as the DIY channel: one config, one validator, one set of commands. Quadlet remains
-# the tracked migration (docs/dev/dual-distribution-plan.md), not a second parallel path.
-# /etc/containers/nodocker silences the shim's stderr banner, which would otherwise leak into
-# every parsed command output.
-# Built in the gobuild stage above, on a Go toolchain we choose, rather than downloaded. See the
-# rationale there — upstream release binaries carry their builder's stdlib CVEs into an image that
-# cannot be patched in place.
 COPY --from=gobuild /out/docker-compose /out/cosign /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
     && touch /etc/containers/nodocker
@@ -347,3 +337,8 @@ RUN printf 'IUCODE_TOOL_INITRAMFS=yes\nIUCODE_TOOL_SCANCPUS=no\n' >>/etc/default
         lsinitramfs -l "$initrd" | awk '$NF == "kernel/x86/microcode/GenuineIntel.bin" && $5 >= 4194304 { i = 1 } \
             $NF == "kernel/x86/microcode/AuthenticAMD.bin" && $5 > 0 { a = 1 } END { exit !(i && a) }' || exit 1; \
     done
+
+ARG PITHEAD_BUILD_BRANCH=""
+ARG PITHEAD_BUILD_TIME=""
+ARG PITHEAD_BUILD_KIND=""
+RUN printf 'BUILD_BRANCH=%s\nBUILD_TIME=%s\nBUILD_KIND=%s\n' "$PITHEAD_BUILD_BRANCH" "$PITHEAD_BUILD_TIME" "$PITHEAD_BUILD_KIND" > /opt/pithead/BUILD_INFO

@@ -219,7 +219,7 @@ assert_eq "#4252: a bumped compose caddy ref renders qualified as before, unedit
     "docker.io/library/caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000"
 compose_proxy=$(awk '/^  docker-proxy:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2; exit}' "$ROOT/docker-compose.yml")
 assert_eq "#4252 arming: the compose parse sees the socket-proxy pin (control)" \
-    "$(printf '%s\n' "$compose_proxy" | grep -cE '^tecnativa/docker-socket-proxy:v[0-9.]+@sha256:[0-9a-f]{64}$')" "1"
+    "$(printf '%s\n' "$compose_proxy" | grep -cE '^tecnativa/docker-socket-proxy:[0-9.]+@sha256:[0-9a-f]{64}$')" "1"
 assert_eq "#4252: an untouched service still renders its own compose ref, not the bumped one" \
     "$(sed -n 's/^Image=//p' "$QBUMP/docker-proxy.container" "$QBUMP/docker-control.container" | sort -u)" "docker.io/$compose_proxy"
 QNOIMG="$SANDBOX/quadlet-compose-no-img-out"

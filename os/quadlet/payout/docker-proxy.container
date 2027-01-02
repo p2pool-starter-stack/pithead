@@ -2,10 +2,11 @@
 Description=pithead read socket proxy
 [Container]
 ContainerName=docker-proxy
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=docker.io/tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
 Network=proxy.network
 Environment=CONTAINERS=1 LOGS=1
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
+Volume=/home/pithead/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
 Tmpfs=/run
 Tmpfs=/tmp
 PublishPort=127.0.0.1:12375:2375

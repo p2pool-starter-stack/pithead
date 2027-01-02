@@ -17,12 +17,14 @@ import {
   controlCommitResult,
   controlFetch,
   requirePreviewResponse,
+  tracked,
 } from "../config/controlclient.mjs";
 import {
   buildAdoptedConfig,
   DEFAULT_API_PORT,
   DEFAULT_CONTROL_PORT,
   hostIsInternal,
+  isValidRigId,
   validateAdoptFields,
 } from "./workeradoptlogic.mjs";
 
@@ -33,15 +35,17 @@ export class AdoptRigForm extends Component {
     super(props);
     this.state = {
       host: props.ip || "",
-      rigId: props.rigId || "",
+      rigId: isValidRigId(props.rigId) ? props.rigId.trim() : "",
       apiPort: DEFAULT_API_PORT,
       controlPort: DEFAULT_CONTROL_PORT,
       token: "",
       busy: false,
       result: null,
-      preview: null, // the host's previewed verdict, awaiting the typed APPLY
+      preview: null,
       confirmText: "",
     };
+    this.adopt = tracked(this.adopt.bind(this));
+    this.confirm = tracked(this.confirm.bind(this));
   }
 
   async adopt() {

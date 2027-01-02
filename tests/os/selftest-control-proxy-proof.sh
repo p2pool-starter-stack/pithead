@@ -125,6 +125,32 @@ for drift in missing-name duplicate-name missing-image missing-network missing-e
     fi
 done
 echo 'selftest-control-proxy-proof: fixture rewrite and 8 renderer drift cases passed'
+libpod_source=$(awk '/^prove_libpod_refused\(\) \{/ { copy=1 } copy { print } copy && /^\}/ { exit }' "$PROOF")
+[ -n "$libpod_source" ]
+for case in '403 301 0' '200 301 1' '404 301 1' '000 301 1' '403 200 1' '403 000 1'; do
+    read -r answer dot want <<<"$case"
+    rc=0
+    (
+        eval "$libpod_source"
+        wait_ping() { :; }
+        curl() {
+            case "$*" in *--path-as-is*) printf -- '--path-as-is ' >>"$fixture/asked" ;; esac
+            printf '%s\n' "$*" | grep -oE '(-X [A-Z]+ )?http://.*' >>"$fixture/asked"
+            case "$*" in */../*) printf '%s' "$dot" ;; *) printf '%s' "$answer" ;; esac
+        }
+        prove_libpod_refused
+    ) >/dev/null || rc=$?
+    [ "$rc" -eq "$want" ]
+    [ "$want" -ne 0 ] || mv "$fixture/asked" "$fixture/asked-all"
+done
+for port in 12375 12376; do
+    base="http://127.0.0.1:$port"
+    printf '%s\n' "-X GET $base/libpod/containers/p2pool/healthcheck" "-X GET $base/libpod/containers/json" \
+        "-X POST $base/libpod/containers/pithead-no-such-container/start" \
+        "--path-as-is $base/_ping/../libpod/containers/p2pool/healthcheck"
+done | diff - "$fixture/asked-all"
+grep -qx 'prove_libpod_refused' "$PROOF"
+echo 'selftest-control-proxy-proof: the /libpod rows fail closed'
 python_body=$(awk "/<<'PY'/{f=1;next} f&&/^PY\$/{exit} f{print}" "$PROOF")
 printf '%s\n' "$python_body" >"$fixture/control.py"
 grep -q 'DCRESULT' "$fixture/control.py"

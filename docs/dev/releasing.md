@@ -73,6 +73,11 @@ The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls
 listed in the issue without failing the run, while a lookup that could not run fails it. A run with
 any failed lookup drops the "Last fully successful check" stamp, so the issue keeps the previous one.
 
+Upstream rebuilds the socket proxy's tag `3.4` every Sunday. The release preflight runs the same digest
+check and stops on any mismatch, so a cut after a rebuild needs a new digest for that pin and its proofs again.
+The proxies' HAProxy rules do not come from that image: both mount `build/socket-proxy/haproxy.cfg.template`, and
+`tests/stack/standalone/test_socket_proxy_rules.sh` checks what they accept on the pinned image.
+
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
 `monero`, `p2pool` and `xmrig-proxy` ARG pairs, `scripts/watch/pin-bump.sh` reads the latest stable
@@ -423,7 +428,7 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    dashboard already reads `PITHEAD_VERSION` / git build-args for its header badge
    ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)); a release build must pass
    `PITHEAD_RELEASE=1` (and `PITHEAD_VERSION` from `VERSION`) so the badge shows the clean
-   `vX.Y.Z` rather than the `dev · branch @ hash` it shows for working-tree builds. Then build the
+   `vX.Y.Z` rather than the `dev@<short hash>` it shows for working-tree builds. Then build the
    appliance rootfs with that staged dashboard digest baked in. The rootfs builder receives
    `PITHEAD_PIN_TAG=$STAGING_TAG` and resolves all five first-party index digests from that tag,
    while the baked Compose references retain their version tags. Without an override, the
@@ -923,7 +928,7 @@ What exists today:
   test-integration`). See [Integration Testing](integration-testing.md).
 - ✅ The dashboard version badge ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)):
   `VERSION` + git build-args baked into the dashboard image (env + OCI labels); shows `vX.Y.Z` on
-  releases and `dev · branch @ hash` otherwise.
+  releases and `dev@<short hash>` otherwise.
 - ✅ The release pipeline, [`scripts/release/release.sh`](../../scripts/release/release.sh) (`make release`).
   Implements the full preflight → test gate (`make test` + the #54 matrix, blocking) → build (OCI
   labels + `PITHEAD_RELEASE=1`) → stage to `:vX.Y.Z-rc.N` → smoke-verify the pushed images →

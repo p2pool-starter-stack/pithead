@@ -202,3 +202,5 @@ mv "$LGD/.env.precheck" "$LGD/.env"
 rm -f "$LGD/units/pithead-lan.timer" "$LGD/units/pithead-lan-check.service" "$LGD/data/lan-guard/enforced"
 [ ! -e "$LGD/marker.precheck" ] || mv "$LGD/marker.precheck" "$LGD/data/lan-guard/enforced"
 unset LG_STOP
+# shellcheck source=tests/stack/firewall/lan-guard-restart.sh
+source "$ROOT/tests/stack/firewall/lan-guard-restart.sh"

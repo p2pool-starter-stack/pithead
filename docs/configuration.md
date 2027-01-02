@@ -289,7 +289,7 @@ the desired value is not presented as proof of what the still-running services u
 | `tor.auto_heal` | `false` _(off)_ | Privacy-relevant, DIY default off; appliances enable it when absent. Enabling it delegates a limited circuit-refresh capability to the dashboard: isolated Tor SOCKS probes to two independent targets must fail for 5 minutes before it requests the first circuit refresh, and 15 minutes before any later request. The host cannot verify those HTTPS results itself, so it independently limits NEWNYM to twice per 24 hours, 30 minutes apart. A refresh the host finds stuck at the first circuit hop (bootstrap at 95% with no circuit established and an up guard, after five minutes) becomes a guard rotation (`DROPGUARDS`) on the same budget, and no restart follows it; the state reset still follows when the circuit-build history is saturated. Persistent failure climbs a four-rung ladder: two NEWNYM refreshes 30 minutes apart (a rejected one skips the second), host-gated `tor-recover apply`, then a Tor container restart and local Monero re-dial; the last two are at least 60 minutes apart and capped at four per rolling 24 hours. While the last control-port readings show new circuits completing, the healer holds those two rungs. Independent of this key, the dashboard also re-dials a peerless local monerod after any Tor start, bounded to three restarts per 24 hours; see [Operations › Troubleshooting](operations.md#troubleshooting). State recovery backs up the state and resets guards only with a reset reason (the saturated signature or, with egress still down, a sustained outage, a wedged control port or a stalled bootstrap), onion-key verification, the mutation lock and a persistent six-hour cooldown. The monitor's four-attempt outage budget resets after two successful probes, or when the Tor container starts without the heal having restarted it (an operator, `./pithead` or Docker restart opens a fresh outage window; a start while a requested state reset is pending counts as the heal's own); otherwise it warns. Its circuit refreshes and state recovery go through the host control runner, so the heal also needs `dashboard.control.enabled: true`, which the appliance sets only when a dashboard login exists; without it the heal only probes and logs warnings, and sends a recovery note when egress returns. See [Operations › Troubleshooting](operations.md#troubleshooting). |
 | `dashboard.data_dir` | `auto` | Where the dashboard's database lives. `auto` = `./data/dashboard`, unless the four other `*.data_dir` all point under one parent directory — then the dashboard joins them at `<that parent>/dashboard`. `upgrade`/`apply` moves the live database automatically only from the old in-install default. A confirmed change to an explicit path copies and verifies the database, including the payout-wallet alarm baseline, and leaves the old copy in place; a non-empty target refuses the change rather than guessing (see [Data directories](#data-directories)). |
 | `dashboard.check_for_updates` | `true` _(on)_ | The dashboard periodically asks GitHub whether a newer Pithead release exists and, if so, shows a header badge linking to it (e.g. "New release v1.4.0 available"). Notify-only: it never updates anything; you upgrade with `./pithead upgrade` on your own terms. On by default because the check is routed over Tor (the same bridge SOCKS as the XvB fetch, `socks5h` so the DNS lookup goes through Tor too), so GitHub sees a Tor exit, not your IP. It's cached (hourly) and fails silently offline. The same flag also covers the per-worker [RigForge new-release badge](workers.md#rigforge-new-release-badge) — one more hourly, Tor-routed fetch of the latest RigForge release, compared against every rig's reported version. Set to `false` to opt out of both. See [Privacy › Runtime egress](privacy.md#runtime-egress). |
-| `network.subnet` | `172.28.0.0/24` | The private Docker bridge the stack's containers run on. Change it only if install fails with `Pool overlaps with other one on this address space`, i.e. your host already uses `172.28.0.0/24` for another Docker network or interface. Must be a free `X.Y.Z.0/24` block (e.g. `"172.30.0.0/24"`); the services keep their fixed host octets (`.25`–`.31`) within it, so the structured addressing the dashboard and the worker SSRF guard rely on is preserved. |
+| `network.subnet` | `172.28.0.0/24` | The private Docker bridge the stack's containers run on. Change it only if install fails with `Pool overlaps with other one on this address space`, i.e. your host already uses `172.28.0.0/24` for another Docker network or interface. Must be a free `X.Y.Z.0/24` block (e.g. `"172.30.0.0/24"`), with no leading zeros in an octet, inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `100.64.0.0/10` (private and CGNAT space); the services keep their fixed host octets (`.25`–`.31`) within it, so the structured addressing the dashboard and the worker SSRF guard rely on is preserved. Setup, apply, upgrade and the appliance's boot render refuse a new subnet outside those ranges, because the dashboard refuses to dial a public address without a proxy. A subnet outside them that the install already runs (recorded in `.env`), or that a restored backup holds, is kept with a warning. To change the subnet of a running stack, see [Changing the stack subnet](#changing-the-stack-subnet). |
 | `network.tor_egress_firewall` | `true` _(on)_ | Privacy-relevant, default on. Enforces "behind Tor" fail-closed: at `up`/`apply`, `pithead` installs host firewall rules (Docker's `DOCKER-USER` chain) that drop any direct clearnet dial from the mining containers (monerod/p2pool/tari/xmrig-proxy). Only Tor and containers explicitly selected for clearnet can reach the public internet directly; every other mining container remains blocked. On a DIY host `pithead-egress.service` restores the rules at boot, before Docker starts the containers. Needs root (like the GRUB/HugePages steps); removed at `down`. If the rules cannot be installed, `up` and `apply` stop before starting any container. Set `false` (which also removes the boot unit) to skip it and rely on per-app Tor config only (e.g. a host where you manage egress yourself, or where `iptables` isn't available). **The appliance rejects `false`** when you edit or apply it. An appliance whose stored config already holds `false` still boots: the render enforces the firewall, logs a warning naming the key, and `doctor` (console and dashboard diagnostics) warns until you remove the key; only a DIY install keeps the switch, and `doctor` then reports that only Tor-routed commands are claimed and the container fence is off. An opted-in Monero or Tari initial sync gets an exception for that node only; the host removes and verifies it before the node restarts on Tor, then attests the live daemon and rules. P2Pool also gets a scoped exception while `p2pool.clearnet` is true; xmrig-proxy gets one only while XvB is enabled and `xvb.tor` is false. Each is removed at apply when its choice is turned off. Every other container keeps its restriction. See [Privacy › Optional clearnet initial sync](privacy.md#optional-clearnet-initial-sync-off-by-default). Full detail: [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270). |
 
 ---
@@ -376,7 +376,7 @@ restore the rule for all three fixed node ports, but keeps the marker invalid an
 the node stop is verified. An existing connection can survive a restored rule. When Docker can
 stop the nodes, the ports close by the next check; a start outside
 `pithead` then fails the marker gate. Fix the firewall and run `./pithead up` to restore the rule
-and restart the nodes. On the appliance the same decision is made at boot: the check is installed
+and restart the nodes; if something else restores the rule and marker, the next check starts them. On the appliance the same decision is made at boot: the check is installed
 only when a LAN port is configured or published, so a loopback-only appliance never installs and
 then removes it, and its boot only mentions the two-minute check when the check was installed
 (#4598).
@@ -384,17 +384,34 @@ then removes it, and its boot only mentions the two-minute check when the check 
 Turning a `*_lan_access` switch on changes how a crashed node comes back on the Docker install:
 Docker itself no longer restarts `monerod` or `tari`. Instead the same `pithead-lan.timer` check
 starts a node that exited with a non-zero code other than 143 (SIGTERM, a deliberate stop), within
-two minutes, but only while the rule is live and this boot's marker is current. A node whose
-rule is missing stays down until `./pithead up`, and one that crashes again is started again on the
-next check, indefinitely and with a log line each time, so a node with a persistent configuration
-error is retried every two minutes. A `docker stop` that outlives the stop grace period exits 137
-and is restarted the same way. `./pithead doctor`
+two minutes, but only while the rule is live and this boot's marker is current. A node that keeps
+crashing is started three times in a row and then left down, with a `lan-guard:node-crash-loop`
+log line at each check; the count starts again once a check finds it running 30 minutes or more
+after its last restart, the container is recreated, or you run `./pithead up`. A `docker stop` you run that outlives the stop grace period exits 137 and is restarted
+the same way.
+
+The check also starts the nodes it stopped itself, whatever their exit code, at the first check
+that finds the rule and marker current again, and logs `lan-guard:node-restarted` with the reason.
+It records each of its stops in `data/lan-guard/`; a node that was started, stopped again or
+recreated since then no longer matches the record, and `./pithead down` removes the containers, so
+neither is started by the check. `./pithead doctor`
 reports a node that is down with the reason, either held since boot because the guard failed (see
 `journalctl -u pithead-lan-guard`) or exited with its exit code. It also reports a running node
 whose restart policy would let Docker start it before the rule. The dashboard sends the same
 verdict as a `container_unhealthy` alert after two minutes (see [Telegram](telegram.md)). In
 every case, fix the cause and run `./pithead up`. A doctor FAIL that a port is published on every
 interface while the rule is missing is also fixed by `./pithead up`.
+
+### Changing the stack subnet
+
+Compose cannot change the subnet of a network that already exists, and `apply` writes the new `.env`
+before it recreates the containers. On a running stack, stop it first:
+
+1. `./pithead down`. Mining stops and stays stopped until step 3 finishes.
+2. Set `network.subnet` in `config.json` to a range listed under [`network.subnet`](#configuration-reference).
+3. `./pithead apply`, which creates the network on the new subnet and starts the stack.
+
+If `apply` already failed on a running stack, run `./pithead down` and then `./pithead apply` again.
 
 ## Removed settings
 

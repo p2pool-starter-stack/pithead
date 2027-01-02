@@ -1,16 +1,5 @@
-// Service Diagnostics card (#913 doctor detail, #943 log tail).
-//
-// One health-check request runs the host's existing `doctor --json` once. The result is grouped
-// here for reading; the host contract stays {status,message}, so a row's complete message is the
-// check and its remedy rather than a guessed third field. Recent logs stay separate, per-service
-// disclosures and are fetched only when the operator asks for one.
-//
-// The host remains the authority for both actions. It redacts the doctor document and every log
-// tail before either crosses into this container, clamps log output, and refuses services outside
-// its fixed allowlist. Preact interpolation is the final output-escaping boundary in the browser.
-
 import { Component, html } from "../app/preact.mjs";
-import { controlFetch, staleError } from "../config/controlclient.mjs";
+import { controlFetch, staleError, tracked } from "../config/controlclient.mjs";
 import { RestartAllControl, TOR_RESET_POLL_MAX, TorResetControl } from "./stackactions.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
@@ -79,42 +68,44 @@ export class DiagnosticWaitTimeout extends Error {
   }
 }
 
-export async function runDiag(path, body, label = "the diagnostics request", max = DIAG_POLL_MAX) {
-  const res = await controlFetch(`/api/control/${path}`, {
-    method: "POST",
-    headers: CONTROL_HEADERS,
-    body: JSON.stringify(body || {}),
-  });
-  if (res.status === 401 || res.status === 403) throw staleError();
-  if (!res.ok && res.status !== 202)
-    throw new Error(`Could not submit ${label}: ${(await res.text()) || `HTTP ${res.status}`}`);
-  let id;
-  try {
-    ({ id } = await res.json());
-  } catch {
-    throw new Error(`Could not submit ${label}: the host returned an unreadable response.`);
-  }
-  if (typeof id !== "string" || !id)
-    throw new Error(`Could not submit ${label}: the host returned no request id.`);
-  for (let i = 0; i < max; i++) {
-    await new Promise((resolve) => setTimeout(resolve, DIAG_POLL_MS));
-    let result;
+export const runDiag = tracked(
+  async (path, body, label = "the diagnostics request", max = DIAG_POLL_MAX) => {
+    const res = await controlFetch(`/api/control/${path}`, {
+      method: "POST",
+      headers: CONTROL_HEADERS,
+      body: JSON.stringify(body || {}),
+    });
+    if (res.status === 401 || res.status === 403) throw staleError();
+    if (!res.ok && res.status !== 202)
+      throw new Error(`Could not submit ${label}: ${(await res.text()) || `HTTP ${res.status}`}`);
+    let id;
     try {
-      result = await fetch(`/api/control/result?id=${encodeURIComponent(id)}`);
+      ({ id } = await res.json());
     } catch {
-      continue;
+      throw new Error(`Could not submit ${label}: the host returned an unreadable response.`);
     }
-    if (result.status === 202 || [502, 503, 504].includes(result.status)) continue;
-    if (result.status === 401 || result.status === 403) throw staleError();
-    if (!result.ok) throw new Error(`Could not read ${label}: HTTP ${result.status}`);
-    try {
-      return await result.json();
-    } catch {
-      throw new Error(`Could not read ${label}: the host returned an unreadable result.`);
+    if (typeof id !== "string" || !id)
+      throw new Error(`Could not submit ${label}: the host returned no request id.`);
+    for (let i = 0; i < max; i++) {
+      await new Promise((resolve) => setTimeout(resolve, DIAG_POLL_MS));
+      let result;
+      try {
+        result = await fetch(`/api/control/result?id=${encodeURIComponent(id)}`);
+      } catch {
+        continue;
+      }
+      if (result.status === 202 || [502, 503, 504].includes(result.status)) continue;
+      if (result.status === 401 || result.status === 403) throw staleError();
+      if (!result.ok) throw new Error(`Could not read ${label}: HTTP ${result.status}`);
+      try {
+        return await result.json();
+      } catch {
+        throw new Error(`Could not read ${label}: the host returned an unreadable result.`);
+      }
     }
-  }
-  throw new DiagnosticWaitTimeout(label);
-}
+    throw new DiagnosticWaitTimeout(label);
+  },
+);
 
 export function doctorRows(doc) {
   const checks = doc && doc.checks;

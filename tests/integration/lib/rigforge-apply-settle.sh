@@ -104,9 +104,8 @@ _history_handoff_sample() { # <change_id> <detail-json> [rig] [dashboard-poll]
             status_poll=ok
         fi
     fi
-    # Parse separately so a failed/malformed response cannot hide the other side's observation.
     fields='def stamp: if type != "string" then "invalid_or_absent" elif test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") then . else "invalid_or_absent" end;
-        def status: if . == null then "absent" elif IN("accepted","pending","started","running","applied","rejected","rolled_back","failed","noop","throttled") then . else "unrecognized" end;
+        def status: if . == null then "absent" elif IN("accepted","pending","started","running","applied","rejected","rolled_back","failed","noop","throttled","superseded") then . else "unrecognized" end;
         def exact($rows): (first($rows[]? | select(.change_id == $id) | .status) // null) | status;
         if length == 1 and (.[0] | type) == "object" then .[0] else error("invalid response") end |'
     if [ "${4:-ok}" = failed ]; then

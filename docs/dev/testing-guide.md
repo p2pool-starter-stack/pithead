@@ -71,7 +71,7 @@ See [development setup](../../CONTRIBUTING.md#dev-environment) for prerequisites
 | A client that parses a daemon (monerod RPC, Tari gRPC) | `tests/integration/fakes/test_contract.py` (+ extend the fakes) | 2 |
 | The control plane (sync-gate #35, failover #31) | `dashboard/tests/service/test_data_service_*.py` (+ a `mini-stack` scenario) | 1 + 3 |
 | `pithead` CLI behavior | Matching feature suite under `tests/stack/`, loaded by `run.sh` | 1 |
-| A compose **security/hardening** invariant (caps, `no-new-privileges`, no secret in a healthcheck, socket-proxy scope) | the #90 section of `tests/stack/standalone/test_compose.sh` | 1 |
+| A compose **security/hardening** invariant (caps, `no-new-privileges`, no secret in a healthcheck, socket-proxy scope) | the #90 section of `tests/stack/standalone/test_compose.sh`; which requests the socket proxies accept: `tests/stack/standalone/test_socket_proxy_rules.sh` | 1 |
 | A new `config.json` axis | one row in `tests/integration/scenarios.sh` | 4 |
 | A failure mode needing real containers | `run.sh` `--fault-injection` and/or a `mini-stack` scenario | 4 / 3 |
 | The integration harness's own logic | Matching `tests/integration/selftest/selftest-*.sh` | — |

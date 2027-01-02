@@ -342,6 +342,7 @@ Image=$(_qcompose_image "$proxy")
 Network=proxy.network
 Environment=$proxy_env
 Volume=$proxy_sock:/var/run/docker.sock:ro
+Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
 Tmpfs=/run
 Tmpfs=/tmp
 PublishPort=127.0.0.1:$proxy_port:2375

@@ -726,7 +726,7 @@
       },
       {
         "id": "internet",
-        "label": "Tor network",
+        "label": "Internet",
         "zone": "internet"
       }
     ],
