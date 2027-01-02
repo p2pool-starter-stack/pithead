@@ -41,6 +41,15 @@ for (const theme of ["light", "dark"]) {
         hashrate_history: { hashrate: [{ x: 1735689600000, y: 1370 }], markers: [] },
       }),
     );
+    ui.responses.set(
+      "/api/control/worker-upgrade-all",
+      json({
+        version: "v1.15.0",
+        eligible: [{ name: "rig-001", running: "v0.9.0" }],
+        skipped: [{ name: "rig-005", reason: "control API unreachable" }],
+        run: null,
+      }),
+    );
     await page.clock.install();
     await page.setViewportSize({ width: 375, height: 800 });
     const started = Date.now();
@@ -52,14 +61,25 @@ for (const theme of ["light", "dark"]) {
     info.annotations.push({ type: "machines-100-rig-render-ms", description: String(renderMs) });
     expect(renderMs).toBeLessThan(10000);
     await expect(rows.first()).toHaveClass(/rig-attention/);
+    for (const window of ["1m", "10m"]) {
+      await expect(
+        rows
+          .first()
+          .locator(".rig-rate")
+          .filter({ has: page.getByText(window, { exact: true }) }),
+      ).toBeVisible();
+    }
     await expect(rows.last()).not.toHaveClass(/rig-attention/);
     await expect(main.getByText("rig-secret", { exact: true })).toBeVisible();
     await expect(main.getByText("AB:CD:EF", { exact: true })).toBeVisible();
     await expect(main.getByRole("button", { name: "Copy rig settings" })).toBeVisible();
     await expect(main.getByRole("button", { name: "Also mine on this box" })).toBeVisible();
-    await expect(main.getByRole("button", { name: /Update all|Reveal|Copy password/ })).toHaveCount(
-      0,
-    );
+    await expect(main.getByRole("button", { name: /Reveal|Copy password/ })).toHaveCount(0);
+    await main.getByRole("button", { name: "Update all rigs to v1.15.0" }).click();
+    const review = page.getByRole("dialog", { name: "Update all rigs to v1.15.0" });
+    await expect(review.getByText("rig-005: control API unreachable")).toBeVisible();
+    await review.getByRole("button", { name: "Cancel" }).click();
+    await expect(review).toHaveCount(0);
     await expect(main.getByRole("combobox")).toBeHidden();
     await expect(main.getByRole("searchbox")).toBeHidden();
     await expect(main.getByText("unmanaged").first()).toBeVisible();
@@ -87,7 +107,7 @@ for (const theme of ["light", "dark"]) {
     await dialog.getByText("Advanced", { exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Apply to rig" })).toBeVisible();
     ui.state.workers = [
-      { name: "aaa-new", status: "online", h60: 5000, adopted: true },
+      { name: "aaa-new", status: "online", rate_1m: 5000, rate_10m: 5000, adopted: true },
       ...ui.state.workers,
     ];
     await page.clock.fastForward(30000);
@@ -110,8 +130,8 @@ test("a destination link opens that rig's inspector and an unknown name lists no
   ui.state.control_enabled = true;
   ui.state.os_update = null;
   ui.state.workers = [
-    { name: "rig-a", status: "online", h60: 1000, adopted: true },
-    { name: "rig-b", status: "offline", h60: null },
+    { name: "rig-a", status: "online", rate_1m: 1000, rate_10m: 1000, adopted: true },
+    { name: "rig-b", status: "offline", rate_1m: null, rate_10m: null },
   ];
   ui.responses.set(
     "/api/worker?name=rig-a&range=24h",

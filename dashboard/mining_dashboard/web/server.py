@@ -27,6 +27,7 @@ from mining_dashboard.web.views.prometheus import CONTENT_TYPE as PROMETHEUS_CON
 from mining_dashboard.web.views.prometheus import render_prometheus
 from mining_dashboard.web.views.views import build_state, get_shell_html
 from mining_dashboard.web.views.worker_detail import build_worker_detail
+from mining_dashboard.web.worker_restart_views import routes as worker_restart_routes
 
 logger = logging.getLogger("WebServer")
 
@@ -593,8 +594,6 @@ def create_app(state_manager, latest_data_ref, notify=None):
             *egress_audit_routes(),
         ]
     )
-    # Control channel (#33): routes exist only when the feature is on — off means 404, not 403.
-    # Read at call time (not import) so tests can flip the flag per-app.
     if config.DASHBOARD_CONTROL_ENABLED:
         app.add_routes(
             [
@@ -609,6 +608,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
                 web.post("/api/control/worker-apply", handle_worker_apply),
                 web.post("/api/control/worker-upgrade", handle_worker_upgrade),
                 *fleet_upgrade_views.routes(),
+                *worker_restart_routes(),
                 web.post("/api/control/backup", handle_control_backup),
                 web.get("/api/control/backup-download", download_views.handle_backup_download),
                 web.post("/api/control/os-update", handle_control_os_update),

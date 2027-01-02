@@ -163,10 +163,9 @@ control_process_request() { # <claimed-file> <control-dir>
     worker-apply) control_worker_apply "$file" "$id" "$actor" "$cdir" ;;
     worker-upgrade) control_worker_upgrade "$file" "$id" "$actor" "$cdir" ;;
     worker-upgrade-all) control_worker_upgrade_all "$file" "$id" "$actor" "$cdir" ;;
+    worker-restart) control_worker_restart "$file" "$id" "$actor" "$cdir" ;;
     restart | apply) control_lifecycle "$action" "$id" "$actor" "$cdir" ;;
     backup) control_backup "$id" "$actor" "$cdir" ;;
-    # Appliance OS update, one verb per step so every network move stays separate from every
-    # destructive one; each refuses outright off the appliance.
     os-check) control_os_check "$file" "$id" "$actor" "$cdir" ;;
     os-download) control_os_download "$file" "$id" "$actor" "$cdir" ;;
     os-verify) control_os_verify "$file" "$id" "$actor" "$cdir" ;;
@@ -342,12 +341,10 @@ control_run_pending() {
     control_redact_stale_kits "$cdir/results"
     control_prune_results "$cdir"
     local names name req claim snapshot n=0
-    # Per-run cap (#33 hardening): a single trigger drains at most this many intents, so a flood in
-    # the spool can't hold the root runner for an unbounded stretch — the leftovers wait for the
-    # next path-unit fire.
     local max=50 max_s="${CONTROL_DRAIN_BUDGET_S:-300}" start=$SECONDS
     CONTROL_WA_BUDGET=5
     CONTROL_WU_BUDGET=1
+    CONTROL_WR_BUDGET=1
     # shellcheck disable=SC2034
     CONTROL_OS_BUDGET=1
     control_power_reset

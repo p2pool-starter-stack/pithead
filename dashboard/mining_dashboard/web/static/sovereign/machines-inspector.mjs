@@ -6,6 +6,7 @@ import { WorkerField, WorkerInspect } from "../workers/workerview.mjs";
 import { rigDonation } from "./donation-model.mjs";
 import { DonationControl } from "./machines-donation.mjs";
 import { rigHealth, rigView } from "./machines-model.mjs";
+import { RigRestart } from "./machines-restart.mjs";
 
 export class RigInspector extends WorkerInspect {
   constructor(props) {
@@ -132,6 +133,8 @@ export class RigInspector extends WorkerInspect {
         earnings=${this.props.earnings} canEdit=${!blocked && !busy} onDone=${() => this.load()} />`
           : null
       }
+      <${RigRestart} name=${this.props.name} supported=${detail.restart_supported} canEdit=${!blocked && !busy}
+        onDone=${() => this.load(true)} />
       <h3>Configuration</h3>
       <div role="group" aria-label="Configuration view">
         <button type="button" aria-pressed=${mode === "table"} onClick=${() => this.setMode("table")}>Table</button>

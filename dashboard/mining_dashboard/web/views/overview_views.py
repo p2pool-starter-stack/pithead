@@ -3,6 +3,7 @@ import time
 
 from mining_dashboard.config import config
 from mining_dashboard.helper.utils import format_hashrate
+from mining_dashboard.web.views.worker_windows import fleet_rate
 
 
 def reading(value):
@@ -37,7 +38,8 @@ def build_overview(data, metrics, payouts, history):
         and reading(payout.get("amount_atomic")) is not None
     ]
     latest = max(valid_payouts, key=lambda payout: payout["ts"], default=None)
-    live_rate = reading(data.get("total_live_h15"))
+    workers = data.get("workers")
+    live_rate = reading(fleet_rate(workers) if workers else data.get("total_live_h15"))
     times = [row["timestamp"] for row in history if timestamp(row.get("timestamp")) is not None]
     bounds = {"from": min(times), "to": max(times)} if len(set(times)) > 1 else None
     recent_history = any(

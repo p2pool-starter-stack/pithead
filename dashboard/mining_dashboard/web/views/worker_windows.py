@@ -1,4 +1,5 @@
 from mining_dashboard.helper.utils import format_hashrate
+from mining_dashboard.service.mining_verdict import mines_elsewhere
 
 
 def verdict_here(worker):
@@ -28,8 +29,30 @@ def window_cell(worker, rig_key, proxy_key, rig_label, proxy_label, prefer_rig):
     return value, "—" if value is None else format_hashrate(value), title
 
 
+def merged_rates(worker):
+    if worker.get("status") != "online" or mines_elsewhere(worker):
+        return None, None
+    rig = worker.get("telemetry_h60") if verdict_here(worker) else None
+    proxy_1m = worker.get("h60") or 0
+    proxy_10m = worker.get("h15") or 0
+    if rig is not None and rig > 0:
+        one = rig
+    elif proxy_1m > 0:
+        one = proxy_1m
+    else:
+        one = 0 if rig == 0 else None
+    return one, proxy_10m if proxy_10m > 0 else one
+
+
+def fleet_rate(workers):
+    counted = [w for w in workers if w.get("status") == "online" and not mines_elsewhere(w)]
+    rates = [rate for w in counted if (rate := merged_rates(w)[1]) is not None]
+    return sum(rates) if rates or not counted else None
+
+
 def worker_windows(worker):
-    out = {}
+    rate_1m, rate_10m = merged_rates(worker)
+    out = {"rate_1m": rate_1m, "rate_10m": rate_10m}
     for key, rig_key, rig_label, proxy_label, prefer_rig in (
         ("h60", "telemetry_h60", "60s", "1m", True),
         ("h15", "telemetry_h15", "15m", "10m", False),

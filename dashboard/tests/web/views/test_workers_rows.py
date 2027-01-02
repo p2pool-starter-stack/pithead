@@ -1,4 +1,7 @@
+import pytest
+
 from mining_dashboard.web.views.infra_views import build_workers
+from mining_dashboard.web.views.worker_windows import merged_rates
 
 
 class TestWorkerRows:
@@ -109,3 +112,25 @@ class TestWorkerRows:
             ]
         )
         assert len(rows) == 2
+
+
+@pytest.mark.parametrize(
+    "worker,expected",
+    [
+        ({"h60": 100, "h15": 200}, (100, 200)),
+        ({"h60": 0, "h15": 0, "telemetry_h60": 300}, (300, 300)),
+        ({"h60": 100, "h15": 200, "telemetry_h60": 300}, (300, 200)),
+        ({"h60": 100, "h15": 0, "telemetry_h60": None}, (100, 100)),
+        ({"h60": 0, "h15": 0}, (None, None)),
+        ({"h60": 0, "h15": 0, "telemetry_h60": 0}, (0, 0)),
+        ({"h60": 0, "h15": 200, "telemetry_h60": 0}, (0, 200)),
+        ({"status": "offline", "h60": 100, "h15": 200}, (None, None)),
+        ({"mining": {"state": "on_backup"}, "h60": 100, "telemetry_h60": 300}, (None, None)),
+        ({"mining": {"state": "unknown"}, "h60": 0, "telemetry_h60": 300}, (None, None)),
+        ({"mining": {"state": "unknown"}, "h60": 100, "telemetry_h60": 300}, (100, 100)),
+        ({"mining": {"state": "api_unreachable"}, "h60": 100, "h15": 200}, (100, 200)),
+    ],
+)
+def test_merged_rates(worker, expected):
+    base = {"status": "online", "mining": {"state": "mining_here"}}
+    assert merged_rates({**base, **worker}) == expected

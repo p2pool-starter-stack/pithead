@@ -15,43 +15,69 @@ const platforms = {
   "diy-readonly": { control_enabled: false, os_update: null },
 };
 
-test("offline and silent rigs never read as a healthy zero; unmanaged mining rigs are quiet", () => {
-  assert.deepEqual(
-    (({ status, note, attention, hashrate }) => ({ status, note, attention, hashrate }))(rigView({ name: "a", status: "offline", h60: 0, adopted: true })),
-    { status: "Offline", note: null, attention: true, hashrate: "Offline" },
-  );
-  const silent = rigView({ name: "b", status: "online", h60: 0, adopted: true });
-  assert.equal(silent.hashrate, "Unavailable");
-  assert.equal(silent.note, "Hashrate unavailable");
-  assert.equal(silent.attention, true);
-  assert.equal(rigView({ name: "c", status: "online", h60: "bad" }).hashrate, "Unavailable");
-  const unmanaged = rigView({ name: "d", status: "online", h60: 2500, adopted: false });
-  assert.deepEqual([unmanaged.status, unmanaged.note, unmanaged.attention, unmanaged.hashrate], ["Mining", "unmanaged", false, "2.50 kH/s"]);
-  assert.equal(rigView({ name: "f", status: "online", h60: 0 }).note, "Hashrate unavailable · unmanaged");
-  const behind = rigView({ name: "e", status: "online", h60: 2500, adopted: true, rigforge: { version: "0.9.0" }, rigforge_update: { available: true, latest: "1.0.0" } });
+const rig = (extra) => ({ name: "a", status: "online", adopted: true, ...extra });
+const view = (extra) => {
+  const { status, note, attention, oneMinute, tenMinute, reporting } = rigView(rig(extra));
+  return [status, note, attention, oneMinute, tenMinute, reporting];
+};
+
+test("rig cells read the merged 1m and 10m rates and never show a false zero", () => {
+  assert.deepEqual(view({ rate_1m: 2500, rate_10m: 2400 }), ["Mining", null, false, "2.50 kH/s", "2.40 kH/s", true]);
+  assert.deepEqual(view({ rate_1m: 0, rate_10m: 2400 }), ["Mining", null, false, "—", "2.40 kH/s", true]);
+  assert.deepEqual(view({ rate_1m: null, rate_10m: 2400 }), ["Mining", null, false, "—", "2.40 kH/s", true]);
+  assert.deepEqual(view({ rate_1m: 0, rate_10m: 0 }), ["Mining", null, true, "0.00 H/s", "0.00 H/s", false]);
+  assert.deepEqual(view({ rate_1m: null, rate_10m: null }), ["Mining", "Hashrate unavailable", true, "Unavailable", "Unavailable", false]);
+  assert.deepEqual(view({ status: "offline", rate_1m: null }), ["Offline", null, true, "—", "—", false]);
+  assert.equal(rigView(rig({ rate_1m: 2500, adopted: false })).note, "unmanaged");
+  const behind = rigView(rig({ rate_1m: 2500, rigforge: { version: "0.9.0" }, rigforge_update: { available: true, latest: "1.0.0" } }));
   assert.deepEqual([behind.status, behind.attention, behind.version, behind.latest], ["Behind", true, "0.9.0", "1.0.0"]);
 });
 
-test("a healthy rig with an empty proxy minute reads its own rate, then the proxy's 10-minute rate", () => {
-  const own = rigView({ name: "a", status: "online", h60: 0, h15: 0, telemetry_h60: 36000, api_ok: true, adopted: true });
-  assert.deepEqual([own.reporting, own.note, own.attention, own.rate], [true, null, false, 36000]);
-  assert.equal(rigView({ name: "b", status: "online", h60: 0, h15: 2400, adopted: true }).rate, 2400);
+test("each rate source case renders from the server's merged pair", () => {
+  const cases = {
+    "proxy only": [{ rate_1m: 100, rate_10m: 200 }, "100.00 H/s", "200.00 H/s"],
+    "rig only": [{ rate_1m: 300, rate_10m: 300 }, "300.00 H/s", "300.00 H/s"],
+    "both fresh": [{ rate_1m: 300, rate_10m: 200 }, "300.00 H/s", "200.00 H/s"],
+    "rig stale": [{ rate_1m: 100, rate_10m: 100, mining: { state: "unknown" } }, "100.00 H/s", "100.00 H/s"],
+    neither: [{ rate_1m: null, rate_10m: null }, "Unavailable", "Unavailable"],
+    offline: [{ status: "offline", rate_1m: null, rate_10m: null }, "—", "—"],
+    "younger than the proxy window": [{ rate_1m: 100, rate_10m: 100 }, "100.00 H/s", "100.00 H/s"],
+  };
+  for (const [name, [input, one, ten]] of Object.entries(cases)) {
+    const row = rigView(rig(input));
+    assert.deepEqual([row.oneMinute, row.tenMinute], [one, ten], name);
+  }
+});
+
+test("each Machines row shows its 1m and 10m rates", () => {
+  const workers = [{ name: "a", status: "online", adopted: true, rate_1m: 100, rate_10m: 200 }];
+  const out = render(MachinesPage, { state: { ...platforms["diy-login"], workers } });
+  assert.match(out, /rig-window">1m<\/span>\s*100\.00 H\/s/);
+  assert.match(out, /rig-window">10m<\/span>\s*200\.00 H\/s/);
+});
+
+test("a rig whose verdict says another pool is not mining here and keeps its state", () => {
+  for (const [state, status] of [["on_backup", "On backup pool"], ["not_connected", "Not connected"]]) {
+    const worker = rig({ rate_1m: 9000, rate_10m: 9000, mining: { state } });
+    assert.deepEqual(view(worker), [status, null, true, "—", "—", false]);
+    assert.equal(rigSummary([worker]), "0 of 1 mining");
+  }
 });
 
 test("rigs order attention first then name, stable for duplicate names, with find and sort", () => {
   const workers = [
-    { name: "zeta", status: "online", h60: 10, adopted: true, marker: 0 },
-    { name: "dup", status: "online", h60: 30, adopted: true },
-    { name: "alpha", status: "offline", h60: 0 },
-    { name: "dup", status: "online", h60: 20, adopted: true },
-    { name: "beta", status: "online", h60: 5, adopted: true, rigforge_update: { available: true } },
+    { name: "zeta", status: "online", rate_1m: 10, adopted: true, marker: 0 },
+    { name: "dup", status: "online", rate_1m: 30, adopted: true },
+    { name: "alpha", status: "offline" },
+    { name: "dup", status: "online", rate_1m: 20, adopted: true },
+    { name: "beta", status: "online", rate_1m: 5, adopted: true, rigforge_update: { available: true } },
   ];
   assert.deepEqual(rigRows(workers).map((row) => [row.name, row.index]), [["alpha", 2], ["beta", 4], ["dup", 1], ["dup", 3], ["zeta", 0]]);
   assert.deepEqual(rigRows(workers, { sort: "hashrate" }).map((row) => row.index), [1, 3, 0, 4, 2]);
   assert.deepEqual(rigRows(workers, { find: " DU " }).map((row) => row.index), [1, 3]);
   assert.deepEqual(rigRows(null), []);
   assert.equal(rigSummary(workers), "4 of 5 mining");
-  assert.equal(rigSummary([...workers, { name: "silent", status: "online", h60: 0, adopted: true }]), "4 of 6 mining");
+  assert.equal(rigSummary([...workers, { name: "silent", status: "online", rate_1m: 0, adopted: true }]), "4 of 6 mining");
   assert.deepEqual(rigRows(workers).filter((row) => row.name === "dup").map((row) => row.key), ["0:dup", "1:dup"]);
   assert.equal(findRig(workers, "dup", 1), workers[3]);
   assert.equal(findRig([workers[3], workers[1]], "dup", 1), workers[1]);
@@ -107,7 +133,7 @@ test("copy writes the pool address and password, and an expired session hides th
   assert.match(render(Loaded, { writable: false, connection: { url: "u", password_set: false } }), /Copy rig settings/);
 });
 
-test("platform fixtures: appliance offers Also mine on this box, DIY never, and no Update all slot", () => {
+test("platform fixtures: appliance offers Also mine on this box, DIY never, and no Update all control without a plan", () => {
   for (const [platform, extra] of Object.entries(platforms)) {
     const out = render(MachinesPage, { state: { ...extra, workers: rigFleet(2) } });
     assert.equal(/Also mine on this box/.test(out), platform === "appliance", platform);
@@ -144,7 +170,7 @@ const detail = (extra = {}) => ({
   hashrate_history: { hashrate: [{ x: 1000, y: 100 }, { x: 2000, y: 300 }, { x: 3000, y: 0 }], markers: [{ x: 1500 }] },
   history: [{ ts: 1 }], hashrate_by_config: [{ version: 1 }], ...extra,
 });
-const inspect = (extra = {}, worker = { name: "rig", status: "online", h60: 100, adopted: true, accepted_str: "7", rejected_str: "1" }) =>
+const inspect = (extra = {}, worker = { name: "rig", status: "online", rate_1m: 100, adopted: true, accepted_str: "7", rejected_str: "1" }) =>
   renderToString(html`<${Ready} name="rig" writable=${extra.writable ?? true} shared=${extra.shared ?? 1} worker=${worker} detail=${detail(extra)} />`);
 
 test("the inspector shows health outside Advanced and no chart ranges or change history", () => {
@@ -235,10 +261,10 @@ test("a poll refreshes the inspector quietly, never over an edit, and an adopt k
 
 test("a destination names one rig: first match wins, unknown and empty name nothing", () => {
   const workers = [
-    { name: "zeta", status: "online", h60: 10, adopted: true },
-    { name: "dup", status: "online", h60: 30, adopted: true },
-    { name: "alpha", status: "offline", h60: 0 },
-    { name: "dup", status: "online", h60: 20, adopted: true },
+    { name: "zeta", status: "online", rate_1m: 10, adopted: true },
+    { name: "dup", status: "online", rate_1m: 30, adopted: true },
+    { name: "alpha", status: "offline" },
+    { name: "dup", status: "online", rate_1m: 20, adopted: true },
   ];
   assert.equal(destinationRow(workers, "alpha").index, 2);
   assert.equal(destinationRow(workers, "dup").index, 1);
@@ -250,7 +276,7 @@ test("a destination names one rig: first match wins, unknown and empty name noth
 
 test("a worker destination opens that rig once, an unknown name opens nothing, leaving re-arms it", () => {
   const state = { control_enabled: true, os_update: null, workers: [
-    { name: "rig-a", status: "online", h60: 1000, adopted: true },
+    { name: "rig-a", status: "online", rate_1m: 1000, adopted: true },
     { name: "rig-b", status: "offline", h60: null },
   ] };
   const page = new MachinesPage({ state: null, worker: "rig-b" });

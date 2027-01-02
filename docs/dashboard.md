@@ -142,18 +142,41 @@ the card hides a set password and its Copy until you sign in again.
 
 On the appliance, with the settings editor on and the session connected, **Also mine on this box**
 opens the host's `local_miner.enabled` setting through the same preview, typed confirmation and
-apply-result contract as the Earnings controls. DIY hosts do not show it. **Update all rigs** is not
-built yet: the rolling upgrade belongs to
-[#3823](https://github.com/p2pool-starter-stack/pithead/issues/3823), and until then the per-rig
-upgrade sits in the inspector's Advanced section.
+apply-result contract as the Earnings controls. DIY hosts do not show it.
 
-The rig list shows each rig's name, status and 1-minute hashrate. The statuses are **Mining**,
-**Offline** and **Behind**, where Behind means a newer RigForge release is available. A rig the
-stack does not manage still reads Mining, with a quiet **unmanaged** tag. An offline rig, or an
-online rig that reports no hashrate, says so instead of showing zero. Rigs that need attention
-(offline, behind or not reporting) come first, then the rest by name. Duplicate names keep their
-host order. The headline counts only rigs reporting hashrate as mining. On a phone each rig is a
-single-column card. The list renders every rig without paging. The 100-rig browser fixture asserts
+**Update all rigs to <version>** sits above the rig list. It shows only when the settings editor is
+on, the session is connected, and at least one managed rig is behind the latest RigForge release; it
+names that release. It opens one review dialog that lists each rig with the version it runs, and
+lists the rigs that cannot take the upgrade with the reason (offline, not managed, control API
+unreachable) instead of skipping them. **Start update** sends only the reviewed version to
+`POST /api/control/worker-upgrade-all`; a changed release, no rig behind, or a run already in
+progress is refused with the reason shown. While a run is going the control is hidden and a
+progress list shows each rig's outcome as the host settles it: **Upgraded**, **Already current**,
+**Retry later**, **Rolled back**, **Rejected** or **Failed**. An accepted request that the rig is
+still rebuilding reads **Requested, not confirmed done**, never done. The list is read from the
+newest run on the host, so it survives navigation and a reload, and a finished run stays visible
+for a day. The per-rig upgrade stays in the inspector's Advanced section.
+
+The rig list shows each rig's name, status, and 1-minute and 10-minute hashrate. The statuses are
+**Mining**, **Offline**, **Behind** (a newer RigForge release is available), **On backup pool** and
+**Not connected** (the rig's own report says its miner is not mining on this Pithead). A rig the
+stack does not manage still reads Mining, with a quiet **unmanaged** tag.
+
+The server picks each rate once per rig, and the list does not say where it came from. The 1-minute
+value is the rig's own 60-second reading when its API answered, it is mining on this Pithead and the
+reading is above zero; otherwise it is the proxy's 1-minute rate. The 10-minute value is the proxy's
+10-minute rate, or the 1-minute value while the proxy has none. A rig that is offline, on a backup
+pool or not connected shows a dash and is not counted as mining or in the Overview total. A rig with
+a rate in one window shows a dash in the other rather than zero. **0.00 H/s** appears only when the
+rig itself reports zero and no proxy rate exists, and **Unavailable** only when no source has a
+value. The Overview total is the sum of the 10-minute values. The list has no 24-hour column: the
+rig's API has no 24-hour window, and the proxy's 24-hour rate reads zero or partial for a rig seen
+for less than a day. The inspector shows the 24-hour average from recorded history.
+
+Rigs that need attention (offline, behind, elsewhere or not reporting) come first, then the rest by
+name. Duplicate names keep their host order. The headline counts only rigs reporting hashrate as
+mining. On a phone each rig is a card with the two rates side by side. The list renders every rig
+without paging. The 100-rig browser fixture asserts
 that it fits 375 px without horizontal scroll and records the time from opening the page to the
 last rig appearing.
 The list's **Advanced** section holds find, sort (attention first, name or hashrate), and a
@@ -185,8 +208,16 @@ inspector when the page loads; a name no rig reports shows the list as normal. C
 that a destination link opened returns focus to the page title, and navigating away closes it —
 but while an edit is unsaved or an apply runs, the inspector counts as an unsaved change, so
 browser Back asks first and keeps the dialog, exactly like the inspector's own Close guards.
-The inspector shows no chart ranges and no per-rig change history. **Restart** is not offered:
-no rig restart verb exists yet ([#3825](https://github.com/p2pool-starter-stack/pithead/issues/3825)).
+**Restart** appears in Advanced for an adopted rig that reports a fresh RigForge feed from
+v1.20.0 or newer, the first release with a restart verb; a rig on an older release, or one whose
+feed has gone stale, shows no Restart. **Restart rig…** asks for a confirmation, and the miner
+then stops hashing for about a minute. The panel shows the rig's settled answer (applied, failed,
+rejected or throttled), not that the request was accepted; past the host runner's 90-second poll
+it says the restart is still running on the rig. Unsaved config edits are kept, and the panel
+stays up with its outcome even if the rig's feed goes quiet while it restarts. A rig that shares its
+rig id with another machine is refused. The restart is recorded in the rig's change history once it
+settles, so the dashboard recognises the change as its own. Close is not held while a restart runs. The inspector
+shows no chart ranges and no per-rig change history.
 
 ## Overview in the lean preview
 

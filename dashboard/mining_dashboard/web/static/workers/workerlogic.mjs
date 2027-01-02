@@ -197,6 +197,10 @@ export function markerLabel(row) {
     if (row.status === "noop") return `Upgrade to ${version}: rig already current`;
     return `Upgrade to ${version}: ${row.status}` + (row.reason ? ` — ${row.reason}` : "");
   }
+  if (row.type === "restart") {
+    if (row.status === "applied") return "Restarted";
+    return `Restart ${row.status}` + (row.reason ? ` — ${row.reason}` : "");
+  }
   const keys = Object.keys(changes);
   const changed = keys.length ? keys.join(", ") : "config";
   if (row.status === "applied") return `Applied: ${changed}`;

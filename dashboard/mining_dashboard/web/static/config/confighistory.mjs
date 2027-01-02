@@ -33,9 +33,11 @@ export function HistoryRow({ row }) {
   const changed =
     row.type === "upgrade"
       ? `upgrade → ${row.changes?.version || "?"}`
-      : keys.length
-        ? keys.join(", ")
-        : "—";
+      : row.type === "restart"
+        ? "restart"
+        : keys.length
+          ? keys.join(", ")
+          : "—";
   return html`
     <tr>
         <td class="text-xs text-muted">${row.applied_at || ""}</td>

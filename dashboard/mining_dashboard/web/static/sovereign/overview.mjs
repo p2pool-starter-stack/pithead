@@ -1,6 +1,6 @@
 import { Component, html } from "../app/preact.mjs";
 import { verdictText } from "../system/osverdict.mjs";
-import { rigRate } from "./machines-model.mjs";
+import { rigSummary } from "./machines-model.mjs";
 import { OverviewChart } from "./overview-chart.mjs";
 import {
   activityEntries,
@@ -85,9 +85,6 @@ function value(field) {
 export function Overview({ state, connected, range, window, onRange, onWindow, fetchFn }) {
   const readings = state?.overview;
   const workers = state?.workers || [];
-  const mining = workers.filter(
-    (worker) => worker.status === "online" && rigRate(worker) > 0,
-  ).length;
   const last = state?.overview?.last_payout;
   const issues = attention(state);
   const fresh = snapshotFresh(state, connected);
@@ -100,7 +97,7 @@ export function Overview({ state, connected, range, window, onRange, onWindow, f
       <article class="panel"><h2>Shares found</h2><strong>${value(readings?.shares_found)}</strong><p>Current P2Pool process counter; not a promised payout.</p></article>
       <article class="panel"><h2>Last payout</h2><strong>${last ? `${(last.amount / 1e12).toFixed(6)} XMR` : UNAVAILABLE}</strong><p>${last ? new Date(last.ts * 1000).toLocaleString() : "No confirmed payout reading; enable tracking in Advanced."}</p><a href=${link("earnings", "payout")}>Payout tracking</a></article>
     </div>
-    <p><a href=${link("machines")}>Rigs · ${workers.length ? `${mining} of ${workers.length} mining` : "No rigs reported"}</a></p>
+    <p><a href=${link("machines")}>Rigs · ${workers.length ? rigSummary(workers) : "No rigs reported"}</a></p>
     <p>Nodes · Monero ${value(state?.sync?.monero?.state)}${readings?.tari_enabled ? ` · Tari ${value(state?.sync?.tari?.state)}` : ""}</p>
     <p>This machine · ${readings?.system_available ? `CPU ${readings.system_fields?.includes("cpu_percent") ? value(state?.system?.cpu?.percent) : UNAVAILABLE} · RAM ${readings.system_fields?.includes("memory") ? value(state?.system?.mem?.percent) : UNAVAILABLE} · Disk ${readings.system_fields?.includes("disk") ? value(state?.system?.disk?.percent) : UNAVAILABLE}` : UNAVAILABLE}</p>
     ${readings?.hugepages_available ? html`<p>HugePages · ${value(state?.system?.hugepages?.status)} · ${value(state?.system?.hugepages?.value)}</p>` : null}

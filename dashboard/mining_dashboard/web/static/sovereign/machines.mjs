@@ -1,5 +1,6 @@
 import { Component, html } from "../app/preact.mjs";
 import { EarningsControl } from "./earnings-control.mjs";
+import { FleetUpgrade } from "./machines-fleet.mjs";
 import { RigInspector } from "./machines-inspector.mjs";
 import {
   destinationRow,
@@ -113,6 +114,7 @@ export class MachinesPage extends Component {
           : null
       }
       <section class="panel" aria-labelledby="rigs-title"><h2 id="rigs-title">Rigs</h2>
+        <${FleetUpgrade} controlEnabled=${state.control_enabled === true} writable=${writable} />
         <p>${workers.length ? rigSummary(workers) : "No rigs have connected yet. Copy the rig settings above into your miner and it appears here."}</p>
         ${
           workers.length
@@ -134,7 +136,8 @@ export class MachinesPage extends Component {
             }}>
             <span class="rig-name">${row.name}</span>
             <span class="rig-status">${row.status}${row.note ? html` <span class="rig-note">${row.note}</span>` : null}</span>
-            <span class="rig-rate">${row.hashrate}</span>
+            <span class="rig-rate"><span class="rig-window">1m</span> ${row.oneMinute}</span>
+            <span class="rig-rate"><span class="rig-window">10m</span> ${row.tenMinute}</span>
             ${shares ? html`<span class="rig-extra">Accepted ${row.accepted ?? "unavailable"} · rejected ${row.rejected ?? "unavailable"} · ${row.version ? `RigForge ${row.version}` : "version not reported"}</span>` : null}
           </button></li>`,
         )}</ul>`

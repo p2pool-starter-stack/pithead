@@ -226,6 +226,22 @@ class TestFleetUpgradeStart:
         assert fleet_client.sent == []
         assert fleet_client.sm.get_worker_config_history("rig-a") == []
 
+    async def test_a_started_run_is_reported_before_the_host_writes_it(self, fleet_client):
+        old = str(uuid.uuid4())
+        _write_result(
+            fleet_client.spool, old, {"action": "worker-upgrade-all", "status": "completed"}
+        )
+        started = await (
+            await fleet_client.post(
+                "/api/control/worker-upgrade-all",
+                json={"version": "v1.15.0"},
+                headers=CONTROL_HEADERS,
+            )
+        ).json()
+        run = (await (await fleet_client.get("/api/control/worker-upgrade-all")).json())["run"]
+        assert (run["id"], run["status"]) == (started["id"], "running")
+        assert [r["name"] for r in run["rigs"]] == ["rig-a", "rig-b"]
+
     async def test_a_second_click_before_the_host_answers_is_a_conflict(self, fleet_client):
         assert (await self._post(fleet_client)).status == 202
         assert (await self._post(fleet_client)).status == 409
