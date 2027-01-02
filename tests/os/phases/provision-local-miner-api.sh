@@ -84,7 +84,7 @@ for _ in $(seq 1 "${LM_TRIES:-20}"); do
     echo "lm-stage probe"
     out=$(timeout 120 podman run --rm --network host --user 1000:1000 --env-file "$envf" \
         --volumes-from dashboard -v "$py":/probe.py:ro --entrypoint python3 "$img" /probe.py 2>&1 | tail -n 1)
-    case "$out" in *\"api_ok\":\ null*) ;; *\"row\":\ \{*) break ;; esac
+    case "$out" in *\"api_ok\":\ null* | *\"api_ok\":\ false*) ;; *\"row\":\ \{*) break ;; esac
     sleep 6
 done
 echo "lm-ps $(podman ps -a --format "{{.Names}}:{{.Status}}" | tr "\n" " ")"

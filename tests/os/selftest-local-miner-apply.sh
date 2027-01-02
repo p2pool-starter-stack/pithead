@@ -14,7 +14,7 @@ cat >"$fixture/stack/pithead" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 [ -n "${PITHEAD_LOCK_HELD:-}" ]
-! flock -n .pithead.lock true
+if flock -n .pithead.lock true; then exit 24; fi
 if [ "${OMIT_CONVERGENCE:-0}" != 1 ]; then
     if [ "$(jq -r '.local_miner.enabled' config.json)" = true ]; then
         echo active >"$FIXTURE_ROOT/active"

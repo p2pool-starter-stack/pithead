@@ -19,7 +19,7 @@ restored_miner_matches() {
 cleanup() {
     local rc=$?
     trap - EXIT
-    if locked_apply "$fixture/config.json" "$fixture/restore.log" && restored_miner_matches; then
+    if locked_apply "$fixture/restore.log" cat "$fixture/config.json" && restored_miner_matches; then
         printf '%s\n' 'local-miner: original configuration restored'
         rm -rf -- "$fixture"
     else
@@ -34,8 +34,7 @@ restored_miner_matches
 boot=$(cat /proc/sys/kernel/random/boot_id)
 env_before=$(sha256sum .env)
 for enabled in false true; do
-    jq --argjson enabled "$enabled" '.local_miner.enabled = $enabled' config.json >"$fixture/next.json"
-    locked_apply "$fixture/next.json" "$fixture/apply.log"
+    locked_apply "$fixture/apply.log" jq --argjson enabled "$enabled" '.local_miner.enabled = $enabled' config.json
     grep -Fq 'No configuration changes detected' "$fixture/apply.log"
     [ "$(sha256sum .env)" = "$env_before" ]
     [ "$(cat /proc/sys/kernel/random/boot_id)" = "$boot" ]

@@ -11,8 +11,7 @@ source "${BASH_SOURCE[0]%/*}/lib/ssh-locked.sh"
 
 APPROVAL_RESTORE_SNAPSHOT=""
 
-# Keep this above the dashboard's 30-second answer window so a 202 response still carries the id.
-dashboard_control_post() { # <route> <json-body> [timeout]; keeps secrets out of curl's argv
+dashboard_control_post() {
     local cap=45
     [ -z "${3:-}" ] || cap="$3"
     printf '%s' "$2" | dashboard_curl -sSk -m "$cap" -H 'Content-Type: application/json' \

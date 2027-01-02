@@ -132,10 +132,11 @@ local_node_login_edit() { # <config-path> <env-key> <value> <label>
 }
 
 reserved_node_clearnet_fixture() {
+    OS_LOCKED_REASON='the control spool never drained'
     _control_requests_drained || return 1
+    _control_runner_ready || return 1
     _ssh_locked 'set -euo pipefail
-jq ".p2pool.clearnet = true" config.json >config.json.os2333-clearnet
-chmod 600 config.json.os2333-clearnet
+(umask 077 && jq ".p2pool.clearnet = true" config.json >config.json.os2333-clearnet)
 mv config.json.os2333-clearnet config.json
 ./pithead apply -y
 jq -e ".p2pool.clearnet == true" config.json >/dev/null'
@@ -196,7 +197,7 @@ _reserved_node_regressions() {
     }
 
     reserved_node_clearnet_fixture || {
-        bad "reserved-node fixture could not set p2pool.clearnet host-side"
+        bad "reserved-node fixture could not set p2pool.clearnet host-side ($OS_LOCKED_REASON)"
         return 1
     }
     live=$(sensitive_live_config) || {

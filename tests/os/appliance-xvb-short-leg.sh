@@ -84,7 +84,7 @@ _xvb_short_no_route() {
 
 _xvb_short_set_on() {
     SSH_TIMEOUT=780 _ssh_locked 'set -eu
-jq -c ".xvb.enabled = true" config.json >config.json.xvb-short
+(umask 077 && jq -c ".xvb.enabled = true" config.json >config.json.xvb-short)
 mv config.json.xvb-short config.json
 ./pithead apply -y'
 }

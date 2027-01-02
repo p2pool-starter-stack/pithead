@@ -41,7 +41,7 @@ phase_provision_lan_guard() { # <phase-rc>
     local apply_rc=0
     # shellcheck disable=SC2016
     _ssh_locked 'set -eu
-jq -c ".monero.rpc_lan_access = true | .monero.zmq_lan_access = true | .tari.grpc_lan_access = true" config.json >config.json.lan-test
+(umask 077 && jq -c ".monero.rpc_lan_access = true | .monero.zmq_lan_access = true | .tari.grpc_lan_access = true" config.json >config.json.lan-test)
 mv config.json.lan-test config.json
 rc=0
 ./pithead apply -y >lan-guard-apply.log 2>&1 || rc=$?

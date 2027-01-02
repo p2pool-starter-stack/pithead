@@ -21,7 +21,7 @@ restore() {
     trap - EXIT ERR
     rm -f "$control/tor-newnym-budget"
     docker compose restart tor >"$work/restore-restart.log" 2>&1 || restored=1
-    locked_apply "$work/config.json" "$work/restore.log" || restored=1
+    locked_apply "$work/restore.log" cat "$work/config.json" || restored=1
     if [ "$rc" != 0 ] || [ "$restored" != 0 ]; then
         for logfile in "$work"/*.log; do
             [ -f "$logfile" ] || continue
@@ -43,8 +43,7 @@ backup_count() {
     find "$data" -maxdepth 1 -name 'state.backup.*' -type f | wc -l
 }
 stage=configure-enabled
-jq '.tor.auto_heal=true' config.json >"$work/next-config"
-locked_apply "$work/next-config" "$work/apply.log"
+locked_apply "$work/apply.log" jq '.tor.auto_heal=true' config.json
 ! saturated "$data/state"
 before=$(backup_count)
 stage=spend-newnym-budget

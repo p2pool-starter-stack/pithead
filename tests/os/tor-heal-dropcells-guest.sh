@@ -29,7 +29,7 @@ restore() {
         restored=1
     fi
     docker compose start tor >"$work/restore-start.log" 2>&1 || restored=1
-    locked_apply "$work/config.json" "$work/restore.log" || restored=1
+    locked_apply "$work/restore.log" cat "$work/config.json" || restored=1
     if [ "$rc" != 0 ] || [ "$restored" != 0 ]; then
         for logfile in "$work"/*.log "$work"/timeline; do
             [ -f "$logfile" ] || continue
@@ -45,8 +45,7 @@ trap restore EXIT
 tor_started() { docker inspect -f '{{.State.StartedAt}}' tor; }
 tor_ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' tor | awk '{print $1}'; }
 stage=configure-enabled
-jq '.tor.auto_heal=true' config.json >"$work/next-config"
-locked_apply "$work/next-config" "$work/apply.log"
+locked_apply "$work/apply.log" jq '.tor.auto_heal=true' config.json
 docker exec tor /usr/local/bin/tor-healthcheck.sh
 stage=install-drop-rules
 ip=$(tor_ip)

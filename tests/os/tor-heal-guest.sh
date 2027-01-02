@@ -31,7 +31,7 @@ restore() {
         restored=1
     fi
     docker compose start tor >"$work/restore-start.log" 2>&1 || restored=1
-    locked_apply "$work/config.json" "$work/restore.log" || restored=1
+    locked_apply "$work/restore.log" cat "$work/config.json" || restored=1
     if [ "$rc" != 0 ] || [ "$restored" != 0 ]; then
         for logfile in "$work"/*.log; do
             [ -f "$logfile" ] || continue
@@ -79,9 +79,8 @@ saturated() {
         ! grep -q '^CircuitBuildTimeBin ' "$1"
 }
 configure() {
-    jq --argjson enabled "$1" --arg webhook "http://$gateway:18918/" \
-        '.tor.auto_heal=$enabled | .notifications.webhooks=[$webhook]' config.json >"$work/next-config"
-    locked_apply "$work/next-config" "$work/apply.log"
+    locked_apply "$work/apply.log" jq --argjson enabled "$1" --arg webhook "http://$gateway:18918/" \
+        '.tor.auto_heal=$enabled | .notifications.webhooks=[$webhook]' config.json
 }
 write_poison() {
     awk '!/^CircuitBuild/ && !/^TotalBuildTimes /' "$work/original-state" >"$data/state"

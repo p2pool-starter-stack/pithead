@@ -80,7 +80,7 @@ phase_provision_tari_wallet() {
         return 0
     }
     if ! _ssh_locked "set -eu
-jq -c '$(tari_wallet_swap_filter)' config.json >config.json.tari-wallet-test
+(umask 077 && jq -c '$(tari_wallet_swap_filter)' config.json >config.json.tari-wallet-test)
 mv config.json.tari-wallet-test config.json
 ./pithead apply -y"; then
         bad "Tari wallet: ./pithead apply -y did not accept a view key and spend key"

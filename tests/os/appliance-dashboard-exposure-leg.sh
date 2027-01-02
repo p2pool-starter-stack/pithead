@@ -151,7 +151,7 @@ phase_provision_dashboard_onion_exposure() {
         return
     }
     if ! _ssh_locked 'set -eu
-jq -c ".dashboard.onion.enabled = true" config.json >config.json.onion-test
+(umask 077 && jq -c ".dashboard.onion.enabled = true" config.json >config.json.onion-test)
 mv config.json.onion-test config.json
 ./pithead apply -y'; then
         bad "onion exposure: ./pithead apply -y did not accept the onion-enabled config"
