@@ -26,15 +26,15 @@ capture_launch() {
     rm -f "$PREPARE_FILE"
     (
         exec </dev/null
-        # shellcheck disable=SC2034 # read by the eval'd real run_harness
+        # shellcheck disable=SC2034
         MODE="${CAPTURE_E2E_MODE:-matrix}" BORROW_MINER=0 WORKERS=1 BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e RESTORE_DIR=/srv/code/pithead SCENARIO="" RIG_LOCK_WAIT="${3:-}"
-        # shellcheck disable=SC2034 # read by the eval'd real run_harness
+        # shellcheck disable=SC2034
         HARNESS_PHASE_ARGS=" --rotate-onion" ROTATE_FIXTURE_ATTESTATION=/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3
-        # shellcheck disable=SC2034 # read by the eval'd real run_harness
+        # shellcheck disable=SC2034
         REMOTE_NODE_ARGS=() REMOTE_NODE_HOSTS=()
-        # shellcheck disable=SC2034 # read by the eval'd real run_harness
+        # shellcheck disable=SC2034
         IT_RIG_TOKEN=tok IT_RIG_ROLLBACK_CHANGES="$1" IT_RIG_POOLS_PROBE="$2"
-        # shellcheck disable=SC2034 # read by the eval'd real run_harness
+        # shellcheck disable=SC2034
         RIG_LOCK_PARENT_ACTOR=actor RIG_LOCK_PARENT_NONCE=0123456789abcdef0123456789abcdef
         log() { :; }
         step() { printf '%s\n' "$*" >>"$STEP_FILE"; }
@@ -42,7 +42,7 @@ capture_launch() {
         ok() { :; }
         die() { exit 1; }
         harness_prepare() {
-            # shellcheck disable=SC2034 # read by the eval'd real run_harness
+            # shellcheck disable=SC2034
             HARNESS_STATE=/test/state
             : >"$PREPARE_FILE"
         }
