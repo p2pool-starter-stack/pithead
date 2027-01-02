@@ -133,6 +133,11 @@ class TorHistoryMixin:
                 )
             )
 
+    def _drop_cache_reading(self):
+        self.consensus_stale = False
+        self.consensus_age_sec = None
+        self._pending_history = None
+
     def _share_cooldown(self, result, now) -> bool:
         left = result.get("cooldown_sec")
         known = type(left) is int
@@ -153,12 +158,14 @@ class TorHistoryMixin:
             deferred = self._share_cooldown(answer, now)
             if answer.get("reason"):
                 logger.warning("Tor recovery reason read by the host: %s.", answer["reason"])
-            if answer.get("status") == "applied" or answer.get("attempted") is True:
-                self.consensus_stale = False
-                self.consensus_age_sec = None
+            untouched = answer.get("attempted") is False or answer.get("status") == "rejected"
+            if untouched:
+                self._refund_reset()
+            else:
+                self._drop_cache_reading()
             if trigger is not None:
                 self._finish_trigger(trigger, result, now, deferred)
-            elif result is not None and result.get("status") == "applied":
+            elif answer.get("status") == "applied":
                 self._recovery_step = "host-gated Tor state recovery"
                 self._recovery_notice = (
                     "Tor heal reset circuit state and guards through tor-recover; "
@@ -167,22 +174,17 @@ class TorHistoryMixin:
             else:
                 before = self._tor_started
                 await self._observe_tor_start()
-                restarted = before is not None and self._tor_started > before
-                detail = (result or {}).get("error", "host result unconfirmed")
-                self._recovery_step = "Tor state recovery unconfirmed"
+                started = before is not None and self._tor_started > before
+                detail = answer.get("error", "host result unconfirmed")
+                self._recovery_step = (
+                    "refused Tor state recovery" if untouched else "Tor state recovery unconfirmed"
+                )
                 outcome = (
                     f"Tor state recovery failed after the host restarted Tor: {detail}."
-                    if restarted
+                    if started and not untouched
                     else f"Tor state recovery refused or failed: {detail}."
                 )
-                follow_up = (
-                    "The next heal round restarts Tor."
-                    if not self._guard_rotated
-                    else "Tor is not restarted again after a guard rotation."
-                    if restarted
-                    else "Tor is not restarted after a guard rotation."
-                )
-                self._recovery_notice = f"{outcome} {follow_up}"
+                self._recovery_notice = f"{outcome} {self._after_reset(now, started, untouched)}"
         if self._recovery_notice is not None:
             logger.warning("%s", self._recovery_notice)
             if self._notify is not None and await self._notify(self._recovery_notice):
@@ -220,10 +222,7 @@ class TorHistoryMixin:
                 "if present, has outgoing peers."
             )
             return
-        attempted = (result or {}).get("attempted")
-        self._own_restart = attempted is True
-        if attempted is False:
-            self._disruptive.remove(self._recovery_requested_at)
+        self._own_restart = (result or {}).get("attempted") is True
         if deferred:
             minutes = int(self._stale_retry_at - now) // 60
             self._trigger_outcome = (

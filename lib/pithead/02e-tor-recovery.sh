@@ -218,23 +218,14 @@ tor_recover() {
     }
     state="$dir/state"
     stamp="$(env_get CONTROL_DIR)/tor-recovery-at"
-    [ ! -L "$stamp" ] || {
-        warn "Tor recovery refused: cooldown record is a symlink."
+    now=$(date +%s)
+    last=$(tor_recovery_record "$stamp") || last=
+    [[ "$last" =~ ^[0-9]+$ ]] || {
+        warn "Tor recovery refused: invalid cooldown record; it must be a regular file that holds a time."
         mutation_lock_release
         tor_recovery_refusal
         return 1
     }
-    now=$(date +%s)
-    last=0
-    if [ -f "$stamp" ]; then
-        read -r last <"$stamp"
-        [[ "$last" =~ ^[0-9]+$ ]] || {
-            warn "Tor recovery refused: invalid cooldown record."
-            mutation_lock_release
-            tor_recovery_refusal
-            return 1
-        }
-    fi
     if [ "$mode" = apply ] && [ $((now - last)) -lt "$TOR_RECOVERY_COOLDOWN_SEC" ]; then
         warn "Tor recovery refused: the persistent six-hour cooldown is active."
         mutation_lock_release
@@ -364,7 +355,7 @@ tor_recover() {
             if [ "$(docker inspect monerod --format '{{.State.Status}}' 2>/dev/null)" = created ]; then
                 docker compose start monerod || break
             fi
-            if ! docker inspect monerod >/dev/null 2>&1; then
+            if [ "$(tor_recovery_node_state monerod)" = absent ]; then
                 healthy=1
                 break
             fi

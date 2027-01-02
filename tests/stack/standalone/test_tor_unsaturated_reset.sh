@@ -50,7 +50,8 @@ docker() {
     'compose restart monerod') printf 'monerod\n' >>"$WORK/redials" && [ "${REDIAL_FAIL:-}" != monerod ] ;;
     'compose restart tari') printf 'tari\n' >>"$WORK/redials" && [ "${REDIAL_FAIL:-}" != tari ] ;;
     'inspect tari --format {{.State.Running}}') printf '%s\n' "${TARI_RUNNING:-true}" ;;
-    'inspect monerod') [ "${MONEROD_ABSENT:-0}" = 0 ] ;;
+    'inspect monerod --format {{.State.Running}}') [ "${MONEROD_ABSENT:-0}" = 0 ] && printf 'true\n' ;;
+    'ps -a --format {{.Names}}') printf 'tor\n' ;;
     *'.State.Running'*) if [ -e "$WORK/stopped" ]; then printf 'false\n'; else printf 'true\n'; fi ;;
     *'.State.Health.Status'*) printf 'healthy\n' ;;
     esac
@@ -361,10 +362,19 @@ echo "== the automatic path keeps the trigger and its evidence in the result and
     [ "$(evidence)" = "$stall" ]
     grep -qxF "$id applied $stall" <<<"$(audited)"
     grep -qxF " started $stall" <<<"$(audited)"
-    tor_recovery_circuit_status() { printf 'circuit-established=0 pending=40\n'; }
+    rm -f "$WORK/samples"
+    tor_recovery_circuit_status() {
+        if [ -e "$WORK/samples" ]; then printf 'circuit-established=1 pending=64 built=2\n'; else
+            : >"$WORK/samples"
+            printf 'circuit-established=0 pending=3 built=\n'
+        fi
+    }
     fresh_reset 600
     EGRESS=down control_process_request "$WORK/recover.json" "$WORK/control"
-    [ "$(evidence)" = 'circuits-pending - circuit-established 0 pending 40 in two readings and both clearnet targets failing' ]
+    wedge='circuits-pending - circuit-established 0 pending 3 then circuit-established 1 pending 64 in two readings 60 s apart and both clearnet targets failing'
+    [ "$(evidence)" = "$wedge" ]
+    grep -qxF "$id applied $wedge" <<<"$(audited)"
+    grep -qxF " started $wedge" <<<"$(audited)"
     fresh_reset $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
     EGRESS=up control_process_request "$WORK/recover.json" "$WORK/control"
     [[ "$(evidence)" =~ ^stale-consensus\ -\ cached\ consensus\ [0-9]+\ s\ old$ ]]

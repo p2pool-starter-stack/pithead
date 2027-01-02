@@ -193,19 +193,22 @@ async def test_peerless_time_before_egress_returned_is_not_reported_at_the_cap()
     assert host.submits == ["tor-heal-exhausted"]
 
 
-@pytest.mark.parametrize("attempted, slots", [(False, 0), (True, 1)])
+@pytest.mark.parametrize(
+    "answer, slots",
+    [
+        ({"status": "failed", "attempted": False, "cooldown_sec": 0}, 0),
+        ({"status": "rejected"}, 0),
+        ({"status": "failed", "attempted": True, "cooldown_sec": 0}, 1),
+    ],
+)
 async def test_only_a_reset_that_touched_tor_spends_a_slot_and_owns_its_restart(
-    attempted, slots, monkeypatch, caplog
+    answer, slots, monkeypatch, caplog
 ):
     tor = {"started_at": 100.0, "running": True}
     monkeypatch.setattr(tor_heal, "get_container_health", AsyncMock(return_value={"tor": tor}))
     host = Host(stale=True)
     read = host.result
-    host.result = lambda rid: (
-        {"status": "failed", "error": "host", "attempted": attempted, "cooldown_sec": 0}
-        if rid == "recover"
-        else read(rid)
-    )
+    host.result = lambda rid: answer if rid == "recover" else read(rid)
     healer, now, patches = make(host)
     with patches[0], patches[1], patches[2], caplog.at_level("INFO", logger="TorHeal"):
         await cycle(healer, now, 2)
@@ -214,7 +217,7 @@ async def test_only_a_reset_that_touched_tor_spends_a_slot_and_owns_its_restart(
         await cycle(healer, now, 2)
     assert len(healer._disruptive) == slots
     outside = [r for r in caplog.records if "outside the self-heal" in r.getMessage()]
-    assert bool(outside) is not attempted
+    assert bool(outside) is (slots == 0)
 
 
 async def test_a_reset_with_the_fourth_slot_is_not_reported_as_capped_on_the_old_reading():

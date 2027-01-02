@@ -23,8 +23,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   that was not applied or did not reconnect a node, the heal requests no further automatic reset for
   that node until it reports peers again, and each reset keeps only its own directory-cache backup and the newest other one. These resets share
   the outage ladder's 60-minute spacing, daily cap and host cooldown, alert once when the cap is spent,
-  and show their outcome in the node banner. A failed monerod or Tari re-dial fails the reset, and the
-  result and audit entry keep the trigger's evidence (#4261).
+  and show their outcome in the node banner. A reset the host refuses before touching Tor spends no
+  daily action, so an outage keeps its Tor restart. A monerod or Tari re-dial that fails, or that
+  Docker's state reading cannot confirm, fails the reset, and the result and audit entry keep the
+  trigger's evidence (#4261).
 - The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
   checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
   window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).

@@ -1108,14 +1108,17 @@ window: 5 minutes to the first NEWNYM, 15 minutes to any later one. A Healthchec
 When Tor has run for at least five minutes, bootstrap sits at 95% (`circuit_create`), `status/circuit-established` is 0 and a guard reads `up` (the first-hop refusal a relay's circuit-creation defence causes, #4121), the host sends `DROPGUARDS` over the control port instead of NEWNYM, draws on the same budget and audits it as `tor-dropguards`.
 The ladder has four rungs, each taken one per cooldown and only while the probes still fail: two
 NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container restart at least
-60 minutes after the reset. The
+60 minutes after the reset. A reset the host refused before touching Tor, or one that could not be
+submitted, is not a disruptive action: it leaves its place in the daily cap to the restart, which
+then follows after the 30-minute cooldown. The
 reset runs the host's gates (a reset reason, onion identity checks, the mutation lock and the
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
 is logged and alerted. When Docker reports Tor's start time, the alert says whether Tor started while the reset was pending: a refused reset
 leaves Tor untouched, while a reset that fails its final Monero peer check has already restarted Tor
 with the new state. Any Tor start between the request and its result counts as the heal's own, so it does not open a fresh outage
-window. Unless a guard rotation preceded the reset, the next round performs the restart, which also re-dials
-a running local Monero once Tor's start is confirmed. The reset and the restart share a cap of four
+window, unless the host says it refused the reset before touching Tor: that start came from outside the heal and opens one.
+Unless a guard rotation preceded the reset or the daily cap is spent, the next round performs the restart, which also re-dials
+a running local Monero once Tor's start is confirmed; the alert says which of these applies. The reset and the restart share a cap of four
 per rolling 24 hours. After a guard rotation the heal never restarts Tor, because that re-picks the same refusing state at
 the cost of a new circuit burst: it logs a warning and waits for egress. The one exception is the
 state reset: when the history reading is saturated (below), the third rung still requests
@@ -1206,7 +1209,8 @@ instance, three minutes apart, so a Tor stuck at 45% qualifies as well as one at
 A stale directory cache is its own reason, `stale-consensus`, and needs no egress failure: Tor
 refreshes `cached-microdesc-consensus` about hourly, so one more than 12 hours old means the
 directory is not refreshing even when clearnet probes pass and only onion peers (Tari, monerod)
-suffer. The Tor container applies the same fixed 12-hour test at start and
+suffer. A reading taken before Tor last started, or before a reset that may have touched Tor, is
+discarded, because that cache has since been moved aside or reloaded. The Tor container applies the same fixed 12-hour test at start and
 moves `cached-microdesc-consensus`, `cached-microdescs`, `cached-microdescs.new` and `cached-certs`
 to `stale-directory-cache/` before Tor starts, after a random wait of up to 30 seconds so a fleet
 does not reach the directory authorities together. Neither value is a setting. While
@@ -1246,7 +1250,9 @@ cap is spent. It does not count them as outage attempts.
 Every automatic reset keeps its trigger and evidence on the host: the request's result has a
 `reason`, and its control audit entry holds the same text under `keys`, which the Security view
 shows. A stalled bootstrap reads `bootstrap-stalled - bootstrap 45 percent with no circuit in two
-samples 180 s apart and both clearnet targets failing`. The text holds only fixed words and numbers.
+samples 180 s apart and both clearnet targets failing`. For a wedged control port the text quotes both
+readings in order, such as `circuit-established 0 pending 3 then circuit-established 1 pending 64 in
+two readings 60 s apart`. The text holds only fixed words and numbers.
 The host uses sudo for read-only access to Tor-owned state and identity keys.
 
 Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
@@ -1262,8 +1268,9 @@ six-hour cooldown.
 identity keys, backs up Tor's `state` (when one exists, for a reason other than a saturated
 history) and the four directory-cache files above (an explicit list, never a glob), and restarts
 Tor. It re-dials a running local Monero
-and Tari after the actual restart; if either re-dial fails, the reset is reported as failed and the
-warning names the node to restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
+and Tari after the actual restart; if either re-dial fails, or Docker cannot say whether the node
+runs, the reset is reported as failed and the warning names the node to restart. A node counts as
+absent only when Docker's container list shows Tor and not that node. If Compose left Monero Created behind unhealthy Tor, recovery starts
 that existing node once Tor is healthy. The command verifies Tor health and, when a local monerod exists, Monero peers, and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
 Restore the remaining baseline services through the caller's normal workflow and independently
@@ -1272,7 +1279,9 @@ verify baseline health and authenticated Monero and Tari sync before admitting n
 The `state.backup.*` files remain for inspection until an operator removes them. Each reset attempt
 that moves the cache keeps the backup it just made and the newest other
 `directory-cache.backup.<epoch>` directory, and removes older ones; other names and symlinks are
-left alone. A persistent six-hour cooldown includes failed attempts.
+left alone. A persistent six-hour cooldown includes failed attempts. Its record, `tor-recovery-at` in
+the control directory, must be a regular file that holds a time: a link or a special file in its
+place refuses the reset and is never opened.
 The command refuses an ambiguous or symlinked Tor mount, an active mutation, ordinary warnings,
 or an advancing chain. It never removes onion keys, wallets, configuration or chain data.
 If verification fails, the command reports failure and leaves the backup for diagnosis;

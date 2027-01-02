@@ -179,7 +179,10 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
         started = (await get_container_health()).get(self.CONTAINER, {}).get("started_at")
         if started is None:
             return
-        if self._tor_started is not None and started > self._tor_started and not self._own_restart:
+        restarted = self._tor_started is not None and started > self._tor_started
+        if restarted:
+            self._drop_cache_reading()
+        if restarted and not self._own_restart:
             logger.info("Tor restarted outside the self-heal; starting a fresh outage window.")
             self._failing_since = None
             self._attempts = 0
@@ -334,6 +337,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                         self._recovery_requested_at = now
                         self._own_restart = True
                     except OSError:
+                        self._disruptive.pop()
                         self._recovery_notice = (
                             "Tor state recovery could not be submitted; no restart was attempted."
                         )

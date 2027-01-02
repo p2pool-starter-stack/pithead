@@ -162,4 +162,95 @@ request tor-recover tor-heal
 [ "$(jq -r .action "$WORK/result")" = tor-recover ]
 grep -qx 'tor-heal tor-recover applied' "$WORK/audit"
 [ ! -e "$WORK/control/tor-reset-at" ]
+echo "== a record that is a link or a special file refuses the reset and is never opened =="
+bounded() {
+    local pid i
+    set -m
+    "$@" &
+    pid=$!
+    set +m
+    for ((i = 0; i < 100; i++)); do
+        kill -0 "$pid" 2>/dev/null || break
+        command sleep 0.1
+    done
+    if kill -- "-$pid" 2>/dev/null; then
+        echo "no result after 10 s: $*" >&2
+        return 1
+    fi
+    wait "$pid"
+}
+mkfifo "$WORK/pipe"
+for record in tor-recovery-at tor-reset-at; do
+    for kind in link fifo folder; do
+        reset_state
+        rm -f "$WORK/result"
+        case "$kind" in
+        link) ln -s "$WORK/pipe" "$WORK/control/$record" ;;
+        fifo) mkfifo "$WORK/control/$record" ;;
+        folder) mkdir "$WORK/control/$record" ;;
+        esac
+        bounded request tor-reset alice
+        if [ "$record" = tor-recovery-at ]; then
+            jq -e '.status == "failed" and .attempted == false and (.error | contains("invalid cooldown record"))' "$WORK/result" >/dev/null
+        else
+            jq -e '.status == "rejected" and (.error | contains("state record is invalid"))' "$WORK/result" >/dev/null
+        fi
+        [ -e "$WORK/tor/state" ] && [ ! -e "$WORK/stopped" ] && [ ! -e "$WORK/actions" ]
+        rm -rf "${WORK:?}/control/$record"
+    done
+done
+
+echo "== a record the host could not write is not an attempt =="
+(
+    tor_recover() {
+        : >"$WORK/control/tor-recovery-at"
+        return 1
+    }
+    reset_state
+    printf '100\n' >"$WORK/control/tor-recovery-at"
+    request tor-recover tor-heal
+    jq -e '.status == "failed" and .attempted == false' "$WORK/result" >/dev/null
+)
+
+echo "== a node whose state Docker cannot give fails the reset; a confirmed absent or stopped node does not =="
+eval "stub_$(declare -f docker)"
+docker() {
+    case "$*" in
+    "inspect $UNREAD --format {{.State.Running}}")
+        if [ "$ANSWER" = stopped ]; then printf 'false\n'; elif [ "$ANSWER" != verify ] || grep -qx redial "$WORK/actions" 2>/dev/null; then return 1; else printf 'true\n'; fi
+        ;;
+    'ps -a --format {{.Names}}')
+        case "$ANSWER" in
+        down | verify) return 1 ;;
+        listed) printf 'tor\n%s\n' "$UNREAD" ;;
+        absent) printf 'tor\nother-%s\n' "$UNREAD" ;;
+        esac
+        ;;
+    *) stub_docker "$@" ;;
+    esac
+}
+node_case() {
+    UNREAD=$1 ANSWER=$2
+    reset_state
+    request tor-recover tor-heal
+    [ "$(status)" = "$3" ]
+    [ "$(tail -1 "$WORK/audit")" = "tor-heal tor-recover $3" ]
+    [ "$(cat "$WORK/actions")" = "$4" ]
+    [ ! -e "$WORK/stopped" ]
+}
+for answer in down listed empty; do
+    node_case tari "$answer" failed redial
+    [[ "$(err)" == *"Tari could not be inspected"*"restart tari manually"* ]]
+    node_case monerod "$answer" failed tari
+    [[ "$(err)" == *"Monero could not be inspected"*"restart monerod manually"* ]]
+done
+for answer in absent stopped; do
+    node_case tari "$answer" applied redial
+    node_case monerod "$answer" applied tari
+done
+
+echo "== an unreadable monerod is not verified as absent =="
+tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":0}\n'; }
+node_case monerod verify failed "$(printf 'redial\ntari')"
+node_case monerod absent applied tari
 echo "tor reset contract passed"

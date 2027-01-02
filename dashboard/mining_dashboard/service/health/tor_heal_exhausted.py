@@ -22,6 +22,23 @@ class TorExhaustedMixin:
         if len(self._disruptive) < MAX_DISRUPTIVE_PER_DAY:
             self._cap_notice = None
 
+    def _refund_reset(self):
+        self._disruptive = [t for t in self._disruptive if t != self._recovery_requested_at]
+        self._own_restart = False
+
+    def _after_reset(self, now, started, untouched):
+        if started and untouched:
+            return "Tor started outside the self-heal meanwhile, so a new outage window begins."
+        if self._guard_rotated:
+            return f"Tor is not restarted {'again ' if started else ''}after a guard rotation."
+        self._refresh_cap(now)
+        if len(self._disruptive) >= MAX_DISRUPTIVE_PER_DAY:
+            return (
+                f"All {MAX_DISRUPTIVE_PER_DAY} disruptive actions of the last 24 hours are spent, "
+                "so Tor is not restarted until one of them is a day old."
+            )
+        return "The next heal round restarts Tor."
+
     async def _report_trigger_capped(self, evidence):
         self._trigger_capped = True
         if self._cap_notice is None:

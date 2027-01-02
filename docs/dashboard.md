@@ -218,10 +218,11 @@ the bot's `/status` reply.
 When monerod is red (no outgoing peers, or a height that has stopped moving) or, with `tor.auto_heal`
 on, Tor clearnet egress has failed past the auto-heal's 15-minute broken window, a red banner above the dashboard reads
 **Monero node offline** and lists the reasons. With auto-heal on it also adds the heal state: the
-last action and its age, the cooldown before the next one, and, once the three attempts of an outage
+last action and its age, the cooldown before the next one, and, once the four attempts of an outage
 are spent, a line saying the auto-heal has stopped and to run `./pithead doctor`. A Tor
 directory-cache reset the heal requested while egress still worked has its own line with its outcome,
-age and cause, and another line says when the daily cap stops further resets. The banner is
+age and cause, and another line says when the daily cap stops further resets and restarts, in place
+of a cooldown. The banner is
 computed from the dashboard's existing health verdicts and served over the LAN, so it needs no Tor
 and no Telegram, the two paths that fail together in a Tor outage. It clears when the verdicts do.
 
@@ -1758,7 +1759,8 @@ a wedged control port or a stalled bootstrap), no other host operation may hold 
 six-hour recovery cooldown applies. A refusal comes back as the gate's own
 sentence in the panel. The button also has its own 30-minute budget: a repeat inside it is
 rejected with the time left, so it cannot be pressed repeatedly. A successful reset restarts Tor
-and re-dials a running monerod and Tari; a failed re-dial fails the reset and names the node.
+and re-dials a running monerod and Tari; a failed re-dial, or a node whose state Docker cannot give,
+fails the reset and names the node.
 
 ## Backup view
 

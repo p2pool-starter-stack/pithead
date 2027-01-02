@@ -13,14 +13,15 @@ tor_recovery_circuit_status() {
 }
 
 tor_recovery_circuits_wedged() {
-    local status i
+    local status i seen=
     for i in 1 2; do
         status=$(tor_recovery_circuit_status) || return 1
         [[ "$status" =~ ^circuit-established=([01])\ pending=([0-9]{1,6})(\ built=[0-9,]*)?$ ]] || return 1
         [ "${BASH_REMATCH[1]}" = 0 ] || [ "${BASH_REMATCH[2]}" -ge "$TOR_RECOVERY_PENDING_LIMIT" ] || return 1
+        seen+="${seen:+ then }circuit-established ${BASH_REMATCH[1]} pending ${BASH_REMATCH[2]}"
         [ "$i" = 2 ] || sleep 60
     done
-    printf 'circuit-established %s pending %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    printf '%s\n' "$seen"
 }
 
 TOR_RECOVERY_CACHE_FILES="cached-microdesc-consensus cached-microdescs cached-microdescs.new cached-certs"
@@ -35,9 +36,19 @@ tor_recovery_consensus_age() {
     printf '%s\n' "$(($(date +%s) - mtime))"
 }
 
+tor_recovery_record() {
+    local value=0
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        [ -f "$1" ] && [ ! -L "$1" ] || return 1
+        value=
+        read -r value <"$1" || [ -n "$value" ] || return 1
+    fi
+    printf '%s\n' "$value"
+}
+
 tor_recovery_cooldown_left() {
-    local stamp="$1/tor-recovery-at" last='' left
-    [ -f "$stamp" ] && [ ! -L "$stamp" ] && read -r last <"$stamp" || last=0
+    local last left
+    last=$(tor_recovery_record "$1/tor-recovery-at") || last=0
     [[ "$last" =~ ^[0-9]{1,12}$ ]] || last=0
     left=$((10#$last + TOR_RECOVERY_COOLDOWN_SEC - $(date +%s)))
     [ "$left" -gt 0 ] || left=0
@@ -78,13 +89,25 @@ tor_recovery_prune_cache_backups() {
     return 0
 }
 
-tor_recovery_redial() {
-    if docker inspect "$1" --format '{{.State.Running}}' 2>/dev/null | grep -qx true; then
-        docker compose restart "$1" || {
-            warn "$2 re-dial failed; restart $1 manually."
-            return 1
-        }
+tor_recovery_node_state() {
+    local seen
+    if seen=$(docker inspect "$1" --format '{{.State.Running}}' 2>/dev/null); then
+        printf '%s\n' "$seen"
+    elif seen=$(docker ps -a --format '{{.Names}}' 2>/dev/null) && grep -qx tor <<<"$seen" && ! grep -qx "$1" <<<"$seen"; then
+        printf 'absent\n'
+    else
+        return 1
     fi
+}
+
+tor_recovery_redial() {
+    case "$(tor_recovery_node_state "$1")" in
+    false | absent) return 0 ;;
+    true) docker compose restart "$1" && return 0 ;;
+    *) warn "$2 could not be inspected after Tor started." ;;
+    esac
+    warn "$2 re-dial failed; restart $1 manually."
+    return 1
 }
 
 tor_recovery_redial_nodes() {
@@ -126,7 +149,7 @@ tor_recovery_unsaturated_reason() {
     if tor_recovery_heal_outage "$(env_get CONTROL_DIR)"; then
         reason="sustained-outage - two failed heal rounds"
     elif seen=$(tor_recovery_circuits_wedged); then
-        reason="circuits-pending - $seen in two readings"
+        reason="circuits-pending - $seen in two readings 60 s apart"
     elif seen=$(tor_recovery_bootstrap_persistent); then
         reason="bootstrap-stalled - bootstrap $seen percent with no circuit in two samples 180 s apart"
     else
