@@ -358,6 +358,7 @@ cleanup() {
     declare -F netwatch_window_abort >/dev/null && netwatch_window_abort
     package_appliance_cleanup || approval_cleanup_rc=$?
     [ -z "${REVOKE_NETNS_UP:-}" ] || _rigmedia_revoke_netns_down
+    [ -z "${REVOKE_DIR:-}" ] || rm -rf -- "$REVOKE_DIR"
     declare -F approval_fixture_cleanup >/dev/null && approval_fixture_cleanup || approval_cleanup_rc=$?
     if [ "$FAIL" -gt 0 ] && [ -s "$SERIAL" ] && [ ! -f "$SERIAL.failed" ]; then
         cp "$SERIAL" "$SERIAL.failed" 2>/dev/null && info "console from the failed run kept at $SERIAL.failed"

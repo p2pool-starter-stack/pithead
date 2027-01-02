@@ -5,6 +5,7 @@ source "${BASH_SOURCE[0]%/*}/rigmedia-refusal-verdict.sh"
 REVOKE_SOURCE_ROOT="$(cd "${BASH_SOURCE[0]%/*}/../.." && pwd)"
 REVOKE_NETNS=pht-coord
 REVOKE_NETNS_UP=""
+REVOKE_DIR=""
 
 _rigmedia_revoke_netns_down() {
     ip netns del "$REVOKE_NETNS" 2>/dev/null
@@ -41,7 +42,8 @@ _rigmedia_revoke_at_coordinator() { ip netns exec "$REVOKE_NETNS" "$@"; }
 
 _rigmedia_revoke_code() {
     local tok=$1 url=$2
-    _rigmedia_revoke_at_coordinator curl -s -m 8 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" "$url" 2>/dev/null | tr -d '\r\n'
+    printf 'header = %s\n' "$(printf 'Authorization: Bearer %s' "$tok" | jq -Rs .)" |
+        _rigmedia_revoke_at_coordinator curl -s -m 8 -o /dev/null -w '%{http_code}' --config - "$url" 2>/dev/null | tr -d '\r\n'
 }
 
 _rigmedia_revoke_wait_code() {
@@ -61,12 +63,12 @@ _rigmedia_revoke_pair() {
 }
 
 _rigmedia_revoke_remove() {
-    local tok=$1 dir="$HOST_SCRATCH/coordinator" id=aaaaaaaa-5125-4125-9125-aaaaaaaaaaaa
+    local tok=$1 dir="$REVOKE_DIR" id=aaaaaaaa-5125-4125-9125-aaaaaaaaaaaa
     mkdir -p "$dir/control/staged" "$dir/control/results" "$dir/control/audit" || return 1
     PITHEAD_BUILD_ARTIFACT="$dir/pithead" bash "$REVOKE_SOURCE_ROOT/scripts/build-pithead.sh" >"$dir/build.log" 2>&1 || return 1
     # shellcheck disable=SC2154
-    (umask 077 && jq -n --arg h "$ip" --arg t "$tok" \
-        '{workers:{list:[{name:"kvm-rigmedia",host:$h,port:8081,control_port:8082,token:$t}]}}' >"$dir/config.json") || return 1
+    (umask 077 && T="$tok" jq -n --arg h "$ip" \
+        '{workers:{list:[{name:"kvm-rigmedia",host:$h,port:8081,control_port:8082,token:env.T}]}}' >"$dir/config.json") || return 1
     jq -n --arg i "$id" '{id:$i,action:"worker-remove",actor:"admin",worker:"kvm-rigmedia"}' >"$dir/request.json" || return 1
     # shellcheck disable=SC2016
     _rigmedia_revoke_at_coordinator env PITHEAD_CONFIG_FILE="$dir/config.json" CONTROL_WA_BUDGET=1 \
@@ -141,11 +143,16 @@ rigmedia_revoke_leg() {
         bad "revoke: the stick rig holds no 32-hex ACCESS_TOKEN to revoke"
         return 0
     }
+    REVOKE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/pithead-revoke.XXXXXX") || {
+        bad "revoke: could not create the coordinator's private directory"
+        return 0
+    }
     if _rigmedia_revoke_netns_up; then
         _rigmedia_revoke_run "$old"
     else
         bad "revoke: could not put a coordinator on the guest's network"
     fi
     _rigmedia_revoke_netns_down
-    rm -f "$HOST_SCRATCH/coordinator/config.json"
+    rm -rf -- "$REVOKE_DIR"
+    REVOKE_DIR=""
 }

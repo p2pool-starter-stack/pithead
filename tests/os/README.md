@@ -564,7 +564,8 @@ the host's `/etc`.
   continue. The coordinator is the checkout's own `worker-remove` host verb, run in a temporary
   network namespace (`pht-coord`) on a veth enslaved to `virbr0`: from the bench host the guest
   sits on a local bridge subnet, which the verb refuses to dial, while from the namespace it is a
-  LAN neighbour. It needs root, as the battery does. The rig's control path is pinned to that
+  LAN neighbour. It needs root, as the battery does, and builds that CLI and its one-rig config in a private temporary
+  directory it removes afterwards. The rig's control path is pinned to that
   address before the removal and re-pinned after it, because the release disables control. The
   leg is a counted `missing` skip while the baked RigForge has no `POST /release` (rigforge#681),
   and a bench job that must run it passes `options.rigforge_ref` for a RigForge commit that has

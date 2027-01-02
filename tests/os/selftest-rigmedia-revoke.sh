@@ -7,6 +7,8 @@ source "$HERE/rigmedia-revoke-leg.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export RIG="$scratch/rig"
+export TMPDIR="$scratch/tmp"
+mkdir -p "$TMPDIR"
 ip=10.0.0.9
 cases=0
 failures=0
@@ -29,7 +31,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
     -o) out="$2"; shift 2 ;;
     -X) method="$2"; shift 2 ;;
-    -H) auth="$2"; shift 2 ;;
+    -H) printf 'token-in-argv\n' >>"$RIG/argv"; auth="$2"; shift 2 ;;
     --config) auth=$(cat); shift 2 ;;
     -m | --data | --max-time | --max-filesize | --resolve | -w) shift 2 ;;
     -*) shift ;;
@@ -107,9 +109,8 @@ _ssh() {
 run_leg() {
     SCEN=$1
     export SCEN
-    rm -rf "$RIG" "$scratch/rows" "$scratch/netns" "$scratch/unexpected" "$scratch/host"
-    mkdir -p "$RIG" "$scratch/host"
-    HOST_SCRATCH="$scratch/host"
+    rm -rf "$RIG" "$scratch/rows" "$scratch/netns" "$scratch/unexpected"
+    mkdir -p "$RIG"
     rigmedia_revoke_leg >/dev/null 2>&1
     cases=$((cases + 1))
 }
@@ -134,9 +135,12 @@ grep -qx 'POST http://10.0.0.9:8082/release' "$RIG/calls" || fail "pass: the coo
 cases=$((cases + 1))
 [ "$(tr '\n' ' ' <"$scratch/netns")" = "up down " ] || fail "pass: the coordinator network was not removed"
 cases=$((cases + 1))
-[ ! -e "$scratch/host/coordinator/config.json" ] || fail "pass: the coordinator kept its config"
+[ -z "$(ls -A "$TMPDIR")" ] || fail "pass: the coordinator kept its private directory"
 cases=$((cases + 1))
 [ ! -e "$scratch/unexpected" ] || fail "pass: unexpected guest commands: $(tr '\n' '|' <"$scratch/unexpected")"
+
+cases=$((cases + 1))
+[ ! -e "$RIG/argv" ] || fail "pass: a rig token reached a process argument"
 
 run_leg no-release-api
 want_row no-release-api '^skip: stick rig revoke: after Remove rig .*\| missing$'
