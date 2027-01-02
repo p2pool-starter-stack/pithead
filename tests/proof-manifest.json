@@ -1906,6 +1906,7 @@
             "_rig_small_guest_pool_row",
             "_rig_small_guest_run",
             "_rig_small_guest_same_boot",
+            "_rig_small_guest_teardown",
             "_rig_small_guest_unit_line",
             "_runtime_epoch_self_test",
             "_serve_update_dir",
