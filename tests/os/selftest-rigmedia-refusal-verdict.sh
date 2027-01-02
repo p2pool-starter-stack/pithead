@@ -75,7 +75,7 @@ expect fallback-no-slot 1 rigmedia_fallback_verdict "" v2 2.0.5 2.0.6 "$fb"
 expect fallback-no-marker 1 rigmedia_fallback_verdict A "" 2.0.5 2.0.6 "$(fbm '.marker = ""')"
 expect fallback-garbage 1 rigmedia_fallback_verdict A v2 2.0.5 2.0.6 "{"
 
-rv='{"old_read":"401","old_control":"401","new_read":"200","new_control":"200","rotated":true}'
+rv='{"old_read":"401","old_control":"401","new_read":"200","new_control":"200","rotated":true,"remove":{"status":"removed","release":"released","revoked":true,"records":0}}'
 rvm() { jq -c "$1" <<<"$rv"; }
 expect revoke-holds 0 rigmedia_revoke_verdict "$rv"
 expect revoke-old-read-open 1 rigmedia_revoke_verdict "$(rvm '.old_read = "200"')"
@@ -88,6 +88,9 @@ expect revoke-new-control-refused 1 rigmedia_revoke_verdict "$(rvm '.new_control
 expect revoke-new-control-closed 1 rigmedia_revoke_verdict "$(rvm '.new_control = "000"')"
 expect revoke-new-control-missing 1 rigmedia_revoke_verdict "$(rvm 'del(.new_control)')"
 expect revoke-not-rotated 1 rigmedia_revoke_verdict "$(rvm '.rotated = false')"
+expect revoke-not-removed 1 rigmedia_revoke_verdict "$(rvm 'del(.remove)')"
+expect revoke-not-released 1 rigmedia_revoke_verdict "$(rvm '.remove = {status: "removed-not-revoked", release: "not-attempted", revoked: false, records: 0}')"
+expect revoke-record-kept 1 rigmedia_revoke_verdict "$(rvm '.remove.records = 1')"
 expect revoke-empty 1 rigmedia_revoke_verdict ""
 expect revoke-garbage 1 rigmedia_revoke_verdict "x"
 

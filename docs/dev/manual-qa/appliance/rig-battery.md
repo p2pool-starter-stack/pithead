@@ -152,12 +152,12 @@ fallback leg (`rigmedia-fallback-leg.sh`) installs a bundle stamped one patch ne
 `xmrig.service` cannot start: the new slot boots without a miner, the bootloader returns to the
 old slot by itself, `rig-update.json` settles `rolled_back` from the running to the stamped
 version, the failed slot is marked bad, mining resumes and the next boot stays on the old slot.
-The revoke leg (`rigmedia-revoke-leg.sh`) calls `POST /release` on the rig with its master token
-and expects `401` for the old token on the read and control routes, the new token reading the
-feed, and mining continuing; on an image whose baked RigForge lacks the call (rigforge#681) it is
-a counted `missing` skip, and the old token is not durable across a stick reboot until
-pithead#4854. The leg covers the rig-side call only; Remove rig on the coordinator does not make
-it yet (pithead#4016). Still manual: reaching the wizard again via
+The revoke leg (`rigmedia-revoke-leg.sh`) runs Remove rig (`worker-remove`) from a
+coordinator on the guest's network and expects the record forgotten as `released`, `401` for the
+old token on the read and control routes, the new token reading the feed, and mining continuing;
+on an image whose baked RigForge lacks `POST /release` (rigforge#681) it is a counted `missing`
+skip, and the old token is not durable across a stick reboot until pithead#4854. The leg drives
+the host verb, not the dashboard's `APPLY` confirmation. Still manual: reaching the wizard again via
 the bootloader path (#1318) on a stick-run rig, stick wear, firmware and wall-clock on real
 USB media, and real multi-disk hardware: the fixture disk is OS-shaped and mountable, not a disk
 real firmware boots, so a firmware that prefers another disk's ESP is not modelled.*
