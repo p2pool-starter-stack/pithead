@@ -298,6 +298,7 @@ tor_recover() {
         return 1
     }
     control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "started" "$reason"
+    held=$(tor_recovery_node_state monerod) || held=
     started_before=$(docker inspect tor --format '{{.State.StartedAt}}' 2>/dev/null) || started_before=
     if ! docker compose stop tor; then
         if [ "$(tor_recovery_identities "$dir")" != "$identities" ]; then
@@ -348,7 +349,6 @@ tor_recover() {
         mutation_lock_release
         return 1
     fi
-    held=$(tor_recovery_node_state monerod) || held=
     tor_recovery_redial_nodes || redialed=0
     for ((i = 0; i < 60; i++)); do
         if [ "$(docker inspect tor --format '{{.State.Health.Status}}' 2>/dev/null)" = healthy ]; then

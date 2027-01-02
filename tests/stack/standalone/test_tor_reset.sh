@@ -226,10 +226,15 @@ docker() {
     case "$*" in
     "inspect $UNREAD --format {{.State.Running}}")
         case "$ANSWER" in
-        stopped) printf 'false\n' ;;
+        stopped | created) printf 'false\n' ;;
         verify | crash)
             if ! grep -qx redial "$WORK/actions" 2>/dev/null; then printf 'true\n'; else
                 [ "$ANSWER" = crash ] && printf 'false\n'
+            fi
+            ;;
+        exits | blip)
+            if [ -e "$WORK/halted" ]; then printf 'false\n'; else
+                [ "$ANSWER" = exits ] && printf 'true\n'
             fi
             ;;
         *) return 1 ;;
@@ -242,11 +247,22 @@ docker() {
         absent) printf 'tor\nother-%s\n' "$UNREAD" ;;
         esac
         ;;
+    'compose stop tor')
+        : >"$WORK/halted"
+        stub_docker "$@"
+        ;;
+    'inspect monerod --format {{.State.Status}}')
+        if [ "$ANSWER" = created ] && ! grep -qx start "$WORK/actions" 2>/dev/null; then printf 'created\n'; else
+            stub_docker "$@"
+        fi
+        ;;
+    'compose start monerod') printf 'start\n' >>"$WORK/actions" ;;
     *) stub_docker "$@" ;;
     esac
 }
 node_case() {
     UNREAD=$1 ANSWER=$2
+    rm -f "$WORK/halted"
     reset_state
     request tor-recover tor-heal
     [ "$(status)" = "$3" ]
@@ -268,5 +284,7 @@ done
 echo "== only a monerod that was absent or stopped before the reset needs no peers =="
 tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":0}\n'; }
 for answer in verify crash; do node_case monerod "$answer" failed "$(printf 'redial\ntari')"; done
+for answer in exits blip; do node_case monerod "$answer" failed tari; done
+node_case monerod created failed "$(printf 'tari\nstart')"
 for answer in absent stopped; do node_case monerod "$answer" applied tari; done
 echo "tor reset contract passed"
