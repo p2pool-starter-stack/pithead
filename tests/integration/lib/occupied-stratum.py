@@ -63,15 +63,25 @@ def stratum_sample():
     }
 
 
-def wait_mining(start, timeout, phase, allow_reset=False):
-    initial = start.get("stratum", {}).get("total_hashes", 0)
+def progress_counters(state):
+    stratum = state.get("stratum", {})
+    return (
+        stratum.get("total_hashes", 0),
+        diagnostic_counter(stratum.get("total_shares")),
+        diagnostic_counter(state.get("proxy_summary", {}).get("accepted")),
+    )
+
+
+def wait_mining(start, timeout, phase, allow_reset=False, watch=(0, 1, 2)):
+    base = progress_counters(start)
     began = time.monotonic()
     deadline = began + timeout
     next_report = began
     state = start
     while time.monotonic() < deadline:
         state = request("state")
-        hashes = state.get("stratum", {}).get("total_hashes", 0)
+        counters = progress_counters(state)
+        hashes = counters[0]
         workers = state.get("proxy_workers", 0)
         now = time.monotonic()
         if now >= next_report:
@@ -99,17 +109,31 @@ def wait_mining(start, timeout, phase, allow_reset=False):
                 flush=True,
             )
             next_report = now + 15
-        if allow_reset and hashes < initial:
-            print(f"{phase}: counter reset {initial}->{hashes}", flush=True)
-            initial = hashes
-        if workers > 0 and hashes > initial:
-            print(f"{phase}: workers={workers}, hashes={initial}->{hashes}", flush=True)
-            return state
+        if allow_reset:
+            if hashes < base[0]:
+                print(f"{phase}: counter reset {base[0]}->{hashes}", flush=True)
+            base = tuple(
+                new if new is not None and (old is None or new < old) else old
+                for old, new in zip(base, counters, strict=True)
+            )
+        rose = tuple(
+            i
+            for i in watch
+            if base[i] is not None and counters[i] is not None and counters[i] > base[i]
+        )
+        if workers > 0 and rose:
+            print(
+                f"{phase}: workers={workers}, hashes={base[0]}->{hashes}, "
+                f"stratum_shares={base[1]}->{counters[1]}, proxy_accepted={base[2]}->{counters[2]}",
+                flush=True,
+            )
+            return state, rose
         time.sleep(3)
     raise AssertionError(
-        f"mining did not progress {phase}: initial_hashes={initial}, "
+        f"mining did not progress {phase}: initial_hashes={base[0]}, "
         f"workers={state.get('proxy_workers', 0)}, "
-        f"hashes={state.get('stratum', {}).get('total_hashes', 0)}"
+        f"hashes={state.get('stratum', {}).get('total_hashes', 0)}, "
+        f"shares={progress_counters(state)[1]}, accepted={progress_counters(state)[2]}"
     )
 
 
@@ -136,11 +160,11 @@ config = {key: value for key, value in config.items() if not key.startswith("_")
 if config.get("p2pool", {}).get("stratum_port", 3333) == port:
     raise AssertionError("occupied test port must differ from the current stratum port")
 config.setdefault("p2pool", {}).update(stratum_port=port, stratum_bind="0.0.0.0")
-start = wait_mining(request("state"), 180, "before occupied-port preview", allow_reset=True)
+start, rose = wait_mining(request("state"), 180, "before occupied-port preview", allow_reset=True)
 preview = settled("preview", {"config": config}, None)
 if preview.get("status") != "rejected":
     raise AssertionError("occupied stratum port preview was not rejected")
 if "already in use" not in preview.get("log", ""):
     raise AssertionError("refusal did not identify occupied port")
-wait_mining(start, 300, "after occupied-port refusal")
+wait_mining(start, 300, "after occupied-port refusal", watch=rose)
 print("occupied stratum preview refused; mining continues")

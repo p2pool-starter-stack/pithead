@@ -232,7 +232,7 @@ out=$(
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    timeout() { printf '{}\n200'; }
+    timeout() { cat >/dev/null && printf '{}\n200'; }
     monero_rpc_speaks "$PFSB/rpc.json" node.example 18081
     printf '%s' "$NODE_PROBE_REASON"
 )
@@ -242,7 +242,8 @@ out=$(
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    timeout() { printf '{"status":"OK","nettype":"mainnet","height":10.0,"target_height":11}\n200'; }
+    timeout() { cat >/dev/null && builtin printf '{"status":"OK","nettype":"mainnet","height":10.0,"target_height":11}\n200'; }
+    printf() { sleep 0.2 && builtin printf "$@"; }
     monero_rpc_speaks "$PFSB/rpc.json" node.example 18081
     printf '%s' "$NODE_PROBE_REASON"
 )
@@ -252,7 +253,10 @@ out=$(
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    timeout() { return 63; }
+    timeout() {
+        cat >/dev/null
+        return 63
+    }
     monero_rpc_speaks "$PFSB/rpc.json" node.example 18081
     printf '%s' "$NODE_PROBE_REASON"
 )
