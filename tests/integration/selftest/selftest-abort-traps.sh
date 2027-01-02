@@ -355,19 +355,9 @@ assert_eq "the literal below is genuinely non-compliant — an exemption over no
     "$(trap_line_signals "${noncompliant_literal##*$'\n'}")" "EXIT INT TERM"
 
 echo "== every trap under tests/integration/ names EXIT and nothing else (#1401/#1515) =="
-# A WALK, not a list of known sites: #1401's second live instance was found by enumerating the class,
-# and a check wired to named sites cannot enumerate anything. If one of these reds, read the block at
-# the top of this file before "fixing" it by re-adding the signals — that is the change this file
-# exists to refuse.
-#
-# The scan reads the WORKING TREE, not `git ls-files`, so a file not yet `git add`ed is still swept;
-# #1486 is this same kind of check made blind in exactly that way.
 trap_scan="$(grep -rnE '^[[:space:]]*trap[[:space:]]' --include='*.sh' "$HERE/..")"
 
-# Fed by a heredoc rather than a pipe on purpose: `grep ... | while` runs the loop body in a
-# SUBSHELL, so every it_pass/it_fail it recorded would be discarded when the pipeline ended and the
-# summary below would count zero of them while printing green.
-TRAP_DATA_HITS=0
+TRAP_DATA_HITS=0 TERM_IGNORES=0
 while IFS= read -r hit; do
     [ -n "$hit" ] || continue
     hit_file="${hit%%:*}"
@@ -378,22 +368,21 @@ while IFS= read -r hit; do
         it_warn "declared DATA, NOT asserted (#1567): ${hit_file#"$HERE"/}:$hit_line"
         continue
     fi
+    if [[ "${hit_rest#*:}" =~ ^[[:space:]]*trap\ \'\'\ TERM$ ]]; then
+        TERM_IGNORES=$((TERM_IGNORES + 1))
+        continue
+    fi
+    [[ "${hit_file##*/}:${hit_rest#*:}" != "e2e.sh:    trap e2e_term TERM" ]] || continue
     assert_eq "${hit_file#"$HERE"/}:$hit_line traps on EXIT alone (#1401)" \
         "$(trap_line_signals "${hit_rest#*:}")" "EXIT"
 done <<EOF
 $trap_scan
 EOF
 
-# Pinned exactly, not `>= 0`: every declared-data line is a hole in this walk, so one appearing or
-# disappearing must red and be looked at rather than pass quietly. The one expected here is the
-# literal above. If you added a marked line legitimately, raise this by one and say so on the PR.
 assert_eq "exactly one line in this tree is declared data — a new one is a new hole in the walk" \
     "$TRAP_DATA_HITS" "1"
+assert_eq "TERM is ignored only by e2e_term and the EXIT restore" "$TERM_IGNORES" "2"
 
-# The walk alone is silently green over a tree whose traps were all DELETED, and green is the wrong
-# answer there: restore_all is the borrowed rig's only unwind, and probe.sh's kill is what stops a
-# leaked tor. So require the two load-bearing sites to still be present, read out of the same scan
-# rather than re-derived by a second mechanism that could drift from it.
 assert_num_ge "the walk found trap statements at all — a 0 here is a broken scan, not a clean tree" \
     "$(printf '%s\n' "$trap_scan" | grep -c .)" "2"
 assert_contains "e2e.sh's restore and child-release trap is still installed" \

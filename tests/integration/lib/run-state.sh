@@ -3,9 +3,10 @@
 source "${BASH_SOURCE[0]%/*}/egress-probe.sh" || return $?
 source "${BASH_SOURCE[0]%/*}/miner-connection.sh" || return $?
 source "${BASH_SOURCE[0]%/*}/tari-readiness.sh" || return $?
+source "${BASH_SOURCE[0]%/*}/sync-timeout-diagnostics.sh" || return $?
 
 assert_running_state() {
-    # shellcheck disable=SC2034  # shared through the assembled runner scope
+    # shellcheck disable=SC2034
     local name="$1" config="$2"
     local st mode tmode pool secure tari_req xvb rpc_lan monero_clearnet tari_clearnet
     mode="$(jq_get "$config" '.monero.mode')"
@@ -31,25 +32,33 @@ assert_running_state() {
             if wait_for 240 10 "host-attested Monero clearnet→Tor transition (#234)" rx \
                 "jq -e --rawfile marker $(quote_arg "$csdir/monero.synced") '.status == \"verified\" and .marker == (\$marker | rtrimstr(\"\\n\")) and (.inode | type == \"number\") and (.ctime_ns | type == \"number\")' $(quote_arg "$cdir/results/clearnet-monero-tor.json") >/dev/null 2>&1"; then
                 it_pass "monero auto-transitioned clearnet→Tor (#234)"
-            else it_fail "monero auto-transitioned clearnet→Tor (#234)" "host attestation not written within 240s"; fi
+            else
+                capture_sync_timeout_diagnostics "$name" "Monero clearnet-to-Tor transition"
+                it_fail "monero auto-transitioned clearnet→Tor (#234)" "host attestation not written within 240s"
+            fi
             wait_for 240 10 "monerod restarted back on Tor — proxy restored (#234)" \
-                rx "docker exec monerod grep -qE '^proxy=' /home/ubuntu/.bitmonero/bitmonero.conf 2>/dev/null" || true
+                rx "docker exec monerod grep -qE '^proxy=' /home/ubuntu/.bitmonero/bitmonero.conf 2>/dev/null" ||
+                capture_sync_timeout_diagnostics "$name" "monerod restarted back on Tor"
         fi
         if [ "$tari_clearnet" = "true" ]; then
             if wait_for 240 10 "host-attested Tari clearnet→Tor transition (#234)" rx \
                 "jq -e --rawfile marker $(quote_arg "$csdir/tari.synced") '.status == \"verified\" and .marker == (\$marker | rtrimstr(\"\\n\")) and (.inode | type == \"number\") and (.ctime_ns | type == \"number\")' $(quote_arg "$cdir/results/clearnet-tari-tor.json") >/dev/null 2>&1"; then
                 it_pass "tari auto-transitioned clearnet→Tor (#234)"
-            else it_fail "tari auto-transitioned clearnet→Tor (#234)" "host attestation not written within 240s"; fi
+            else
+                capture_sync_timeout_diagnostics "$name" "Tari clearnet-to-Tor transition"
+                it_fail "tari auto-transitioned clearnet→Tor (#234)" "host attestation not written within 240s"
+            fi
         fi
         assert_host_claims_spent_sync "$csdir" "$monero_clearnet" "$tari_clearnet"
-        wait_for 240 5 "stack healthy after clearnet→Tor transition (#234)" _pred_status_ok || true
+        wait_for 240 5 "stack healthy after clearnet→Tor transition (#234)" _pred_status_ok ||
+            capture_sync_timeout_diagnostics "$name" "stack healthy after clearnet-to-Tor transition"
         assert_contains "firewall on: completed sync exceptions absent from live rules (#2678)" \
             "$(pithead doctor 2>&1)" "Tor-only egress firewall is installed"
     fi
-    # 1. Wait for the sync gate to release both miners before sampling live services, UID and TLS.
-    wait_for 1500 5 "p2pool and xmrig-proxy after sync gate" rx 'running=$(docker compose ps --services --status running); grep -Fxq p2pool <<<"$running" && grep -Fxq xmrig-proxy <<<"$running"' || true
-    local running expected svc
+    local running expected svc released=1
+    wait_for 1500 5 "p2pool and xmrig-proxy after sync gate" rx 'running=$(docker compose ps --services --status running); grep -Fxq p2pool <<<"$running" && grep -Fxq xmrig-proxy <<<"$running"' || released=0
     running="$(running_services)"
+    [ "$released" = 1 ] || capture_sync_timeout_diagnostics "$name" "p2pool and xmrig-proxy after sync gate"
     expected="$(expected_services "$config")"
     while IFS= read -r svc; do
         [ -z "$svc" ] && continue
@@ -99,34 +108,20 @@ assert_running_state() {
     # 2. pithead status is green for a healthy config.
     pithead status >/dev/null 2>&1
     assert_rc "status exit code is 0 (healthy)" "$?" "0"
-    # 3+4. Dashboard live, then monerod caught up; local mode settles the panel first (#180/#54).
-    #    Both waits 150s/5s, not 60s/3s (#2062): a Tor-relayed block fetch held "not synced" past 60s.
-    [ "$mode" = "local" ] && wait_for 150 5 "monero sync panel to settle (dashboard)" _pred_monero_panel_done || true
+    [ "$mode" != "local" ] || wait_for 150 5 "monero sync panel to settle (dashboard)" _pred_monero_panel_done ||
+        capture_sync_timeout_diagnostics "$name" "monero sync panel settled"
     st="$(api_state)"
     if [ -z "$st" ]; then
         it_fail "dashboard /api/state reachable" "empty response"
+        sync_diag_wait
         return 0
     fi
     it_pass "dashboard /api/state reachable"
     assert_miner_connection_live
 
-    wait_for 150 5 "monerod caught up (RPC)" monero_caught_up || true
+    wait_for 150 5 "monerod caught up (RPC)" monero_caught_up ||
+        capture_sync_timeout_diagnostics "$name" "monerod caught up (RPC)"
     if monero_caught_up; then it_pass "monerod reports synced (RPC)"; elif [ $? = 1 ]; then it_fail "monerod reports synced (RPC)" "get_info answered: not synchronized"; else it_fail "monerod reports synced (RPC)" "get_info could not be asked — unreachable, refused, timed out or rejected"; fi
-    # 4b. The node's ZMQ endpoint is a live ZMTP PUBLISHER (#1497) — strictly less than "publishes
-    #     block notifications", and this row is named for what it proves, not for what the issue
-    #     wants. Step 4 is satisfied by a node that can never publish one: an --offline monerod
-    #     reports status OK with target_height 0, so both disjuncts of monero_caught_up pass.
-    #     Nothing downstream covers the gap either — p2pool's healthcheck is a TCP connect to its
-    #     OWN stratum port — and neither does the installer preflight, whose dial is a bare TCP
-    #     connect and so passes against a docker-published port with nothing behind it. A
-    #     protocol-level ZMTP handshake, which an accept() cannot satisfy, closes THAT case, and
-    #     only that case. MEASURED, four targets on one host: a permanently-silent XPUB and a live
-    #     monerod on a MOVING tip are INDISTINGUISHABLE to the handshake — both "ok ... XPUB".
-    # 4c. So tier B SUBSCRIBES and waits for the peer to actually send something, which separates
-    #     those two by construction (measured both ways: live node passes in ~2s, silent XPUB reds
-    #     at the budget). What remains uncovered is narrower than it was — that the published frame
-    #     was a BLOCK notification rather than txpool or miner_data — and stays a COUNTED SKIP
-    #     below: a skip announces itself, a false green does not.
     local zmq_host zmq_port zv
     if [ "$mode" = "remote" ]; then
         zmq_host="$REMOTE_MONERO_HOST"
@@ -346,12 +341,10 @@ assert_running_state() {
     assert_eq "Caddyfile's dashboard site block uses the correct scheme (#1123)" \
         "$(rx "grep -qE '$want_scheme' Caddyfile && echo yes || echo no")" "yes"
 
-    # 10. Secrets intact (proxy token + onions unchanged vs the baseline we captured).
     assert_eq "secrets intact (token + onions)" "$(secret_fingerprint)" "$BASELINE_SECRET_FP"
+    sync_diag_wait
 }
 
-# The Tor-egress dial pair (#270/#2059), shared with the boot-restore fault (#2460): a direct dial
-# is DROPPED, and the same container reaches clearnet through Tor (so the drop is not a dead route).
 assert_egress_dial_pair() {
     local tor_socks
     tor_socks="$(env_on_box NETWORK_PREFIX)"

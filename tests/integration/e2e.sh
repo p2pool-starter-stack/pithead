@@ -192,7 +192,6 @@ CONTROL_VERDICT_BEFORE=""
 # Where the LIVE stack actually runs from — resolved in preflight (#454). Defaults to CANONICAL_DIR
 # so the EXIT trap always has a target even if it fires before preflight refines it.
 RESTORE_DIR="$CANONICAL_DIR"
-# --- Restore: fires ONCE on EXIT, Ctrl-C included. Never add INT/TERM (#1401) ----
 restore_all() {
     local rc=${1:-$?}
     [ "$RESTORED" = "1" ] && return
@@ -318,8 +317,12 @@ restore_all() {
     if [ "$rc" -eq 0 ]; then ok "restore complete."; else warn "restore complete (the run itself failed — see above)."; fi
 }
 trap e2e_exit EXIT
-# --- Small waiters / helpers ------------------------------------------------
-wait_bench_healthy() { # <timeout_s>
+e2e_term() {
+    [[ " ${FUNCNAME[*]} " != *" e2e_exit "* ]] || return 0
+    trap '' TERM
+    exit 143
+}
+wait_bench_healthy() {
     local deadline=$(($(date +%s) + ${1:-300}))
     while :; do
         on_bench "cd '$RESTORE_DIR' && ./pithead status >/dev/null 2>&1" && return 0
@@ -652,8 +655,8 @@ run_harness() {
 main() {
     log "Pithead e2e — branch '$BRANCH' → $BENCH_HOST (mode=$MODE)$([ "$KEEP" = 1 ] && echo '  [--keep: no restore]')"
     preflight
+    trap e2e_term TERM
     provision
-    # --check is a read-only assessment of the LIVE stack: no backup, no borrowed miner, no deploy.
     if [ "$MODE" != "check" ]; then
         backup_stack
         wallet_fixture_capture

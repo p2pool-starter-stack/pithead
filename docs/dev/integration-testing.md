@@ -398,7 +398,11 @@ earned: an in-progress state before Tari has read `done` in this run, or any oth
 check.
 
 For `targeted` and `matrix`, it does the following and reverses it on exit (even on failure / Ctrl-C,
-via an `EXIT` trap):
+via an `EXIT` trap). A SIGTERM sent to the launcher after preflight waits for its foreground command
+(including the deploy's `pithead upgrade`) to end, then exits 143 without starting another phase.
+Only `EXIT` runs restoration, and TERM is ignored during that unwind. This ordering holds only while
+the job runner keeps the launcher, its foreground command and its log pipe alive; SIGKILL cannot
+provide it.
 
 1. Dedicated checkout. Provisions `/srv/code/pithead-e2e` (clone-once, then `git fetch`) and checks
    out `<branch>` there. The checkout is disposable, so provisioning forces a pristine tree
@@ -1432,6 +1436,41 @@ exit status, the numeric HTTP status (0 for no response) and elapsed seconds; un
 transcript has a line for the second start, and the elapsed seconds cover both. The record omits
 onion addresses, authorization keys, topology and probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
 artifacts (`bench-ci artifacts <id>@<sha>`). `selftest-onion-baseline-diagnostics.sh` covers each stage.
+In the moved-subnet phase, the first readiness wait to time out saves
+`results/sync-timeout-diagnostics-subnet.txt`: the post-restart waits for status, Monero sync, the
+miner, hashes and Tari sync, and the running-state battery's waits (the clearnet-to-Tor transition
+waits, the 1500-second release of `p2pool` and `xmrig-proxy`, the Monero sync panel and `monerod`
+caught up). Other phases and matrix scenarios capture only at the running-state battery's waits, in
+`results/sync-timeout-diagnostics-<phase>.txt`; their earlier readiness waits do not capture. Each
+phase or scenario captures at most once, and the file names the wait that triggered it. The capture
+runs in the background, so no later wait or assertion is delayed, and the battery waits for it
+before returning. Collection is read-only and bounded: each probe runs under a 25-second `timeout`
+on the box and a 40-second `timeout` around the harness transport, a probe answer is read up to 256
+KiB, and the file keeps at most 16 KiB. It holds UTC collection timestamps, Monero height, target
+height, `synchronized` and `busy_syncing`, and the peer and transfer summary from monerod's loopback
+admin RPC: peers, peers ahead of the local height, the highest peer height, received and sent byte
+totals across peers, and their current download and upload rates in kB/s. A node with no peers reads
+`count=0`; an answer without status `OK` or with a malformed `connections` field reads
+`unavailable`. The published RPC is restricted and answers zero for every count, so its line says
+`peer_counts=not-a-reading`; only an answer with `restricted=false` prints `peer_counts=real`. For
+Tor it records bootstrap progress, circuit and stream counts by status from the control port
+(`pending` counts `LAUNCHED`, `EXTENDED` and `GUARD_WAIT`, the circuits not yet open for streams),
+and the `CircuitBuildAbandonedCount`, `TotalBuildTimes` and `CircuitBuildTimeBin` line counters from
+the state file. A circuit or stream reply that is rejected or cut short reads `unavailable`, not
+zero. Only counts and booleans are printed, so peer addresses, circuit paths, onion addresses, relay
+fingerprints, the control cookie and RPC logins never reach the file, and the harness redaction
+filter runs over it too. A probe that fails or times out is named as `probe-error` with its exit
+status (124 for a timeout) and an explicit `unavailable` line. A probe answer longer than 256 KiB is
+cut at that bound and named as `probe-truncated` with the producer's exit status after the cut, not
+as an error: once the reader has closed the pipe, that status (141, or 1 on EPIPE when SIGPIPE is
+ignored) reflects the cut, not the probe. When the file cannot be written or the redaction filter
+fails, the harness warning says it could not be retained. The capture always returns success, so the
+deadlines, the assertions, the sync holds and the restore are unchanged.
+`selftest-sync-timeout-diagnostics.sh` runs the in-container commands against stub tools and covers
+invocation, the time and size bounds, restricted, empty and
+unavailable RPC answers, and redaction, including a control port that echoes the cookie back.
+`selftest-sync-timeout-triggers.sh` covers each wait as the first to time out. `selftest-mining-release.sh` checks that only a timeout invokes it, after the container rows are
+sampled.
 The shared Tor-egress control also records each SOCKS request in
 `results/tor-egress-probes/probe-<sequence>.txt` and the harness transcript, before the
 caller reports its verdict or restores the stack. Each record contains the per-run
