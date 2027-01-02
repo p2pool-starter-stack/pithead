@@ -17,6 +17,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
   checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
   window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
+- The appliance dashboard's System update window has **Reboot machine** and **Shut down machine**
+  buttons, each behind its typed word. After a reboot the page reloads itself once the machine is
+  back (#4085).
 
 ### Changed
 
@@ -42,6 +45,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The LAN guard starts again the nodes it stopped itself once its rule is current, its scheduled
+  check no longer discards its own warnings, a node that keeps crashing is left down after three
+  restarts, and `apply` with no change names stopped services (#4086).
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through

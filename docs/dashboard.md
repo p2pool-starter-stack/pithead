@@ -2018,6 +2018,24 @@ of an update.
 
 ### Rebooting and shutting down the appliance
 
+On an appliance with the control channel on, the **System update** window (the header's
+**OS updates** control) carries **Reboot machine** and **Shut down machine**. A Compose install has
+neither. Each asks for its typed word first. Both are greyed out, with the reason shown, while the
+window is checking, downloading, verifying or installing an update, while the saved update step is
+downloading, installing or reboot-pending, and while this page is still waiting on another request to
+the host, such as **Restart all**, **Reset Tor state**, a backup or a configuration apply. A request
+sent from another browser tab is not seen here. The buttons are not shown while a new version is
+being verified after its reboot.
+
+After a reboot is accepted the window stays open and the page reloads itself once the machine
+answers from a new boot, then says the machine is back. The host stops the stack before it reboots,
+so the dashboard can still answer for a while; an answer from the old boot does not reload the page.
+If the host reports that the reboot failed, its reason is shown. After a shutdown is accepted the
+window says the machine has shut down and stays off until you press its power button, and it does
+not try to reconnect. If the dashboard stops answering before the host has confirmed the shutdown,
+the window says so and asks you to check the machine. A refusal by the host is shown in place of
+either message.
+
 The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
 appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only
 for an installed update. Each request carries exactly the keys `action`, `actor`, `confirm` and

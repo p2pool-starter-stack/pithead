@@ -143,6 +143,7 @@ assert_lan_guard_timer_flush() { # <port>...
     for p in "$@"; do
         assert_eq "LAN port $p is closed after the timer check (#2846)" "$(_lan_probe 198.51.100 "$p")" closed
     done
+    assert_lan_guard_self_restart "$@"
     rx './pithead up' >/dev/null 2>&1 || rc=$?
     assert_rc "up restores the rule and nodes after the flush (#2846)" "$rc" 0
     for p in "$@"; do
@@ -150,8 +151,6 @@ assert_lan_guard_timer_flush() { # <port>...
     done
 }
 
-# Stop the LAN check timer and wait for a running check to finish; 1 if it never goes idle (timer
-# restarted, so the caller can report and move on).
 _lan_timer_pause() {
     local _
     rx 'sudo systemctl stop pithead-lan.timer' >/dev/null 2>&1 || true

@@ -244,6 +244,7 @@ stack_up() {
     apply_tor_egress_firewall
     provision_egress_check_units
     provision_lan_guard_check_units
+    lan_guard_forget_crashes
     verify_release_images
     if [ "${PITHEAD_HOLD_CHAIN:-0}" = 1 ]; then
         local dashboard_dir

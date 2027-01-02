@@ -49,6 +49,7 @@ from mining_dashboard.web.views.infra_views import (
 )
 from mining_dashboard.web.views.monero_view import build_monero
 from mining_dashboard.web.views.paused_badge import paused_badges
+from mining_dashboard.web.views.power_views import read_boot_id
 from mining_dashboard.web.views.series_views import (
     _mode_palette,
     _window_reject_pct,
@@ -209,17 +210,12 @@ def visible_update(update, running=None):
 
 
 def read_os_update_state() -> dict | None:
-    """The appliance OS-update state (step + post-reboot verdict), or ``None`` off an appliance.
-
-    Host-written under a fixed name in the read-only results/ mount — only a Pithead OS
-    appliance seeds it, so ``None`` doubles as "not an appliance: render no OS update control".
-    Fail-silent on a missing/garbled file: the control degrades to absent, never a 500."""
     try:
         with open(config.OS_UPDATE_STATE_PATH) as f:
             state = json.load(f)
-        return state if isinstance(state, dict) else None
     except (OSError, ValueError):
         return None
+    return {**state, "boot_id": read_boot_id()} if isinstance(state, dict) else None
 
 
 def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASHRATE_WINDOW):

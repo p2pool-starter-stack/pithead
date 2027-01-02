@@ -11,6 +11,32 @@ export function staleError() {
   return new ControlError(STALE_MESSAGE);
 }
 
+let inFlight = 0;
+const watchers = new Set();
+const changed = () => {
+  for (const watch of watchers) watch();
+};
+
+export const controlBusy = () => inFlight > 0;
+
+export function watchControl(watch) {
+  watchers.add(watch);
+  return () => watchers.delete(watch);
+}
+
+export const tracked =
+  (request) =>
+  async (...args) => {
+    inFlight += 1;
+    changed();
+    try {
+      return await request(...args);
+    } finally {
+      inFlight -= 1;
+      changed();
+    }
+  };
+
 export async function controlFetch(url, opts) {
   try {
     return await fetch(url, opts);
