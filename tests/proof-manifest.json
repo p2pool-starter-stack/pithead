@@ -9034,6 +9034,7 @@
     {
       "block_tests": {
         "1": [
+          "tests/stack/control/test-control-upgrade-deferrals.sh",
           "tests/stack/control/test-control-upgrade-health-gate.sh",
           "tests/stack/control/test-control-upgrade-lock.sh",
           "tests/stack/control/test-control-upgrade-sync-hold.sh",
@@ -9298,6 +9299,7 @@
           "tests/stack/control/test-control-ssrf-host-local.sh",
           "tests/stack/control/test-control-status-vocabulary.sh",
           "tests/stack/control/test-control-support-bundle.sh",
+          "tests/stack/control/test-control-upgrade-deferrals.sh",
           "tests/stack/control/test-control-upgrade-health-gate.sh",
           "tests/stack/control/test-control-upgrade-lock.sh",
           "tests/stack/control/test-control-upgrade-sync-hold.sh",
@@ -9495,6 +9497,7 @@
         "tests/stack/control/test-control-ssrf-host-local.sh",
         "tests/stack/control/test-control-status-vocabulary.sh",
         "tests/stack/control/test-control-support-bundle.sh",
+        "tests/stack/control/test-control-upgrade-deferrals.sh",
         "tests/stack/control/test-control-upgrade-health-gate.sh",
         "tests/stack/control/test-control-upgrade-lock.sh",
         "tests/stack/control/test-control-upgrade-sync-hold.sh",

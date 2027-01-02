@@ -6,6 +6,7 @@ T=$(mktemp -d "${TMPDIR:?}/image-convergence.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 source "$ROOT/lib/pithead/01-lifecycle.sh"
 source "$ROOT/lib/pithead/03-release-verify.sh"
+source "$ROOT/lib/pithead/03a-upgrade-health-gate.sh"
 source "$ROOT/lib/pithead/11-baked-images.sh"
 fail() {
     echo "FAIL: $*" >&2

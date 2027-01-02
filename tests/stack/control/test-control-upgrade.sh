@@ -281,6 +281,7 @@ cat >"$UPGB/pithead/pithead" <<'EOF'
 #!/usr/bin/env bash
 echo "new-pithead $*" >>upgrade-invocations.log
 [ "${NEW_PITHEAD_FAIL:-}" = "1" ] && exit 1
+[ -z "${FAKE_NOTICE:-}" ] || echo "$FAKE_NOTICE" >"$PITHEAD_UPGRADE_NOTICE_FILE"
 exit 0
 EOF
 chmod +x "$UPGB/pithead/pithead"
@@ -444,8 +445,9 @@ upg_bak_cfg="${upg_bak%% *}"
 reset_upgrade_state
 : >"$UPGAUDIT"
 upgrade_intent "$UUPG" "v9.9.9"
-out="$(urun)"
+out="$(FAKE_NOTICE="P2Pool waits" urun)"
 assert_rc "runner exits 0 on a valid upgrade" "$?" "0"
+assert_eq "the in-place result carries the upgrade warning (#5029)" "$(jq -r '.warning' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "P2Pool waits"
 assert_eq "upgrade result status" "$(jq -r '.status' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "upgraded"
 assert_eq "upgrade result carries the host-derived version" "$(jq -r '.version' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "v9.9.9"
 assert_eq "bundle extracted over the install" "$(cat "$UPG/VERSION")" "9.9.9"
@@ -620,10 +622,9 @@ reset_v629_state() {
     rm -rf "$VNEW"
 }
 
-# Happy path: fresh sibling dir, seeded state, new pithead ran FROM the new dir, both spools
-# carry the result, and the running install — the rollback copy — is byte-for-byte untouched.
 printf '{"id":"%s","action":"upgrade","actor":"admin","version":"v9.9.9"}\n' "$UUPG" >"$VUPG/data/control/requests/$UUPG.json"
-vrun >/dev/null
+vrun FAKE_NOTICE="Tor is stalled" >/dev/null
+assert_eq "the fresh-dir result carries the upgrade warning (#5029)" "$(jq -r '.warning' "$VNEW/data/control/results/$UUPG.json" 2>/dev/null)" "Tor is stalled"
 assert_eq "fresh-dir upgrade result status (old spool)" "$(jq -r '.status' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "upgraded"
 assert_eq "fresh-dir upgrade result status (new spool)" "$(jq -r '.status' "$VNEW/data/control/results/$UUPG.json" 2>/dev/null)" "upgraded"
 assert_eq "new version dir holds the new release" "$(cat "$VNEW/VERSION" 2>/dev/null)" "9.9.9"
