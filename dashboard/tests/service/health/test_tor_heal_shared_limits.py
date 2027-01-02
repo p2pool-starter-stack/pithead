@@ -186,7 +186,8 @@ async def test_peerless_time_before_egress_returned_is_not_reported_at_the_cap()
     with patches[0], patches[1], patches[2]:
         await cycle(healer, now, 1)
         healer._probe = lambda: (True, "probe answered")
-        await cycle(healer, now, PEERLESS_TRIGGER_SEC // PROBE_INTERVAL_SEC - 1)
+        now[0] += 2 * PROBE_INTERVAL_SEC
+        await cycle(healer, now, PEERLESS_TRIGGER_SEC // PROBE_INTERVAL_SEC)
         assert host.submits == []
         await cycle(healer, now, 1)
     assert host.submits == ["tor-heal-exhausted"]

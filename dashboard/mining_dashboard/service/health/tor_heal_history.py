@@ -41,7 +41,7 @@ class TorHistoryMixin:
     _peerless_logged = False
     _trigger = None
     _trigger_outcome = None
-    _last_failed_probe = 0
+    _passing_since = 0
     _reconnect = None
     _peerless_spent = frozenset()
     _observe_next = None
@@ -267,7 +267,7 @@ class TorHistoryMixin:
                 continue
             if since is None:
                 continue
-            if now - max(since, self._last_failed_probe) >= PEERLESS_TRIGGER_SEC:
+            if now - max(since, self._passing_since) >= PEERLESS_TRIGGER_SEC:
                 services.append(name)
         return services
 
@@ -318,7 +318,9 @@ class TorHistoryMixin:
     async def _observe_consensus(self, now, ok) -> bool:
         self._refresh_cap(now)
         if not ok:
-            self._last_failed_probe = now
+            self._passing_since = None
+        elif self._passing_since is None:
+            self._passing_since = now
         self._peerless_spent = frozenset(n for n in self._peerless_spent if not self._has_peers(n))
         await self._check_reconnect(now)
         if not ok or self._attempts or self._history_outage is not None or self._clear_history:

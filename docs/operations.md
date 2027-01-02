@@ -1225,7 +1225,7 @@ and none is requested while `dashboard.control.enabled` is off, nor a clear of t
 returns, including when an operator or Docker restarted Tor during it.
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
-`peerless-tari` or `peerless-monerod`. The 20 minutes start again after a failed probe. The heal logs it with the cache age, then requests
+`peerless-tari` or `peerless-monerod`. After a failed probe the 20 minutes start again at the next passing one. The heal logs it with the cache age, then requests
 `tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
 while a host operation holds the pithead lock. A peerless node gets one reset request per episode: once a
 reset was refused for a reason other than the cooldown, failed, went unconfirmed for 15 minutes or
