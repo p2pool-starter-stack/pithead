@@ -117,6 +117,18 @@ assert_eq "2.5 GiB: XMRig's auto would pick fast and starve the OS, so light (#4
 assert_eq "4 GiB: auto with the dataset pool uncapped (#4010)" "$(rig_sizing 4000000)" "auto none"
 assert_eq "more RAM at a later boot drops the cap (#4010)" "$(rig_sizing 16250000)" "auto none"
 
+echo "== unit: doctor judges a rig's pool by RigForge's sizing, not the coordinator's budget (#4010) =="
+rig_doctor() {
+    printf 'HugePages_Total: %s\nHugePages_Free: 0\n' "$2" >"$RH/meminfo-doctor"
+    PITHEAD_APPLIANCE=1 PITHEAD_MEMINFO="$RH/meminfo-doctor" PITHEAD_HUGEPAGES_MARKER="$RH/no-marker" \
+        PITHEAD_MACHINE_ROLE_FILE="$RH/role-$1" run_sourced "$RH" check_hugepages_reserved 2>&1
+}
+out=$(rig_doctor rig 139)
+assert_contains "a light-mode rig's 139 pages read OK (#4010)" "$out" "✓ OK   HugePages reserved: 139 total"
+assert_not_contains "a rig is never measured against P2Pool's dataset (#4010)" "$out" "P2Pool"
+assert_contains "a rig with no pool still warns (#4010)" "$(rig_doctor rig 0)" "⚠ WARN HugePages_Total is 0: RigForge"
+assert_contains "a coordinator with 139 pages is still told it is short (#4010)" "$(rig_doctor both 139)" "only 139 of the 3072 pages"
+
 echo "== unit: every wizard path that records a role re-decides the pool (#4010) =="
 WHP_STUBS='wizard_issue_file() { printf "%s/console.issue" "$PWD"; }; agetty() { [ "$1" = --reload ]; }
 container_engine() { echo true; }; export_build_provenance() { PITHEAD_REGISTRY=fixture; STACK_VERSION=dev; }

@@ -47,7 +47,8 @@ guest_boot=""
 
 FAIL=0
 printf 'main guest console\n' >"$SERIAL"
-vm_destroy_or_refuse() { :; }
+vm_destroy_or_refuse() { printf '%s\n' "$VM" >>"$scratch/destroyed"; }
+cleanup() { rm -rf "$scratch"; }
 _rig_small_guest_run() {
     printf 'small guest console\n' >"$SERIAL"
     bad 'a failed row'
@@ -55,4 +56,27 @@ _rig_small_guest_run() {
 rig_small_guest_leg image
 grep -q 'small guest console' "$SERIAL" || fail 'the small guest console was lost with a failed row'
 [ "$SERIAL" = "$scratch/serial.log" ] && [ ! -e "$scratch/serial-small.log" ] || fail 'the main guest state was not restored'
-printf 'PASS: the 2 GiB rig leg accepts only the unit line from after the reboot, bounds the pool, fails a changed boot id and keeps the failed console\n'
+[ "$VM" = guest ] && [ "$DISK" = "$scratch/guest.img" ] || fail 'the main guest was not restored'
+
+: >"$scratch/destroyed"
+(
+    cleanup() { vm_destroy_or_refuse; }
+    _rig_small_guest_run() { exit 143; }
+    rig_small_guest_leg image
+) || true
+[ "$(tr '\n' ' ' <"$scratch/destroyed")" = "guest-small guest " ] ||
+    fail "an aborted leg did not remove both guests: $(tr '\n' ' ' <"$scratch/destroyed")"
+
+: >"$scratch/destroyed"
+(
+    virt-install() { printf 'install\n' >>"$scratch/destroyed"; }
+    qemu-img() { :; }
+    kvm_preflight() { :; }
+    _wait_dhcp_ip() { :; }
+    cp() { printf 'copy\n' >>"$scratch/destroyed"; }
+    DISK="$scratch/new.img" SERIAL="$scratch/new.log"
+    _rig_small_guest_boot image
+)
+[ "$(tr '\n' ' ' <"$scratch/destroyed")" = "guest copy install " ] ||
+    fail "a leftover guest was not removed before its disk was replaced: $(tr '\n' ' ' <"$scratch/destroyed")"
+printf 'PASS: the 2 GiB rig leg accepts only the unit line from after the reboot, bounds the pool, fails a changed boot id, keeps the failed console and leaves no guest behind\n'

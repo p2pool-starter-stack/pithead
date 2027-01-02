@@ -173,7 +173,8 @@ A node running elsewhere is left out of this budget entirely — see
 > repeating setup's: it warns when the HugePages reservation is missing or smaller than this
 > machine's budget (3072 pages, or the appliance's reduced pool on a low-RAM machine, never less
 > than the 1296 pages of P2Pool's RandomX dataset and its two caches), and when free memory is under
-> 2 GB right now. A pool too small for P2Pool's RandomX dataset (1040 pages, about 2 GiB) matters
+> 2 GB right now. On a RigForge rig, RigForge sizes the pool for its miner, so doctor warns only when
+> the pool is empty. A pool too small for P2Pool's RandomX dataset (1040 pages, about 2 GiB) matters
 > most: P2Pool then puts the dataset and its caches in ordinary RAM, up to about 2.5 GB that its
 > 4 GB memory limit holds but the rest of the machine loses. In a larger pool that is still short
 > of the budget the same can happen when monerod's own RandomX pages leave fewer than 1040 free as

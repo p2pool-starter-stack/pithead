@@ -3,25 +3,34 @@
 
 rig_small_guest_leg() {
     local img="$1" rc=0 failed_before="$FAIL"
-    local saved_vm="$VM" saved_disk="$DISK" saved_serial="$SERIAL" saved_ip="$ip"
-    VM="${saved_vm}-small" DISK="${saved_disk%.img}-small.img" SERIAL="${saved_serial%.log}-small.log" ip=""
+    local saved_serial="$SERIAL" saved_ip="$ip"
+    RIG_MAIN_GUEST=("$VM" "$DISK" "$SERIAL")
+    VM="$VM-small" DISK="${DISK%.img}-small.img" SERIAL="${SERIAL%.log}-small.log" ip=""
+    trap '_rig_small_guest_teardown; cleanup' EXIT
     _rig_small_guest_run "$img" || rc=1
     if [ "$FAIL" -gt "$failed_before" ] && [ -s "$SERIAL" ]; then
         printf '\n===== 2 GiB rig guest console =====\n' >>"$saved_serial"
         cat "$SERIAL" >>"$saved_serial"
         info "small guest console tail: $(tr -d '\r' <"$SERIAL" | grep -v '^$' | tail -15 | tr '\n' ' ' | tail -c 900)"
     fi
+    _rig_small_guest_teardown
+    trap cleanup EXIT
+    ip="$saved_ip"
+    return "$rc"
+}
+
+_rig_small_guest_teardown() {
     if vm_destroy_or_refuse; then
         rm -f "$DISK" "$SERIAL"
     else
         info "small-guest teardown refused: the guest survived - disk and serial log kept for inspection"
     fi
-    VM="$saved_vm" DISK="$saved_disk" SERIAL="$saved_serial" ip="$saved_ip"
-    return "$rc"
+    VM="${RIG_MAIN_GUEST[0]}" DISK="${RIG_MAIN_GUEST[1]}" SERIAL="${RIG_MAIN_GUEST[2]}"
 }
 
 _rig_small_guest_boot() {
     local img="$1" vierr
+    vm_destroy_or_refuse || return 1
     cp "$img" "$DISK" || {
         bad "could not copy the image for the 2 GiB rig guest"
         return 1
