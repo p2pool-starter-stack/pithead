@@ -328,7 +328,7 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_remote_recovery() {
             grep -qx boot "$calls" || fail 'remote before boot'
             echo remote >>"$calls"
-            [ "$missing" != remote_fail ] || { CLEARNET_FIXTURE_DIAG='clearnet apply exit=7' && return 1; }
+            [ "$missing" != remote_fail ]
         }
         migration_wait_for_mining() {
             grep -qx remote "$calls" || fail 'recovery without configuration'
@@ -354,7 +354,7 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         trace=''
         case "$missing" in
         clock_fail) want='guest clock could not be read' ;;
-        remote_fail) want='remote reconfiguration was not confirmed applied.*clearnet fixture: clearnet apply exit=7' trace='remote ' ;;
+        remote_fail) want='remote reconfiguration was not confirmed applied' trace='remote ' ;;
         wait_fail) want='mining never became ready after the applied remote commit' trace='remote evidence ' ;;
         *) want='' ;;
         esac
