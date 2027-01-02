@@ -235,12 +235,15 @@ services:
     container_name: itest-docker-proxy
     networks: [itestnet]
     environment: ["CONTAINERS=1", "LOGS=1"]
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "../../../build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro"
 
-  # Write proxy scoped to start/stop only — mirrors the production docker-control.
   docker-control:
     image: tecnativa/docker-socket-proxy:3.4
     container_name: itest-docker-control
     networks: [itestnet]
     environment: ["POST=1", "ALLOW_START=1", "ALLOW_STOP=1"]
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "../../../build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro"

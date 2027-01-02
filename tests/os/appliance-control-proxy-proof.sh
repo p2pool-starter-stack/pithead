@@ -72,6 +72,28 @@ restore_fixed_env() {
     rm -f "$tmp"
     grep -qxF "$FIXED_ENV_LINE" "$file"
 }
+prove_libpod_refused() {
+    local port request code
+    for port in 12375 12376; do
+        wait_ping "$port" 60
+        for request in 'GET /libpod/containers/p2pool/healthcheck' 'GET /libpod/containers/json' \
+            'POST /libpod/containers/pithead-no-such-container/start'; do
+            code=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -X "${request%% *}" "http://127.0.0.1:$port${request#* }") || code=000
+            if [ "$code" != 403 ]; then
+                echo "FAIL: the live $port proxy answered $code to $request instead of 403"
+                return 1
+            fi
+        done
+        code=$(curl -s --path-as-is --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/_ping/../libpod/containers/p2pool/healthcheck") || code=000
+        case "$code" in
+        2* | 000)
+            echo "FAIL: the live $port proxy answered $code to a dot-segment Podman healthcheck path"
+            return 1
+            ;;
+        esac
+        echo "PASS: the live $port proxy refuses the Podman healthcheck, list and start paths"
+    done
+}
 dashboard_control() {
     podman exec -i dashboard python3 - "$1" <<'PY'
 import asyncio
@@ -158,6 +180,7 @@ trap 'exit 143' TERM
 chmod 700 "$proof_dir"
 wait_denied 12376 60
 echo 'PASS: the live 12376 control proxy denies container create with 403'
+prove_libpod_refused
 started_before_p2pool=$(podman inspect p2pool --format '{{.State.StartedAt}}')
 started_before_xmrig_proxy=$(podman inspect xmrig-proxy --format '{{.State.StartedAt}}')
 stop_pending=1

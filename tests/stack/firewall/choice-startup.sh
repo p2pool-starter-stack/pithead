@@ -55,3 +55,23 @@ assert_eq "failed refresh removes only the disabled donation boot marker" "$([ -
 lg_real 'env_get() { case "$1" in DONATION_ENABLED) echo true ;; DONATION_TOR_ENABLED) echo false ;; esac; }; tor_egress_sync_ips() { echo 172.28.0.29; }; apply_tor_egress_iptables() { :; }; apply_tor_egress_firewall refresh' >/dev/null
 lg 'apply_lan_guard() { :; }; tor_egress_sync_ips() { :; }; apply_tor_egress_firewall() { :; }; compose_up -d' >/dev/null
 assert_eq "successful donation removal clears the marker" "$([ ! -e "$LGD/.pithead.lock.egress-choice-active" ] && echo yes)" yes
+echo "== startup makes the socket proxy rules readable, or says that it cannot (#4676) =="
+LG_RULES="$LGD/build/socket-proxy/haproxy.cfg.template"
+LG_UP='apply_lan_guard() { :; }; tor_egress_sync_ips() { :; }; apply_tor_egress_firewall() { :; }; compose_up -d'
+mkdir -p "$LGD/build/socket-proxy"
+echo rules >"$LG_RULES"
+chmod 0600 "$LG_RULES"
+lg_out=$(lg "$LG_UP" 2>&1)
+assert_eq "owner-only socket proxy rules become readable for the proxies" "$(find "$LG_RULES" -perm -0004)" "$LG_RULES"
+assert_not_contains "readable socket proxy rules bring no warning" "$lg_out" "haproxy.cfg.template"
+lg_out=$(lg "chmod() { return 1; }; $LG_UP" 2>&1)
+assert_not_contains "rules that are readable already bring no warning when chmod fails" "$lg_out" "haproxy.cfg.template"
+chmod 0600 "$LG_RULES"
+: >"$LG_ORDER"
+lg_out=$(lg "chmod() { return 1; }; $LG_UP" 2>&1)
+assert_contains "unreadable socket proxy rules bring a warning with the command to run" "$lg_out" "sudo chmod a+r '$LGD/build/socket-proxy/haproxy.cfg.template'"
+assert_eq "unreadable socket proxy rules do not stop mining" "$(tail -n 1 "$LG_ORDER")" compose
+rm -f "$LG_RULES"
+lg_out=$(lg "$LG_UP" 2>&1)
+assert_not_contains "an install without the rules file brings no warning" "$lg_out" "haproxy.cfg.template"
+rmdir "$LGD/build/socket-proxy" "$LGD/build"
