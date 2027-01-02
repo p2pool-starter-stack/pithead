@@ -1,5 +1,6 @@
 import ipaddress
 import socket
+from collections import Counter
 
 from mining_dashboard.config import config
 from mining_dashboard.helper.utils import detect_host_ipv4, is_ip_address
@@ -65,6 +66,19 @@ def mining_verdict(payload, local_hosts, stratum_port):
         return {"state": HERE if port == stratum_port else BACKUP, "pool": pool}
     foreign = is_ip_address(host) and _knows_own_address(local_hosts)
     return {"state": BACKUP if foreign else UNKNOWN, "pool": pool}
+
+
+def shared_apis(results):
+    rows = Counter(r["endpoint"] for r in results if r and r.get("endpoint"))
+    return {api for api, count in rows.items() if count > 1}
+
+
+def row_verdict(verdict, worker, proxy_fresh):
+    count = worker.get("connections")
+    holds = proxy_fresh and type(count) is int and count > 0
+    if holds and verdict["state"] in ELSEWHERE:
+        return {"state": HERE, "pool": None}, True
+    return verdict, False
 
 
 def mines_elsewhere(worker):
