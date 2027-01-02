@@ -67,6 +67,13 @@ drive() {
             *'chattr +i'*) printf 1 >"$OUT_DIR/immutable" ;;
             *'chattr -i data/lan-guard'*) printf 0 >"$OUT_DIR/immutable" ;;
             *systemd-run*) : ;;
+            *tari-runtime-config*)
+                dir=$(cat "$OUT_DIR/tor")
+                [ "$DEFECT" != stale-node ] || dir=/live
+                local node
+                node=$(onion "$dir" tari)
+                printf 'public_addresses = ["/onion3/%s:18189"]\n' "${node%.onion}"
+                ;;
             *'docker port'*)
                 if [ "$(cat "$OUT_DIR/immutable")" = 1 ] && [ "$DEFECT" != lan-open ]; then
                     echo 127.0.0.1:18081
@@ -94,6 +101,7 @@ echo "== live Tor move and LAN status proofs fail on the defects they guard (#29
 assert_eq "a Tor move that republishes and restores passes" "$(drive run_tor_move_proof good)" 0
 assert_eq "an apply that keeps the cached addresses fails the proof" "$(drive run_tor_move_proof stale-env)" 1
 assert_eq "a move that serves the same keys fails the proof" "$(drive run_tor_move_proof same-keys)" 1
+assert_eq "a running Tari node left on the old address fails the proof" "$(drive run_tor_move_proof stale-node)" 1
 assert_eq "a repaired marker and a degraded start that exits 3 pass" "$(drive run_lan_guard_status_proof lan-good)" 0
 assert_eq "an unrepaired marker directory fails the proof" "$(drive run_lan_guard_status_proof no-repair)" 1
 assert_eq "a node port that is not published after the repair fails the proof" "$(drive run_lan_guard_status_proof unpublished)" 1

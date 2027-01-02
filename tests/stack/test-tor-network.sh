@@ -416,20 +416,14 @@ assert_contains "monero clearnet: tx-proxy stays on Tor (#183)" "$(cat "$MONT")"
 assert_contains "monero clearnet: out-peers=32 (p2pool v4.18 rec)" "$(cat "$MONT")" "out-peers=32"
 assert_contains "monero clearnet: xmrvsbeast priority node (v4.18)" "$(cat "$MONT")" "add-priority-node=p2pmd.xmrvsbeast.com:18080"
 assert_contains "monero clearnet: hashvault priority node (v4.18)" "$(cat "$MONT")" "add-priority-node=nodes.hashvault.pro:18080"
-# The committed template (the Tor-only default) keeps the proxy line + the Tor-tuned out-peers.
 assert_contains "monero default: Tor P2P proxy present (#183)" "$(cat "$ROOT/build/monero/bitmonero.conf.template")" 'proxy=${NETWORK_PREFIX}.25:9050'
 assert_contains "monero default: out-peers config-driven for Tor (#183/#595)" "$(cat "$ROOT/build/monero/bitmonero.conf.template")" 'out-peers=${MONERO_OUT_PEERS}'
-# Compose wires both flags into container env: monerod reads MONERO_CLEARNET_SYNC in its entrypoint;
-# TARI_CLEARNET_SYNC is inert in the container but its presence makes a flag change recreate tari so
-# it re-reads the host-rendered config.toml (a bind-mount content change alone won't recreate it).
 assert_contains "compose passes MONERO_CLEARNET_SYNC to monerod (#183)" "$(cat "$ROOT/docker-compose.yml")" 'MONERO_CLEARNET_SYNC=${MONERO_CLEARNET_SYNC'
 assert_contains "compose passes TARI_CLEARNET_SYNC to tari (#183)" "$(cat "$ROOT/docker-compose.yml")" 'TARI_CLEARNET_SYNC=${TARI_CLEARNET_SYNC'
-# #595: the render chain for the out-peers knob is only complete if compose forwards it.
+tari_service=$(awk '/^  tari:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml")
+assert_contains "compose gives tari its onion address, so a changed address recreates it (#2951)" "$tari_service" '- TARI_ONION_ADDRESS=${TARI_ONION_ADDRESS'
 assert_contains "compose passes MONERO_OUT_PEERS to monerod (#595)" "$(cat "$ROOT/docker-compose.yml")" 'MONERO_OUT_PEERS=${MONERO_OUT_PEERS'
 
-# --- Auto-transition (#234): the entrypoints gate clearnet on flag AND the absence of the
-# dashboard-written marker, so a node returns to Tor on its own once synced. ---
-# Monero entrypoint marker gate.
 mono_active() { (
     export PITHEAD_TEST_SOURCE=1 MONERO_CLEARNET_SYNC="$1" CLEARNET_MARKER="$2"
     source "$ROOT/build/monero/entrypoint.sh"

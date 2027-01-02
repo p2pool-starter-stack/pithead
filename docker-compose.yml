@@ -262,16 +262,9 @@ services:
       - 127.0.0.1
     environment:
       - WAIT_FOR_TOR=1
-      # Optional clearnet initial sync (#183/#234): the wrapper entrypoint reads this flag and the
-      # shared marker to decide clearnet-vs-Tor per start. Surfaced here so a flag change recreates
-      # tari (a bind-mount content change alone won't trigger a recreate).
       - TARI_CLEARNET_SYNC=${TARI_CLEARNET_SYNC:-false}
-      # The published bind, for the entrypoint's LAN-only gate (#2749), with ./data/lan-guard below.
       - TARI_GRPC_BIND=${TARI_GRPC_BIND:-127.0.0.1}
-    # Immutable root filesystem (#377). The wrapper entrypoint copies the canonical config to
-    # /tmp/tari-runtime-config.toml, then runs minotari_node as upstream's start_tari_app.sh would
-    # (APP_NAME=node → TARI_BASE=/var/tari/node) with --base-path /var/tari/node — the data bind
-    # mount, which holds the DB, logs and peer DB.
+      - TARI_ONION_ADDRESS=${TARI_ONION_ADDRESS:-}
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777

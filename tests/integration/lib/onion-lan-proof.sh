@@ -14,6 +14,12 @@ _proof_served_onions() {
     printf '%s' "$out"
 }
 
+_proof_tari_node_onion() {
+    local onion
+    onion="$(rx "sudo -n cat $(quote_arg "$1/tari/hostname")" 2>/dev/null)"
+    assert_contains "$2" "$(rx "docker exec tari grep ^public_addresses /tmp/tari-runtime-config.toml")" "/onion3/${onion%.onion}:18189"
+}
+
 _proof_pithead() {
     local log="$OUT_DIR/$1"
     shift
@@ -61,11 +67,13 @@ run_tor_move_proof() {
         *) it_pass "moved folder: the $s onion address changes (#2951)" ;;
         esac
     done
+    [[ " ${services[*]} " != *" tari "* ]] || _proof_tari_node_onion "$moved" "moved folder: the running Tari node advertises the new address (#2951)"
     push_config "$BASELINE_CONFIG"
     _proof_pithead tor-move-back.apply.log apply -y
     assert_rc "apply moves the Tor data folder back (#2951)" "$?" 0
     _proof_settle
     assert_eq "old folder: the retained addresses come back (#2951)" "$(_proof_env_onions "${services[@]}")" "$before"
+    [[ " ${services[*]} " != *" tari "* ]] || _proof_tari_node_onion "$live" "old folder: the running Tari node advertises the retained address (#2951)"
     assert_eq "TOR_DATA_DIR is the live folder again (#2951)" "$(env_on_box TOR_DATA_DIR)" "$live"
     [ "$(env_on_box TOR_DATA_DIR)" != "$live" ] || rx "sudo rm -rf -- $(quote_arg "$moved")"
     wait_status_ok 240 || it_fail "status OK after the Tor folder round trip (#2951)" "pithead status did not recover"

@@ -181,7 +181,9 @@ map and the remaining lock-down steps.
   read-only root filesystem (#377): each process can write only to its own data mount (blockchain
   DBs, Tor's keys, the dashboard's history, Caddy's certs) plus a small, size-capped ephemeral
   `tmpfs` (`noexec`, wiped on restart) for rendered configs and scratch. A compromised process
-  cannot stage tooling in, or persist changes to, its container image.
+  cannot stage tooling in, or persist changes to, its container image. Tari's wrapper entrypoint
+  copies the mounted configuration to `/tmp/tari-runtime-config.toml` and runs the node with
+  `/var/tari/node`, its data mount, as the base path for the database, logs and peer database.
 - **Mining endpoint stays on the LAN.** The stratum port your rigs connect to (`p2pool.stratum_port`, default `3333`) is meant for
   your local network, never the public internet. It's published on all interfaces by default so LAN
   rigs work without extra config; narrow it with `p2pool.stratum_bind` (a specific LAN IP, or

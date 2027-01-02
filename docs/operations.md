@@ -591,7 +591,10 @@ address is corrected; the Tor keys and other credentials are preserved. A kept h
 or unreadable keeps the cached address and starts no container for that node. When `apply` or
 `upgrade` changes `tor.data_dir`, the hidden services move to the new folder: Tor starts on it, and P2Pool,
 the local Monero and Tari nodes and an enabled dashboard read their addresses from it. An empty folder
-gives new addresses; a folder that still holds the old keys gives the old ones back.
+gives new addresses; a folder that still holds the old keys gives the old ones back. Tari reads its
+address from a mounted configuration file only when it starts, so its container also carries the address:
+a changed address makes `apply` or `upgrade` recreate Tari, including on the retry of an interrupted
+`apply`. The first `upgrade` to a release that adds this recreates Tari once.
 
 If the LAN-only source rule cannot be installed, the stack still starts with its LAN-bound ports held on
 `127.0.0.1`. `./pithead up` then prints which bindings are held and exits with status 3, so a script can
