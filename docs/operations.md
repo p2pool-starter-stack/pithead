@@ -1109,14 +1109,17 @@ window: 5 minutes to the first NEWNYM, 15 minutes to any later one. A Healthchec
 When Tor has run for at least five minutes, bootstrap sits at 95% (`circuit_create`), `status/circuit-established` is 0 and a guard reads `up` (the first-hop refusal a relay's circuit-creation defence causes, #4121), the host sends `DROPGUARDS` over the control port instead of NEWNYM, draws on the same budget and audits it as `tor-dropguards`.
 The ladder has four rungs, each taken one per cooldown and only while the probes still fail: two
 NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container restart at least
-60 minutes after the reset. The
+60 minutes after the reset. A reset the host refused before touching Tor, or one that could not be
+submitted, is not a disruptive action: it leaves its place in the daily cap to the restart, which
+then follows after the 30-minute cooldown. The
 reset runs the host's gates (a reset reason, onion identity checks, the mutation lock and the
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
 is logged and alerted. When Docker reports Tor's start time, the alert says whether Tor started while the reset was pending: a refused reset
 leaves Tor untouched, while a reset that fails its final Monero peer check has already restarted Tor
 with the new state. Any Tor start between the request and its result counts as the heal's own, so it does not open a fresh outage
-window. Unless a guard rotation preceded the reset, the next round performs the restart, which also re-dials
-a running local Monero once Tor's start is confirmed. The reset and the restart share a cap of four
+window, unless the host says it refused the reset before touching Tor: that start came from outside the heal and opens one.
+Unless a guard rotation preceded the reset or the daily cap is spent, the next round performs the restart, which also re-dials
+a running local Monero once Tor's start is confirmed; the alert says which of these applies. The reset and the restart share a cap of four
 per rolling 24 hours. After a guard rotation the heal never restarts Tor, because that re-picks the same refusing state at
 the cost of a new circuit burst: it logs a warning and waits for egress. The one exception is the
 state reset: when the history reading is saturated (below), the third rung still requests
@@ -1181,9 +1184,10 @@ bootstrap, a failed clearnet probe, or unavailable chain RPC alone cannot author
 reports invalid circuit build timing, run `./pithead tor-recover check`. A refused precondition
 prints its warning and exits 1 without the unexpected-abort diagnostic; no recovery is applied.
 This read-only check
-validates the live Tor data mount and the saturated history signature, or, without it, one of the
-unsaturated reset reasons below. When local Monero RPC
-answers, it requires peerless, stalled Monero across three minutes (0 outgoing peers at one height,
+validates the live Tor data mount and one reset reason. It checks a stale directory cache and a
+peerless node first (both below), so a saturated history never hides them; then the saturated history
+signature; then, without that signature, the egress-dependent reasons below. For a saturated history,
+when local Monero RPC answers, it requires peerless, stalled Monero across three minutes (0 outgoing peers at one height,
 whatever `synchronized` says: monerod keeps its last value after losing every peer), with real
 outgoing peer counts read through the authenticated in-container admin helper. When RPC is unavailable,
 it instead requires two cookie-authenticated Tor observations three minutes apart: bootstrap
@@ -1192,15 +1196,65 @@ two invalid circuit-timing warnings must appear in the last 200 log lines from t
 unreadable diagnostics refuse recovery. A third class covers a synchronized Monero behind dead
 egress: two failed heal rounds from the same sustained outage, recorded by the host at least
 15 minutes apart, plus a live check that both clearnet targets still fail through Tor's SOCKS.
-The healer requests these readings from the first round after 5 minutes of corroborated failure. Recovery clears the outage evidence; the persistent 24-hour
+The healer requests these readings from the first round after 5 minutes of corroborated failure. Recovery clears the outage evidence, and a delayed
+request from before it cannot restore that evidence; the persistent 24-hour
 NEWNYM budget remains separate. After the automatic action budget is spent, read-only observations continue every 30 minutes.
 The host retains the last two spaced rounds. Evidence older than one hour since the last observation is
-refused. A Tor whose egress answers is refused. Without a saturated history, a reset
-needs both clearnet targets to fail through Tor's SOCKS at that moment and one of: the sustained
-heal outage above; two control-port readings a minute apart that both show no established circuit
-or 64 or more pending circuits; or the bootstrap observations above (95% at `circuit_create`, no
-established circuit, the same Tor instance, three minutes apart). It uses sudo for read-only access to Tor-owned state
-and identity keys.
+refused. A Tor whose egress answers is refused, unless its cached consensus
+is stale or the dashboard names a peerless node (both below). Without a saturated history, a reset needs both clearnet targets to fail through
+Tor's SOCKS at that moment and one of: the sustained heal outage above; two control-port readings
+a minute apart that both show no established circuit or 64 or more pending circuits; or the
+bootstrap observations above (the same progress below 100%, no established circuit, the same Tor
+instance, three minutes apart, so a Tor stuck at 45% qualifies as well as one at 95%).
+
+A stale directory cache is its own reason, `stale-consensus`, and needs no egress failure: Tor
+refreshes `cached-microdesc-consensus` about hourly, so one more than 12 hours old means the
+directory is not refreshing even when clearnet probes pass and only onion peers (Tari, monerod)
+suffer. A reading taken before Tor last started, or before a reset that may have touched Tor, is
+discarded, because that cache has since been moved aside or reloaded. The Tor container applies the same fixed 12-hour test at start and
+moves `cached-microdesc-consensus`, `cached-microdescs`, `cached-microdescs.new` and `cached-certs`
+to `stale-directory-cache/` before Tor starts, after a random wait of up to 30 seconds so a fleet
+does not reach the directory authorities together. Neither value is a setting. While
+probes pass, the dashboard heal reads the cache age from the host every 30 minutes, first 30 minutes after it starts and never while a host operation holds the pithead lock (so it cannot collide with `setup` or `apply`); a stale
+consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
+disruptive action under the daily cap above, and is retried no sooner than the six-hour
+cooldown. This request and the peerless one below share the outage ladder's limits: they wait
+60 minutes after the last disruptive action, including a restart the ladder made, and until the
+host's reset cooldown has passed, whoever started it. The host returns the time left with every
+`tor-recover` result. A request it refuses before touching Tor spends no daily action, and one
+refused inside that cooldown (after an operator's reset or a dashboard restart) is repeated when the
+cooldown ends.
+When the daily cap is spent while either cause holds, the heal logs it, writes one
+`tor-heal-exhausted` audit entry and sends one alert, and reports again only after an action has aged out. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
+and none is requested while `dashboard.control.enabled` is off, nor a clear of the outage record after one ends, nor a reset for a peerless node. Readings resume after an outage once egress
+returns, including when an operator or Docker restarted Tor during it.
+
+A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
+`peerless-tari` or `peerless-monerod`. After a failed probe the 20 minutes start again at the next passing one. The heal logs it with the cache age, then requests
+`tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
+while a host operation holds the pithead lock. A peerless node gets one reset request per episode: once a
+reset was refused for a reason other than the cooldown, failed, went unconfirmed for 15 minutes or
+did not bring its peers back (a refusal because a host operation took the lock first counts too), the heal requests no other reset for
+that node until it reports peers again, so a node that is peerless for a reason other than Tor uses one of the daily
+disruptive actions, not all of them. The host
+accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its
+own Monero RPC reading shows no outgoing peers. After an applied reset the heal waits up to
+15 minutes for every peerless service to report peers again: it alerts that the service
+reconnected, or names the one still without peers, says that no further automatic reset follows
+for it, and gives the command to restart it. A refused or
+failed reset raises an alert with the host's reason; no heal round follows while probes pass. The
+next attempt for a stale consensus waits for the six-hour cooldown; a peerless node waits until it has
+reported peers again and the six-hour cooldown has passed. The dashboard's "Monero node offline"
+banner names the last of these resets, its outcome, its age and its cause, and says when the daily
+cap is spent. It does not count them as outage attempts.
+
+Every automatic reset keeps its trigger and evidence on the host: the request's result has a
+`reason`, and its control audit entry holds the same text under `keys`, which the Security view
+shows. A stalled bootstrap reads `bootstrap-stalled - bootstrap 45 percent with no circuit in two
+samples 180 s apart and both clearnet targets failing`. For a wedged control port the text quotes both
+readings in order, such as `circuit-established 0 pending 3 then circuit-established 1 pending 64 in
+two readings 60 s apart`. The text holds only fixed words and numbers.
+The host uses sudo for read-only access to Tor-owned state and identity keys.
 
 Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
 `state` file that `tor-recover`, `doctor`, the dashboard's history observation and the support bundle's guard snapshot
@@ -1212,14 +1266,24 @@ saturated no longer does, `apply` keeps the state, starts Tor again and reports 
 six-hour cooldown.
 
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
-identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a running local Monero
-after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
-that existing node once Tor is healthy. The command verifies Tor health and Monero peers and
+identity keys, backs up Tor's `state` (when one exists, for a reason other than a saturated
+history) and the four directory-cache files above (an explicit list, never a glob), and restarts
+Tor. It re-dials a running local Monero
+and Tari after the actual restart; if either re-dial fails, or Docker cannot say whether the node
+runs, the reset is reported as failed and the warning names the node to restart. A node counts as
+absent only when Docker's container list shows Tor and not that node. If Compose left Monero Created behind unhealthy Tor, recovery starts
+that existing node once Tor is healthy. The command verifies Tor health and Monero peers, and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
+It needs no Monero peers when the local monerod was absent or stopped before the reset and still is.
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
-The backup remains for inspection. A persistent six-hour cooldown includes failed attempts.
+The `state.backup.*` files remain for inspection until an operator removes them. Each reset attempt
+that moves the cache keeps the backup it just made and the newest other
+`directory-cache.backup.<epoch>` directory, and removes older ones; other names and symlinks are
+left alone. A persistent six-hour cooldown includes failed attempts. Its record, `tor-recovery-at` in
+the control directory, must be a regular file that holds a time: a link or a special file in its
+place refuses the reset and is never opened.
 The command refuses an ambiguous or symlinked Tor mount, an active mutation, ordinary warnings,
 or an advancing chain. It never removes onion keys, wallets, configuration or chain data.
 If verification fails, the command reports failure and leaves the backup for diagnosis;
@@ -1346,9 +1410,12 @@ block is built on a stale tip (#2464). The dashboard judges the node on three si
 unchanged for 30 minutes, 0 peer connections for 10 minutes, and its height more than 50 blocks
 behind a public explorer fetched through Tor once an hour (`tari.explorer_url`). One signal turns
 the Tari status amber with the reason; two, or explorer lag on its own, turn it red, fail
-`./pithead doctor`, add a line to `./pithead status` and send an alert. The dashboard only reports:
-it restarts nothing and P2Pool keeps merge-mining against the node, so Tari work stays wasted until
-you recover the node. Monero mining is not affected. Recover in this order:
+`./pithead doctor`, add a line to `./pithead status` and send an alert. Only a height above the best
+one seen counts as progress, so a reorg or a rewound node does not reset the 30-minute clock, and
+neither does an unreachable node. A reading without a peer count restarts the 10-minute clock.
+These verdicts only report: they restart nothing and P2Pool keeps merge-mining against the node, so
+Tari work stays wasted until you recover the node. The one automatic step is the `peerless-tari` Tor
+reset described above, when `tor.auto_heal` is on. Monero mining is not affected. Recover in this order:
 
 1. **Restart the node.** Do not restart it while it is migrating its database after an upgrade
    (its gRPC answers only once the migration finishes, #2593):

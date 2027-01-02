@@ -100,24 +100,24 @@ class TariChainHealth:
         self._explorer_at = None
         self._explorer_good_at = None
         self._tip_expired = False
-        self._best = None  # highest height seen: only a rise past it is progress
-        self._was_red = False  # a red alert was delivered during the current stretch of red
+        self._best = None
+        self._was_red = False
+        self.peers = None
         self.verdict = {"level": "green", "reasons": [], "advice": ""}
 
+    @property
+    def zero_peers_since(self):
+        return self._zero_since
+
     def observe(self, sync, connections, now):
-        """Fold one cycle's readings (``TariClient.get_sync_status()`` and the peer count, or None
-        when the node did not say) into ``self.verdict``. An unreachable cycle feeds no height:
-        node-down is NodeHealthMonitor's verdict, and a stall is measured across it. Zero peers must
-        be sustained, so a cycle without a peer count restarts that clock."""
         if sync.get("reachable") and sync.get("current"):
             height = sync["current"]
-            # Forward progress only: a height that falls (a reorg, a rewound or reset node) or
-            # returns below the best one seen must not reset the stall clock or count as recovery.
             if self._best is None or height > self._best:
                 self._best, self._height_since = height, now
             self._height = height
+        self.peers = connections if sync.get("reachable") else None
         if not sync.get("reachable") or connections is None or connections:
-            self._zero_since = None  # a missing reading is no evidence of zero peers
+            self._zero_since = None
         elif self._zero_since is None:
             self._zero_since = now
 

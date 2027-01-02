@@ -17,6 +17,8 @@ from mining_dashboard.service import control_service
 from mining_dashboard.service.health.monerod_redial import MonerodRestartBudget
 from mining_dashboard.service.health.tor_heal_exhausted import (
     COOLDOWN_SEC,
+    DISRUPTIVE_SPACING_SEC,
+    DISRUPTIVE_WINDOW_SEC,
     EXHAUSTED_PROBE_SEC,
     MAX_DISRUPTIVE_PER_DAY,
     TorExhaustedMixin,
@@ -34,10 +36,8 @@ PROBE_INTERVAL_SEC = 5 * 60  # active probe cadence (only while the heal is enab
 FIRST_ACTION_AFTER_SEC = 5 * 60
 BROKEN_AFTER_SEC = 15 * 60
 FAST_PROBE_SEC = 60
-DISRUPTIVE_SPACING_SEC = 60 * 60
 COMPLETING_HOLD_SEC = 2 * 60 * 60
 NEWNYM_ATTEMPTS = 2
-DISRUPTIVE_WINDOW_SEC = 24 * 3600
 RECOVERY_CONFIRM_PROBES = 2
 TOR_START_ATTEMPTS = 3
 TOR_START_RETRY_DELAY_SEC = 5
@@ -131,6 +131,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
             if self._attempts == 0 and not self._newnym_unconfirmed and not self.saturated_history:
                 self._failing_since = None
                 self._ok_streak = 0
+                self._close_history_outage()
                 return None
             self._ok_streak += 1
             if self._ok_streak < RECOVERY_CONFIRM_PROBES:
@@ -178,7 +179,10 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
         started = (await get_container_health()).get(self.CONTAINER, {}).get("started_at")
         if started is None:
             return
-        if self._tor_started is not None and started > self._tor_started and not self._own_restart:
+        restarted = self._tor_started is not None and started > self._tor_started
+        if restarted:
+            self._drop_cache_reading()
+        if restarted and not self._own_restart:
             logger.info("Tor restarted outside the self-heal; starting a fresh outage window.")
             self._failing_since = None
             self._attempts = 0
@@ -193,6 +197,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
             self.circuits_wedged = False
             self.circuits_completing = False
             self._built_seen = None
+            self._recovery_step = None
         self._tor_started = started
         self._own_restart = False
 
@@ -281,6 +286,8 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                 self._recovery_step = "guard rotation" if rotated else "NEWNYM"
             probe = await asyncio.to_thread(self._probe)
             ok, evidence = probe
+            if await self._observe_consensus(now, ok):
+                return
             if not ok and self.circuits_wedged:
                 evidence = f"{evidence}; control port reports wedged circuits"
             if not ok:
@@ -330,7 +337,9 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                         )
                         self._recovery_requested_at = now
                         self._own_restart = True
+                        self._recovery_step = "requested Tor state recovery"
                     except OSError:
+                        self._disruptive.pop()
                         self._recovery_notice = (
                             "Tor state recovery could not be submitted; no restart was attempted."
                         )
@@ -349,14 +358,12 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                 self._newnym_unconfirmed = False
                 self._newnym_retried = False
                 self._warned_saturated = False
-                self._pending_history = None
                 self.saturated_history = False
                 self.circuits_wedged = False
                 self.circuits_completing = False
                 self._built_seen = None
-                if self._history_outage is not None:
-                    self._history_outage = None
-                    self._clear_history = True
+                self._pending_history = None
+                if self._close_history_outage():
                     self._request_history()
                 if self._notify is not None:
                     await self._notify(

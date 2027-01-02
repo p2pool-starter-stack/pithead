@@ -1,3 +1,5 @@
+import pytest
+
 from mining_dashboard.service.health.node_alert import (
     REFUSED_REASON,
     TITLE,
@@ -7,7 +9,10 @@ from mining_dashboard.service.health.node_alert import (
 from mining_dashboard.service.health.tor_heal import (
     BROKEN_AFTER_SEC,
     COOLDOWN_SEC,
+    DISRUPTIVE_SPACING_SEC,
+    DISRUPTIVE_WINDOW_SEC,
     MAX_ATTEMPTS,
+    MAX_DISRUPTIVE_PER_DAY,
     TorEgressHealer,
 )
 
@@ -119,6 +124,7 @@ def test_next_disruptive_rung_names_the_sixty_minute_spacing():
     healer.decide(False, clock.t)
     healer._attempts = 3
     healer._last_attempt = clock.t
+    healer._disruptive = [clock.t]
     clock.t += COOLDOWN_SEC
     alert = build_node_alert(_data(heal=tor_heal_status(healer)))
     assert alert["heal"][1] == f"Next action after a {COOLDOWN_SEC // 60} min cooldown."
@@ -135,3 +141,58 @@ def test_the_first_disruptive_rung_waits_only_the_thirty_minute_cooldown():
         f"Tor auto-heal last action: recovery attempt, 31 min ago (attempt 2 of {MAX_ATTEMPTS})."
     ]
     assert healer.decide(False, clock.t) == "heal"
+
+
+@pytest.mark.parametrize("attempts", [2, 3])
+def test_a_spent_daily_cap_promises_no_next_action(attempts):
+    healer, clock = _healer()
+    healer._failing_since = clock.t - 2 * BROKEN_AFTER_SEC
+    healer._attempts = attempts
+    healer._last_attempt = clock.t
+    healer._disruptive = [clock.t - DISRUPTIVE_SPACING_SEC] * MAX_DISRUPTIVE_PER_DAY
+    clock.t += 60
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert len(alert["heal"]) == 2
+    assert "has spent its 4 disruptive actions" in alert["heal"][1]
+    clock.t += COOLDOWN_SEC
+    assert healer.decide(False, clock.t) == "exhausted"
+    clock.t += DISRUPTIVE_WINDOW_SEC
+    assert "disruptive actions" not in str(
+        build_node_alert(_data(heal=tor_heal_status(healer)))["heal"]
+    )
+    assert healer.decide(False, clock.t) == "heal"
+
+
+@pytest.mark.parametrize("earlier", [0, MAX_DISRUPTIVE_PER_DAY - 1])
+def test_an_unanswered_reset_request_promises_nothing(earlier):
+    healer, clock = _healer()
+    healer._failing_since = clock.t - 2 * BROKEN_AFTER_SEC
+    healer._attempts = 3
+    healer._last_attempt = clock.t
+    healer._disruptive = [clock.t - DISRUPTIVE_SPACING_SEC] * earlier + [clock.t]
+    healer._pending_recovery = "recovery"
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert alert["heal"][1:] == [
+        "Tor auto-heal waits for the host's answer to its Tor state reset request."
+    ]
+
+
+@pytest.mark.parametrize(
+    "attempts, saturated, acts",
+    [(1, False, True), (2, False, False), (2, True, True), (3, True, False)],
+)
+def test_the_banner_promises_an_action_after_a_guard_rotation_only_if_one_follows(
+    attempts, saturated, acts
+):
+    healer, clock = _healer()
+    healer._failing_since = clock.t - 2 * BROKEN_AFTER_SEC
+    healer._attempts = attempts
+    healer._last_attempt = clock.t
+    healer._guard_rotated, healer.saturated_history = True, saturated
+    clock.t += 60
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert alert["heal"][1:] == [
+        "Next action after a 29 min cooldown."
+        if acts
+        else "Tor auto-heal does not restart Tor after a guard rotation; it waits for egress."
+    ]

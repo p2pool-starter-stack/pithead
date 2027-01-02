@@ -158,6 +158,7 @@ async def test_failed_recovery_submission_alerts_without_docker_fallback():
     ):
         await healer.check()
     assert healer._attempts == 3
+    assert healer._disruptive == []
     assert healer._pending_recovery is None
     notify.assert_awaited_once()
     assert "could not be submitted" in notify.await_args.args[0]

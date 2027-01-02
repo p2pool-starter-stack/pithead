@@ -14,6 +14,19 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Added
 
 - An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
+- Tor recovers from a stale directory cache: the container moves a cached consensus older than 12 hours
+  aside before Tor starts, `./pithead tor-recover` moves the four cache files with `state` and accepts a
+  stale consensus (or a bootstrap stuck below 100%) as a reset reason, and the dashboard heal requests it
+  while clearnet probes still pass, under the existing attempt caps. A Tari node or local monerod with no
+  peers for 20 minutes while probes pass also requests the reset, which re-dials both nodes, and the heal
+  alerts only once the peerless node has reconnected or after 15 minutes without peers. After a reset
+  that was not applied or did not reconnect a node, the heal requests no further automatic reset for
+  that node until it reports peers again, and each reset keeps only its own directory-cache backup and the newest other one. These resets share
+  the outage ladder's 60-minute spacing, daily cap and host cooldown, alert once when the cap is spent,
+  and show their outcome in the node banner. A reset the host refuses before touching Tor spends no
+  daily action, so an outage keeps its Tor restart. A monerod or Tari re-dial that fails, or that
+  Docker's state reading cannot confirm, fails the reset, and the result and audit entry keep the
+  trigger's evidence (#4261).
 - The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
   checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
   window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
