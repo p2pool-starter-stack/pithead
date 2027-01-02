@@ -1,15 +1,7 @@
-// Unit tests for the chart's pure helpers (mining_dashboard/web/static/app/chart.mjs).
-//
-// Run with Node's built-in test runner (CI runs exactly this):
-//     node --test dashboard/tests/frontend/
-//
-// Only the DOM-free logic is covered here (the Chart.js wiring + canvas gradients need a browser,
-// by the repo's deliberate no-DOM-toolchain policy). withAlpha and padYAxis carry real regression
-// risk — a colour-fill correctness rule and the near-flat-series y-padding maths.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { withAlpha, padYAxis, eventColors, donationSeries, workerMarkerStyle, WorkerChartCard } from '../../../mining_dashboard/web/static/app/chart.mjs';
+import { withAlpha, padYAxis, eventColors, donationSeries, workerMarkerStyle, workerPointLabel, WorkerChartCard } from '../../../mining_dashboard/web/static/app/chart.mjs';
 import { render } from '../helpers/render.mjs';
 
 test('withAlpha: appends an 8-bit alpha to a #rrggbb hex', () => {
@@ -125,4 +117,47 @@ test("WorkerChartCard's range row is NOT the phone-select-collapsible variant (#
 test('workerMarkerStyle: tolerates a missing marker list', () => {
     const c = { accent: '#58a6ff', ticks: '#8b949e' };
     assert.deepEqual(workerMarkerStyle(undefined, c), { pointStyle: [], color: [] });
+});
+
+test('workerPointLabel names each sample\'s source and marks proxy samples approximate (#4520)', () => {
+    assert.equal(workerPointLabel({ x: 1000, y: 36420, source: 'rig' }), '36.42 kH/s · rig-reported');
+    assert.equal(workerPointLabel({ x: 2000, y: 35000, source: 'proxy' }), '35.00 kH/s · proxy (approximate)');
+    assert.equal(workerPointLabel({ x: 3000, y: 1200, source: null }), '1.20 kH/s · source not recorded');
+    assert.equal(workerPointLabel({ x: 4000, y: null, source: null }), '');
+});
+
+test('WorkerChartCard hands Chart.js a gap as a break and labels each tooltip by source (#4520)', () => {
+    const saved = { Chart: globalThis.Chart, document: globalThis.document, getComputedStyle: globalThis.getComputedStyle };
+    const configs = [];
+    globalThis.Chart = class {
+        constructor(canvas, config) {
+            configs.push(config);
+        }
+    };
+    globalThis.document = { documentElement: {} };
+    globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+    try {
+        const hashrate = [
+            { x: 1000, y: 36420, source: 'rig' },
+            { x: 2000, y: null, source: null },
+            { x: 3000, y: 35000, source: 'proxy' },
+            { x: 4000, y: 1200, source: null },
+        ];
+        const card = new WorkerChartCard({ chart: { hashrate, markers: [] } });
+        card.canvasRef.current = {};
+        card.create();
+        const [line] = configs[0].data.datasets;
+        const { label } = configs[0].options.plugins.tooltip.callbacks;
+        assert.equal(line.spanGaps, false);
+        assert.deepEqual(line.data.map((p) => p.y), [36420, null, 35000, 1200]);
+        assert.deepEqual(
+            line.data.map((raw, dataIndex) => label({ dataset: line, raw, dataIndex, parsed: { x: raw.x, y: raw.y } })),
+            ['36.42 kH/s · rig-reported', '', '35.00 kH/s · proxy (approximate)', '1.20 kH/s · source not recorded'],
+        );
+    } finally {
+        for (const [key, value] of Object.entries(saved)) {
+            if (value === undefined) delete globalThis[key];
+            else globalThis[key] = value;
+        }
+    }
 });

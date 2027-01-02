@@ -20,10 +20,17 @@ class TestTelemetryBackboneHooks:
         return svc, sm, proxy
 
     async def _run_one(
-        self, svc, *, p2pool_stats=None, network_stats=None, disk_usage=None, monero_sync=None
+        self,
+        svc,
+        *,
+        p2pool_stats=None,
+        network_stats=None,
+        disk_usage=None,
+        monero_sync=None,
+        worker_stats=None,
     ):
         worker_client = MagicMock()
-        worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.get_stats = AsyncMock(return_value=worker_stats or {})
         worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
@@ -143,6 +150,122 @@ class TestTelemetryBackboneHooks:
         assert len(rows) == 1
         assert rows[0]["name"] == "rig1"
         assert rows[0]["h15"] == 2000.0
+        assert rows[0]["rate"] == 2000.0
+        assert rows[0]["source"] == "proxy"
+
+    async def test_worker_history_hook_names_a_fresh_rig_report(self):
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "hashrate": {"total": [3100.0, 2900.0, 3000.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        rows = sm.get_worker_history()
+        assert len(rows) == 1
+        assert rows[0]["h15"] == 2000.0
+        assert rows[0]["rate"] == 3000.0
+        assert rows[0]["source"] == "rig"
+
+    async def test_worker_history_hook_marks_a_stale_feed_proxy(self):
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "hashrate": {"total": [3100.0, 2900.0, 3000.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        rows = sm.get_worker_history()
+        assert rows[0]["source"] == "proxy"
+        assert rows[0]["rate"] == 2000.0
+
+    async def test_worker_history_hook_ages_a_frozen_feed_by_its_own_stamp(self):
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        frozen = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 300))
+        first_read = {"generated_at": frozen, "stale": False, "version": "1.0.0"}
+        svc.latest_data["workers"] = [
+            {"name": "rig1", "ip": "10.0.0.1", "rigforge": first_read},
+        ]
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "generated_at": frozen,
+                "hashrate": {"total": [3100.0, 2900.0, 3000.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        assert svc.latest_data["workers"][0]["rigforge"]["stale"] is False
+        assert [(r["source"], r["rate"]) for r in sm.get_worker_history()] == [("proxy", 2000.0)]
+
+    async def test_worker_history_hook_reads_h60_while_h15_is_still_zero(self):
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 0.0, 0.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "hashrate": {"total": [500.0, 400.0, 0.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        rows = sm.get_worker_history()
+        assert rows[0]["h15"] == 0.0
+        assert rows[0]["rate"] == 400.0
+        assert rows[0]["source"] == "rig"
+
+    @pytest.mark.parametrize(
+        ("connection", "recorded"),
+        [
+            ({"pool": "192.168.1.5:3333", "uptime": 600}, [("rig", 3000.0)]),
+            ({"pool": "10.9.9.9:3333", "uptime": 600}, []),
+            ({"pool": "", "uptime": 0}, []),
+        ],
+        ids=["mining here", "on a backup pool", "not connected"],
+    )
+    async def test_worker_history_hook_leaves_a_gap_while_a_rig_mines_elsewhere(
+        self, monkeypatch, connection, recorded
+    ):
+        monkeypatch.setattr(
+            "mining_dashboard.service.mining_verdict.local_stratum_hosts", lambda: {"192.168.1.5"}
+        )
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "connection": connection,
+                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "hashrate": {"total": [3100.0, 2900.0, 3000.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        assert [(r["source"], r["rate"]) for r in sm.get_worker_history()] == recorded
 
     async def test_worker_history_hook_skips_offline_workers(self):
         svc, sm, proxy = self._svc()
@@ -171,6 +294,89 @@ class TestTelemetryBackboneHooks:
             svc, p2pool_stats={"pool": {"last_share_time": 0, "difficulty": 0, "blocks_found": 6}}
         )
         assert sm.get_table_health()["blocks"]["healthy"] is False
+
+
+class TestWorkerHistoryRow:
+    def _row(self, worker, now_ts=1000.0):
+        from mining_dashboard.service.data_service import _worker_history_row
+
+        return _worker_history_row(worker, now_ts)
+
+    def _probed(self, report_age=0, **fields):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1000 - report_age))
+        rigforge = {"generated_at": stamp, "stale": False}
+        return self._row({"name": "rig1", "api_ok": True, "rigforge": rigforge, **fields})
+
+    def _sample(self, row):
+        return (row["source"], row["rate"], row["h15"])
+
+    def test_fresh_rig_report_is_sourced_to_the_rig(self):
+        row = self._probed(telemetry_h15=3000.0, telemetry_h60=2900.0, h15=2000.0, h60=1000.0)
+        assert self._sample(row) == ("rig", 3000.0, 2000.0)
+
+    def test_aged_report_is_sourced_to_the_proxy_whatever_its_stored_flag_says(self):
+        figures = {"telemetry_h15": 3000.0, "telemetry_h60": 2900.0}
+        row = self._probed(report_age=61, **figures, h15=2000.0, h60=1000.0)
+        assert self._sample(row) == ("proxy", 2000.0, 2000.0)
+        row = self._probed(report_age=61, **figures, h15=0, h60=1000.0)
+        assert self._sample(row) == ("proxy", 1000.0, 0)
+        row = self._probed(report_age=60, **figures, h15=2000.0, h60=1000.0)
+        assert row["source"] == "rig"
+
+    def test_plain_xmrig_without_a_rigforge_block_is_sourced_to_the_rig(self):
+        row = self._row({"name": "rig1", "api_ok": True, "telemetry_h15": 3000.0, "h15": 2000.0})
+        assert self._sample(row) == ("rig", 3000.0, 2000.0)
+
+    def test_fresh_rig_without_a_reading_yet_records_the_proxy_figure(self):
+        row = self._probed(telemetry_h15=None, telemetry_h60=None, h15=0, h60=1000.0)
+        assert self._sample(row) == ("proxy", 1000.0, 0)
+
+    def test_no_direct_probe_is_sourced_to_the_proxy(self):
+        assert self._row({"name": "rig1", "h15": 1000.0})["source"] == "proxy"
+        assert self._row({"name": "rig1", "api_ok": False, "h15": 1000.0})["source"] == "proxy"
+
+    @pytest.mark.parametrize(
+        ("windows", "rate"),
+        [((None, 480.0, 470.0), 480.0), ((None, None, 470.0), 470.0), ((0.0, 0.0, 460.0), 460.0)],
+        ids=["ten-minute window empty", "first minute", "downstream proxy, zero until filled"],
+    )
+    def test_young_rig_records_its_longest_filled_window(self, windows, rate):
+        h15, h60, h10 = windows
+        row = self._probed(telemetry_h15=h15, telemetry_h60=h60, telemetry_h10=h10, uptime=30)
+        assert self._sample(row) == ("rig", rate, 0)
+
+    def test_young_proxy_connection_records_the_minute_reading(self):
+        row = self._row({"name": "rig1", "h15": 0, "h60": 470.0, "uptime": 90})
+        assert self._sample(row) == ("proxy", 470.0, 0)
+
+    def test_proxy_zero_is_never_a_sample_because_a_restarted_proxy_reads_zero_too(self):
+        unfilled = {"h15": 0.0, "h60": 0.0, "uptime": 259200}
+        assert self._row({"name": "rig1", **unfilled}) is None
+        assert self._probed(report_age=61, telemetry_h15=3000.0, **unfilled) is None
+
+    def test_rig_reported_zero_counts_once_its_ten_minute_window_can_have_filled(self):
+        rig = {"telemetry_h15": 0.0, "telemetry_h60": 0.0, "h15": 2000.0, "h60": 1000.0}
+        assert self._probed(**rig, uptime=599) is None
+        assert self._sample(self._probed(**rig, uptime=600)) == ("rig", 0, 2000.0)
+
+    def test_only_a_fresh_report_can_place_a_rig_elsewhere(self):
+        away = {"mining": {"state": "not_connected", "pool": None}, "telemetry_h15": 3000.0}
+        assert self._probed(**away, h15=2000.0) is None
+        assert self._sample(self._probed(report_age=61, **away, h15=2000.0)) == (
+            "proxy",
+            2000.0,
+            2000.0,
+        )
+
+    def test_row_still_carries_the_legacy_keys(self):
+        row = self._row(
+            {"name": "rig1", "h15": 10.0, "h60": 0, "accepted": 7, "rejected": 2}, now_ts=55.0
+        )
+        assert row["ts"] == 55.0
+        assert row["name"] == "rig1"
+        assert row["h15"] == 10.0
+        assert row["accepted"] == 7
+        assert row["rejected"] == 2
 
 
 async def test_host_resource_metadata_is_persisted_by_existing_poll():

@@ -77,14 +77,16 @@ from mining_dashboard.service.data_xvb_sync import (
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.notify.telegram_commands import format_daily_summary
 from mining_dashboard.service.share_filter import BootstrapGate, add_checked
+from mining_dashboard.service.worker_history_row import (
+    _WORKER_HISTORY_CAPTURE_SEC,
+    _worker_history_row,
+)
 from mining_dashboard.service.workers import worker_identity, worker_identity_poll, worker_refresh
 
 logger = logging.getLogger("DataService")
 
 
-# Wall-clock cadences stay with the core poll loop that applies them.
 _HOURLY_CAPTURE_SEC = 3600
-_WORKER_HISTORY_CAPTURE_SEC = 300
 _PROXY_WORKERS_MAX_AGE_SEC = 300
 
 
@@ -538,20 +540,12 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         )
                         self._last_hourly_capture = now_ts
 
-                    # 6a3. v1.7 telemetry backbone (#196 Wave-0), ~5 min wall-clock gate:
-                    # per-worker hashrate/share history, batched into ONE executemany call rather
-                    # than N inserts per cycle. 30-day retention.
                     if now_ts - self._last_worker_capture >= _WORKER_HISTORY_CAPTURE_SEC:
                         worker_rows = [
-                            {
-                                "ts": now_ts,
-                                "name": w.get("name", ""),
-                                "h15": w.get("h15", 0) or 0,
-                                "accepted": w.get("accepted", 0) or 0,
-                                "rejected": w.get("rejected", 0) or 0,
-                            }
+                            row
                             for w in final_workers
                             if w.get("status") == "online"
+                            and (row := _worker_history_row(w, now_ts)) is not None
                         ]
                         if worker_rows:
                             await asyncio.to_thread(

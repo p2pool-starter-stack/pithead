@@ -337,6 +337,8 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
                     r.get("h15", 0) or 0,
                     r.get("accepted", 0) or 0,
                     r.get("rejected", 0) or 0,
+                    r.get("rate"),
+                    r.get("source"),
                 )
                 for r in rows
             ]
@@ -345,8 +347,8 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
                     return
                 with self._conn:
                     self._conn.executemany(
-                        "INSERT INTO worker_history (ts, name, h15, accepted, rejected) "
-                        "VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO worker_history (ts, name, h15, accepted, rejected, "
+                        "rate, source) VALUES (?, ?, ?, ?, ?, ?, ?)",
                         values,
                     )
                     if random.random() < 0.05:  # noqa: S311 — pruning sampler, not a security context
@@ -361,8 +363,6 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
     def get_worker_history(
         self, since: float = 0.0, name: str | None = None
     ) -> list[dict[str, Any]]:
-        """Per-worker hashrate/share samples at or after `since` (default: all), oldest first.
-        `name` restricts to one rig's series (#492); omit it for every rig's samples."""
         try:
             with self._db_lock:
                 if not self._conn:
@@ -370,14 +370,14 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
                 cursor = self._conn.cursor()
                 if name is not None:
                     cursor.execute(
-                        "SELECT ts, name, h15, accepted, rejected FROM worker_history "
-                        "WHERE ts >= ? AND name = ? ORDER BY ts ASC",
+                        "SELECT ts, name, h15, accepted, rejected, rate, source "
+                        "FROM worker_history WHERE ts >= ? AND name = ? ORDER BY ts ASC",
                         (since, name),
                     )
                 else:
                     cursor.execute(
-                        "SELECT ts, name, h15, accepted, rejected FROM worker_history "
-                        "WHERE ts >= ? ORDER BY ts ASC",
+                        "SELECT ts, name, h15, accepted, rejected, rate, source "
+                        "FROM worker_history WHERE ts >= ? ORDER BY ts ASC",
                         (since,),
                     )
                 return [dict(row) for row in cursor.fetchall()]
@@ -411,7 +411,7 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
         for s in self.get_worker_history(since=since, name=worker):
             idx = bisect.bisect_right(boundaries, s["ts"]) - 1
             if idx >= 0:
-                buckets[idx].append(s["h15"])
+                buckets[idx].append(s["h15"] if s["rate"] is None else s["rate"])
 
         out = [
             {
