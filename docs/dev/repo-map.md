@@ -85,6 +85,9 @@ mining with `migration-readiness.py`. `selftest-migration-recovery.sh` and
 `selftest-migration-snapshot.sh` check ancestry refusal, persistence and recovery contracts.
 The runner input and acceptance contract is in `tests/os/migration-recovery.md`.
 
+The services an upgrade waits for, and the states it accepts, are in
+`lib/pithead/03a-upgrade-health-gate.sh`.
+
 Appliance startup and source upgrades share `reconcile_compose_images` in
 `lib/pithead/03-release-verify.sh`. `tests/os/selftest-image-convergence.sh` checks same-tag
 archive replacement, recreation failures and migration holds through the real startup functions.

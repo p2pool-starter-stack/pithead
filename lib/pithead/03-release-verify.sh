@@ -109,72 +109,6 @@ registry_unreachable_error() {
     exit "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}"
 }
 
-dashboard_holds_miner() {
-    dashboard_state 3 | jq -e '.miner_held == true' >/dev/null 2>&1
-}
-
-wait_services_healthy() {
-    local -a svcs=(dashboard p2pool tor) state=() bound=()
-    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok hold=0 pending
-    for i in "${!svcs[@]}"; do
-        state[i]=unknown
-        bound[i]=120
-    done
-    while true; do
-        ok=1
-        for i in "${!svcs[@]}"; do
-            state[i]=unknown
-            cid=$(docker compose ps -a -q "${svcs[$i]}" 2>/dev/null) || cid=""
-            if [ -n "$cid" ] && line=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
-                read -r cs hs sp iv rt <<<"$line"
-                case "$sp" in '' | *[!0-9]*) sp=0 ;; esac
-                case "$iv" in '' | *[!0-9]*) iv=0 ;; esac
-                case "$rt" in '' | *[!0-9]*) rt=0 ;; esac
-                bound[i]=$((sp + iv * rt + 60))
-                [ "${bound[$i]}" -lt 120 ] && bound[i]=120
-                if [ "$cs" = running ]; then
-                    state[i]=${hs:-unknown}
-                    [ "${svcs[$i]}" != p2pool ] || bound[i]=$((bound[i] + 600))
-                else
-                    state[i]=${cs:-unknown}
-                fi
-            fi
-            if [ "${svcs[$i]}" = p2pool ]; then
-                case "${state[$i]}" in
-                created | exited | stopped | unhealthy)
-                    [ "$hold" = 1 ] || ! dashboard_holds_miner || hold=1
-                    [ "$hold" = 0 ] || state[i]=held
-                    ;;
-                esac
-            fi
-            case "${state[$i]}" in healthy | none | held) ;; *) ok=0 ;; esac
-        done
-        [ "$ok" = 1 ] && break
-        pending=""
-        UNHEALTHY_SERVICES=""
-        for i in "${!svcs[@]}"; do
-            case "${state[$i]}" in healthy | none | held) continue ;; esac
-            if [ "$elapsed" -ge "${bound[$i]}" ]; then
-                warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
-                UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
-            else
-                pending="${pending:+$pending, }${svcs[$i]} (status: ${state[$i]})"
-            fi
-        done
-        if [ -n "$UNHEALTHY_SERVICES" ]; then
-            UNHEALTHY_SERVICES+="${pending:+; still within its own limit: $pending}"
-            return 1
-        fi
-        sleep 2
-        elapsed=$((elapsed + 2))
-        if [ $((SECONDS - started)) -gt "$elapsed" ]; then
-            elapsed=$((SECONDS - started))
-        fi
-    done
-    log "All enabled services healthy."
-    return 0
-}
-
 tari_started_newer_major_than() {
     local line status image running previous lowered
     TARI_INSPECT_FAILURE=""
@@ -320,11 +254,9 @@ stack_upgrade() {
     DEPLOYMENT_COMPLETED=true
     render_env "$PITHEAD_ENV_STAGE"
     mv "$PITHEAD_ENV_STAGE" "$ENV_FILE"
-    # #2636: a Tari major that migrates chain data needs room for the old database again. Refuse
-    # on the freshly rendered .env and before provision_node_onions, whose onion step can start tor:
-    # nothing is started or recreated first, so the migrating node never starts on a full volume.
     tari_upgrade_space_precheck
-    provision_node_onions # #103: as in apply — a node switched to local needs its onion first
+    capture_pre_upgrade_state
+    provision_node_onions
     inject_service_configs
     generate_caddyfile
     provision_ssh_access
@@ -334,11 +266,11 @@ stack_upgrade() {
     apply_tor_egress_firewall
     migrate_dashboard_data
     if is_source_checkout; then
-        compose_up_checked -d --build || error "Upgrade failed during 'docker compose up' — see the error above."
+        upgrade_compose_up --build || error "Upgrade failed during 'docker compose up' — see the error above."
         reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."
     else
         verify_release_images
-        if ! PITHEAD_PULL=always compose_up_checked -d; then
+        if ! PITHEAD_PULL=always upgrade_compose_up; then
             restore_previous_stack
             error "Upgrade failed during 'docker compose up': ${COMPOSE_UP_ERROR:-see the error above.}"
         fi
@@ -355,6 +287,9 @@ stack_upgrade() {
     if ! wait_services_healthy; then
         restore_previous_stack
         error "Upgrade aborted: not healthy within the time limit: ${UNHEALTHY_SERVICES:-see the warning above}."
+    fi
+    if [ -n "${PITHEAD_UPGRADE_NOTICE_FILE:-}" ] && [ -n "${UPGRADE_NOTICES:-}" ]; then
+        printf '%s\n' "$UPGRADE_NOTICES" >"$PITHEAD_UPGRADE_NOTICE_FILE" || warn "Could not record the upgrade warning for the dashboard."
     fi
     update_current_symlink
     provision_control_runner steal
