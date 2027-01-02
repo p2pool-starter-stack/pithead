@@ -11,7 +11,7 @@ echo "== Tari enable evidence distinguishes stopped and recreated proxies =="
 fixture="$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/tari-enable-selftest.XXXXXX")" || exit 1
 trap 'rm -rf "$fixture"' EXIT
 bad=0
-for CASE in recreated stopped unchanged never-syncing loading-to-done stale-hashes decreasing-hashes no-workers late-stall probe-error missing-hashes; do
+for CASE in recreated stopped unchanged never-syncing loading-to-done stale-hashes decreasing-hashes no-workers late-stall probe-error missing-hashes slow-sync stuck-sync; do
     OUT_DIR="$fixture/$CASE"
     mkdir -p "$OUT_DIR"
     PHASE=0
@@ -75,6 +75,8 @@ for CASE in recreated stopped unchanged never-syncing loading-to-done stale-hash
             [ "$CASE" != never-syncing ] || sync_state="done"
             if [ "$CASE" = loading-to-done ] && [ "$poll" -lt 4 ]; then sync_state="loading"; fi
             if [ "$CASE" = late-stall ] && [ "$poll" -lt 10 ]; then sync_state="loading"; fi
+            if [ "$CASE" = slow-sync ] && [ "$poll" -lt 30 ]; then sync_state="loading"; fi
+            [ "$CASE" != stuck-sync ] || sync_state="loading"
         fi
         local hashes=$((poll * 100))
         [ "$CASE" != stale-hashes ] || hashes=100
@@ -98,7 +100,7 @@ for CASE in recreated stopped unchanged never-syncing loading-to-done stale-hash
     else
         [ "$CONTINUITY_PASSES" = 1 ] || bad=$((bad + 1))
     fi
-    if [ "$CASE" = unchanged ] || [ "$CASE" = never-syncing ] || [ "$CASE" = loading-to-done ]; then
+    if [ "$CASE" = unchanged ] || [ "$CASE" = never-syncing ] || [ "$CASE" = loading-to-done ] || [ "$CASE" = slow-sync ]; then
         [ "$rc:$FAILURE_COUNT" = 0:0 ] || bad=$((bad + 1))
         jq -e -s '.[-1].observed - .[0].observed >= 90' "$OUT_DIR/tari-enable/samples.jsonl" >/dev/null || bad=$((bad + 1))
     else
