@@ -396,8 +396,9 @@ mistakes, not a compromised dashboard process. The dashboard password and the tw
 toggles are changeable there too, behind typed `APPLY` and the confirmation step, with a warning
 that names the cost first: the password is also the console `root` login, so a new one replaces
 both, and a silenced alarm stops reporting the change it watches. Rigs are narrower: the dashboard can adopt a new rig
-(Worker Inspect's adopt form, confirmed by typing `APPLY`), but it cannot repoint, reorder or
-remove a rig it already controls. See
+(Worker Inspect's adopt form, confirmed by typing `APPLY`), but it cannot repoint or reorder a
+rig it already controls, and removing one has no on-screen control yet
+([Removing a rig](dashboard.md#removing-a-rig)). See
 [Changing settings with a USB stick](#changing-settings-with-a-usb-stick).
 
 The USB-stick route stays available for everything the dashboard can set and for what it cannot:
