@@ -132,7 +132,7 @@ async def test_an_unprobed_offline_row_is_still_tagged_and_hides_the_gateway(loc
     assert result == {"local_miner": True, "endpoint": "127.0.0.1:8081"}
     assert session.calls == []
     [w] = _merge_direct_stats([row], [result], "3333")
-    assert w["ip"] == "this machine" and w["mining"]["state"] == "unknown"
+    assert w["ip"] == "this machine" and w["mining"]["state"] == "local"
 
 
 def test_worker_inspect_never_treats_the_local_miner_as_an_editable_descriptor(monkeypatch):

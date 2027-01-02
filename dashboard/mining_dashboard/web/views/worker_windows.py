@@ -2,7 +2,7 @@ from mining_dashboard.helper.utils import format_hashrate
 
 
 def verdict_here(worker):
-    return (worker.get("mining") or {}).get("state") == "mining_here"
+    return (worker.get("mining") or {}).get("state") in ("mining_here", "local")
 
 
 def rig_figure(worker):

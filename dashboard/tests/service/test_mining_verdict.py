@@ -76,6 +76,34 @@ class TestMiningVerdict:
         assert _verdict(_probe(uptime=True))["state"] == "unknown"
         assert _verdict(_probe(""))["state"] == "unknown"
 
+    def test_local_miner_is_local_regardless_of_pool(self):
+        payload = _probe("10.0.0.2:3333", local_miner=True)
+        assert mv.mining_verdict(payload, HOSTS, PORT) == {
+            "state": "local",
+            "pool": "10.0.0.2:3333",
+        }
+        assert _verdict(_probe("poolbox.lan:3333"))["state"] == "unknown"
+
+    def test_local_miner_without_connection_block_is_local(self):
+        payload = {"api_ok": True, "local_miner": True}
+        assert mv.mining_verdict(payload, HOSTS, PORT) == {
+            "state": "local",
+            "pool": None,
+        }
+
+    def test_disconnected_local_miner_is_not_connected(self):
+        payload = _probe("127.0.0.1:3333", uptime=0, local_miner=True)
+        assert mv.mining_verdict(payload, HOSTS, PORT) == {
+            "state": "not_connected",
+            "pool": None,
+        }
+
+    def test_failed_local_probe_is_not_local_at_verdict_level(self):
+        assert mv.mining_verdict({"api_ok": False, "local_miner": True}, HOSTS, PORT) == {
+            "state": "unknown",
+            "pool": None,
+        }
+
     def test_failed_or_missing_probe_is_unknown(self):
         assert _verdict({"api_ok": False})["state"] == "unknown"
         assert _verdict({})["state"] == "unknown"
@@ -185,6 +213,33 @@ class TestMergeAndCounters:
         assert by["r1"]["telemetry_h15"] == 5000
         assert by["r5"]["mining"] == {"state": "unknown", "pool": None}
         assert by["r5"]["telemetry_h15"] is None
+
+    def test_merged_local_miner_is_local_and_counts_here(self, local_pithead):
+        probe = _probe("10.0.0.2:3333", local_miner=True, hashrate={"total": [7, 7, 7]})
+        [w] = _merge_direct_stats([_row("pithead")], [probe], "3333")
+        assert w["mining"] == {"state": "local", "pool": "10.0.0.2:3333"}
+        assert (w["local_miner"], w["ip"]) == (True, "this machine")
+        assert _aggregate_hashrate([w]) == (1000, 1000)
+        rows = build_workers([w])
+        assert rows[0]["h60"] == 7
+
+    def test_merged_disconnected_local_miner_leaves_the_totals(self, local_pithead):
+        probe = _probe("127.0.0.1:3333", uptime=0, local_miner=True)
+        [w] = _merge_direct_stats([_row("pithead")], [probe], "3333")
+        assert w["mining"] == {"state": "not_connected", "pool": None}
+        assert _aggregate_hashrate([w]) == (0, 0)
+
+    def test_disconnected_local_miner_with_open_proxy_connection_is_here(self, local_pithead):
+        probe = _probe("127.0.0.1:3333", uptime=0, local_miner=True)
+        [w] = _merge_direct_stats([_proxy_row("pithead", connections=1)], [probe], "3333")
+        assert w["mining"] == {"state": "mining_here", "pool": None}
+        assert _aggregate_hashrate([w]) == (2000, 2000)
+
+    def test_merged_unprobed_local_miner_is_not_unknown(self, local_pithead):
+        row = {**_row("pithead"), "status": "offline"}
+        [w] = _merge_direct_stats([row], [{"local_miner": True}], "3333")
+        assert w["mining"] == {"state": "local", "pool": None}
+        assert "api_ok" not in w
 
     def test_shared_api_backup_verdict_keeps_connected_row_counted(self, local_pithead):
         rows = [_proxy_row("a", connections=0), _proxy_row("b", connections=1)]
