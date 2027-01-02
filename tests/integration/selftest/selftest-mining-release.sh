@@ -81,4 +81,20 @@ run_case one
 assert_eq "one released miner does not satisfy the wait" "$?" 9
 assert_eq "both miners are required to finish the wait" "$(tail -1 "$WAIT_LOG")" timeout
 
+assert_eq "a remote run compares the rendered login before the sync probe" "$(
+    jq_get() { case "$2" in .monero.mode) echo remote ;; *) echo false ;; esac }
+    clearnet_flag_effective() { echo false; }
+    rx() { :; }
+    pithead() { :; }
+    wait_for() { :; }
+    api_state() { echo '{}'; }
+    assert_miner_connection_live() { :; }
+    assert_remote_login_rendered() { echo "login $1" >&3; }
+    monero_caught_up() {
+        echo sync-probe >&3
+        exit 0
+    }
+    assert_running_state remote-x '{}' 3>&1 >/dev/null 2>&1
+)" $'login remote-x\nsync-probe'
+
 [ "$IT_FAIL" -eq 0 ]

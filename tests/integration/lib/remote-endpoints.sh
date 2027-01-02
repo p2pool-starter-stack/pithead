@@ -29,3 +29,37 @@ redact_remote_output() {
         printf '%s\n' "$line"
     done
 }
+
+REMOTE_LOGIN_OVERRIDES=""
+REMOTE_LOGIN_SCENARIO=""
+# shellcheck disable=SC2034
+remote_login_overrides() {
+    local half
+    REMOTE_LOGIN_OVERRIDES=""
+    REMOTE_LOGIN_SCENARIO="${IT_CURRENT_SCENARIO:-}"
+    [ -n "${IT_REMOTE_MONERO_USERNAME:-}${IT_REMOTE_MONERO_PASSWORD:-}" ] || return 0
+    for half in "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
+        [[ -n "$half" && "$half" != *[[:space:][:cntrl:]\"\\*?[]* && "$half" == *[!0-9-]* && ! "$half" =~ ^(true|false|null)$ ]] && continue
+        SKIP_REASON="IT_REMOTE_MONERO_USERNAME and IT_REMOTE_MONERO_PASSWORD must both be set, not all digits, true, false or null, without whitespace, control characters, quotes, backslashes or glob characters (* ? [)"
+        return 1
+    done
+    [[ "$IT_REMOTE_MONERO_USERNAME" != -* && "$IT_REMOTE_MONERO_USERNAME" != *:* ]] || {
+        SKIP_REASON="IT_REMOTE_MONERO_USERNAME must not start with a dash or contain a colon"
+        return 1
+    }
+    REMOTE_LOGIN_OVERRIDES=" monero.node_username=$IT_REMOTE_MONERO_USERNAME monero.node_password=$IT_REMOTE_MONERO_PASSWORD"
+}
+
+assert_remote_login_rendered() {
+    [ -n "$REMOTE_LOGIN_OVERRIDES" ] && [ "${1:-}" = "$REMOTE_LOGIN_SCENARIO" ] || return 0
+    local verdict
+    verdict="$(printf '%s\n%s\n' "$IT_REMOTE_MONERO_USERNAME" "$IT_REMOTE_MONERO_PASSWORD" | rx "$(monero_login_sh)"'
+        IFS= read -r want_u; IFS= read -r want_p;
+        if [ "$u" = "$want_u" ]; then printf "username=matches"; else printf "username=differs"; fi;
+        if [ "$p" = "$want_p" ]; then printf " password=matches"; else printf " password=differs"; fi' --stdin 2>/dev/null)"
+    if [ "$verdict" = "username=matches password=matches" ]; then
+        it_pass "the rendered node login equals the supplied pair"
+    else
+        it_fail "the rendered node login equals the supplied pair" "${verdict:-the rendered login could not be read}"
+    fi
+}

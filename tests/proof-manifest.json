@@ -9734,6 +9734,7 @@
         "tests/integration/selftest/selftest-baseline-restore-reason.sh",
         "tests/integration/selftest/selftest-baseline-up.sh",
         "tests/integration/selftest/selftest-borrow-rearm.sh",
+        "tests/integration/selftest/selftest-borrow-reload.sh",
         "tests/integration/selftest/selftest-borrow-stratum.sh",
         "tests/integration/selftest/selftest-bundle-redact-env.sh",
         "tests/integration/selftest/selftest-bundle-redact-log.sh",

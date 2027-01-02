@@ -156,4 +156,12 @@ grep -Fxq 'doctor-asserted exit-code: 7' "$TEST_DIR/doctor-transcript.log" || ex
 }
 grep -q 'expected rc 0, got 7' "$TEST_DIR/doctor-transcript.log" || exit 1
 
+if (
+    record_manifest() { return 1; }
+    preflight >/dev/null 2>&1
+); then
+    echo 'preflight continued past a failed run manifest'
+    exit 1
+fi
+
 echo 'selftest-doctor-evidence: PASS'
