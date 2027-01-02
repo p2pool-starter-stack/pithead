@@ -17,7 +17,10 @@ for (const theme of ["light", "dark"]) {
   }, info) => {
     await page.addInitScript((value) => localStorage.setItem("dashboardTheme", value), theme);
     ui.state.control_enabled = true;
-    ui.state.earnings.confirmed = { enabled: false };
+    ui.state.earnings.confirmed = {
+      enabled: false,
+      tracking_unavailable_reason: "no_view_key",
+    };
     ui.state.earnings.tari_reward = 50;
     ui.state.tari.active = true;
     ui.state.payouts = {
@@ -31,7 +34,7 @@ for (const theme of ["light", "dark"]) {
     await expect(main.locator(".payout-list li").first()).toContainText("2.500000 XTM");
     await expect(main.locator(".payout-list li").last()).toContainText("1.234567890123 XMR");
     await expect(
-      main.getByText(/Tracking may be incomplete: no view-only tracking/).first(),
+      main.getByText(/Tracking may be incomplete: no view key is set/).first(),
     ).toBeVisible();
     await expect(main.getByText(/Return estimates are unavailable/)).toBeVisible();
     await expect(main.getByText("50 XTM", { exact: true })).toBeVisible();

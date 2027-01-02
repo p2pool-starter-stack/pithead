@@ -75,7 +75,7 @@ def test_status_from_record(enabled, record, status, ends, reduced, down):
     assert block["slice_ends_at"] == ends
     assert block["reduced_percent"] == reduced
     assert block["endpoint_down_since"] == down
-    assert block["estimate"] is None
+    assert block["estimate"]["basis"] == "unknown"
     assert block["percent"] == 2.0
 
 
@@ -202,3 +202,15 @@ def test_build_state_reports_unavailable_for_the_shipped_constants(state_manager
     state = views.build_state(_data(), state_manager, "all")
     assert state["donation"] == {"available": False}
     assert [p["routed_fraction"] for p in state["donation_history"]] == [0.25]
+
+
+def test_build_state_feeds_the_estimate_its_inputs(monkeypatch, _data, _state_mgr):
+    monkeypatch.setattr(donation_views, "load_destination", lambda: DEST)
+    stamp = time.time()
+    data = _data()
+    data["timestamp"] = stamp
+    data["network"] = {"difficulty": 3e11, "reward": 6e11, "timestamp": stamp - 10}
+    history = [{"timestamp": stamp, "v_p2pool": 10_000}]
+    estimate = views.build_state(data, _state_mgr(history=history), "all")["donation"]["estimate"]
+    assert estimate["basis"] == "model"
+    assert estimate["as_of"] == stamp

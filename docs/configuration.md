@@ -292,6 +292,9 @@ sit behind the confirmation above, while `telegram.level` commits directly.
 
 `workers.list` has its own checks. The dashboard can add, repoint, edit, reorder and remove rigs.
 Every change needs a typed `APPLY`, and the preview names each added, repointed and removed rig.
+Under the same name, a recorded `rig_id` cannot be dropped, and changes only to replace that
+rig's boot stick: no other entry changes, and the new `rig_id` and credentials are the new
+stick's own.
 A name may not appear twice, and a new or repointed control host may not be this machine or one of
 its bridges. A rig that moves to a new address must have its token entered again: a stored token is
 never carried to an address you did not give. Removing a rig only stops the dashboard managing it;

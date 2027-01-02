@@ -370,3 +370,14 @@ test("auth: an ordinary wrong token still gets the plain message, not the lockou
   globalThis.fetch = real;
   assert.equal(inst.state.error, "Wrong token.");
 });
+
+test("a refused submit adopts the server's copy of the config, so stale profile values are not resent", async () => {
+  const { inst, restore } = await appOn([stateFor("setup")]);
+  const config = { ...REF, profile: "performance" };
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, json: async () => ({ error: "unreachable", config }) });
+  await inst.submit({ preventDefault() {} });
+  globalThis.fetch = real;
+  assert.deepEqual([inst.state.cfg, inst.state.jsonText], [config, JSON.stringify(config, null, 2)]);
+  restore();
+});

@@ -53,6 +53,7 @@ from mining_dashboard.web.views.infra_views import (
 from mining_dashboard.web.views.monero_view import build_monero
 from mining_dashboard.web.views.overview_views import build_mining_activity, build_overview
 from mining_dashboard.web.views.paused_badge import paused_badges
+from mining_dashboard.web.views.payout_tracking import add_tracking_details
 from mining_dashboard.web.views.series_views import (
     _mode_palette,
     _window_reject_pct,
@@ -252,14 +253,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
-    if config.PAYOUT_CONFIRM_ENABLED:
-        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
-            "monero", configured_wallet_id("monero")
-        )
-    if config.TARI_PAYOUT_CONFIRM_ENABLED:
-        earnings["tari_confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
-            "tari", configured_wallet_id("tari")
-        )
+    add_tracking_details(earnings, state_mgr)
 
     xvb_wins_day = xvb_realized = None
     if metrics.xvb_enabled:
@@ -354,7 +348,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "earnings_summary": earnings_summary,
         "xvb_calc": build_xvb_calc(metrics, state_mgr, realization=xvb_realized),
         "xvb_standby": state_mgr.get_xvb_standby(),
-        "donation": build_donation(state_mgr),
+        "donation": build_donation(state_mgr, data=data, metrics=metrics, earnings=earnings),
         "donation_history": build_donation_history(state_mgr, range_arg, window),
         "tari": build_tari(data),
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),

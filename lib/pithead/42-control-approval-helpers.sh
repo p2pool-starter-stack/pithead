@@ -258,6 +258,24 @@ control_worker_append() { # <staged-file>
         printf 'a rig named %s would have two worker descriptors (workers.list), and only the first is used. %s' "$dup" "$(_control_worker_remedy)"
         return 1
     fi
+    local swap verdict name
+    swap=$(control_worker_replacement "$staged") || {
+        printf 'could not read the worker descriptors — refusing'
+        return 1
+    }
+    if [ -n "$swap" ]; then
+        read -r verdict name new_host <<<"$swap"
+        if [ "$verdict" != ok ]; then
+            printf 'a rig'"'"'s rig_id changes only to replace that one rig'"'"'s boot stick, but %s — refusing' "$swap"
+            return 1
+        fi
+        if _control_host_is_internal "$new_host"; then
+            _control_worker_internal_refusal "$new_host"
+            return 1
+        fi
+        printf 'replace rig %s at %s\n' "$name" "$new_host"
+        return 0
+    fi
     local common='def byname($l): reduce $l[] as $w ({}; if .[$w.name] == null then .[$w.name] = $w else . end);
         (byname([($live[0].workers.list // [])[] | select(type == "object" and (.name | type) == "string")])) as $a
         | (byname(.workers.list)) as $b'
@@ -277,7 +295,7 @@ control_worker_append() { # <staged-file>
     while IFS= read -r new_host; do
         [ -n "$new_host" ] || continue
         if _control_host_is_internal "$new_host"; then
-            printf 'a worker descriptor points at %s, which resolves inside this host'"'"'s own network — a rig'"'"'s control address must be a distinct machine on your LAN, not this host or one of its own containers.' "$new_host"
+            _control_worker_internal_refusal "$new_host"
             return 1
         fi
     done <<<"$hosts"

@@ -2,6 +2,7 @@ from mining_dashboard.config.defaults import (
     automatic_setup_defaults,
     default_of,
     merge,
+    profile_config,
     select_profile,
 )
 
@@ -41,17 +42,32 @@ def new_machine_answers(budget: dict, disks: list[dict], platform: str = "applia
     )
 
 
+def page_config(ref: dict, cfg: dict) -> dict:
+    row = profile_config({"profile": cfg.get("profile")})
+    row.pop("profile")
+    known = {b: {k: v for k, v in keys.items() if k in ref.get(b, {})} for b, keys in row.items()}
+    return merge(merge(ref, {b: keys for b, keys in known.items() if keys}), cfg)
+
+
+def select_changed_profile(cfg: dict, previous_profile: str) -> dict:
+    from mining_dashboard.config.defaults import TABLE
+
+    name = cfg.get("profile", "balance")
+    if isinstance(name, str) and name in TABLE["profiles"] and name != previous_profile:
+        return select_profile(cfg, name)
+    return cfg
+
+
+def probe_refusal(error: str, report: dict, ref: dict, cfg: dict) -> dict:
+    return {"error": error, "node_probe": report, "config": page_config(ref, cfg)}
+
+
 def explicit_wizard_config(cfg: dict, ref: dict, *, previous_profile: str = "balance") -> dict:
     from mining_dashboard.config.defaults import TABLE
     from mining_dashboard.wizard_config import strip_defaults
 
-    if (
-        isinstance(cfg.get("profile", "balance"), str)
-        and cfg.get("profile", "balance") in TABLE["profiles"]
-        and cfg.get("profile", "balance") != previous_profile
-    ):
-        cfg = select_profile(cfg, cfg["profile"])
-    written = strip_defaults(cfg, ref) if ref else cfg
+    cfg = select_changed_profile(cfg, previous_profile)
+    written = strip_defaults(cfg, page_config(ref, {"profile": cfg.get("profile")})) if ref else cfg
     written["profile"] = cfg.get("profile", "balance")
     for path in TABLE["materialize"]:
         block, key = path.split(".")

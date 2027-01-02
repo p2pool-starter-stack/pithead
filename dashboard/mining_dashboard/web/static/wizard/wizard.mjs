@@ -265,17 +265,17 @@ export class WizardApp extends Component {
     if (!res.ok) {
       let msg = "Submit failed — check the configuration and retry.";
       let nodeProbe = null;
+      let refused = null;
       try {
         const failure = await res.json();
         msg = failure.error || msg;
         nodeProbe = failure.node_probe || null;
+        refused = failure.config || null;
       } catch {}
-      this.setState({ submitting: false, probing: false, error: msg, nodeProbe });
+      const adopt = refused && { cfg: refused, jsonText: JSON.stringify(refused, null, 2) };
+      this.setState({ submitting: false, probing: false, error: msg, nodeProbe, ...adopt });
       return;
     }
-    // No optimistic view swap: flipping the stage locally re-rendered a different page and
-    // threw the scroll to the top while nothing had happened yet. The button reads
-    // "Validating…" in place, and the page changes when the SERVER's stage does.
     this.setState({ probing: false });
     this.poll();
   };

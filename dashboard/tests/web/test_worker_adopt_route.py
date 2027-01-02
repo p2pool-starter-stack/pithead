@@ -85,8 +85,22 @@ class TestAdoptGuardOnPreview:
         req = json.loads((control_spool / "requests" / f"{body['id']}.json").read_text())
         assert req["config"]["workers"]["list"][-1]["name"] == "rig2"
 
+    async def test_rig_id_change_without_the_new_token_refused_before_spooling(
+        self, control_client, control_spool
+    ):
+        host_config = control_spool / "config.json"
+        live = json.loads(host_config.read_text())
+        live["workers"]["list"][0]["rig_id"] = "a" * 32
+        host_config.write_text(json.dumps(live))
+        proposed = _proposed([{**LIVE_RIG1, "token": {"__secret__": True}, "rig_id": "b" * 32}])
+        resp = await control_client.post(
+            "/api/control/preview", json={"config": proposed}, headers=CONTROL_HEADERS
+        )
+        assert resp.status == 400
+        assert "rig1" in await resp.text()
+        assert list((control_spool / "requests").glob("*.json")) == []
+
     async def test_no_new_entries_is_unaffected(self, control_client, control_spool):
-        # A completely unrelated edit (no workers.list touch at all) must not trip the adopt guard.
         resp = await control_client.post(
             "/api/control/preview",
             json={"config": {"p2pool": {"pool": "main"}}},

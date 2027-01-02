@@ -48,8 +48,11 @@ Other Maintenance and Inspect controls belong to
 
 Earnings lists confirmed Monero payouts newest first, with amounts and dates. Tari payouts and
 the full Tari block reward appear only while Tari runs. The history range is stated beside the
-list. Missing history is not zero income: disabled tracking, an unreachable wallet, an address
-mismatch and partial history carry an incomplete-tracking notice. **Advanced › Payout tracking**
+list. Missing history is not zero income: each chain whose tracking cannot be shown says why, and
+partial history carries an incomplete-tracking notice. The reasons are: no view key is set; the
+node mode does not support it (Tari needs a local node); the Privacy profile cannot reach a private
+node over Tor; the wallet does not match the payout address; or the wallet is still scanning or
+unreachable. **Advanced › Payout tracking**
 links to the Payout section; its editor belongs to the Settings implementation.
 
 Return estimates, the expected share interval and the expected-versus-recorded comparison remain

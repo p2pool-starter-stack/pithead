@@ -2,11 +2,12 @@ import time
 
 from mining_dashboard.config import config
 from mining_dashboard.config.donation_destination import load_destination
+from mining_dashboard.service.donation.estimate import MONTH_SECONDS, build_estimate
 from mining_dashboard.service.donation.record import load_record, minutes_today
 from mining_dashboard.web.views.charts import _MAX_CHART_POINTS, _RANGE_SECONDS
 
 
-def build_donation(state_mgr, now=None, destination=None):
+def build_donation(state_mgr, now=None, destination=None, data=None, metrics=None, earnings=None):
     destination = load_destination() if destination is None else destination
     if not destination.get("available"):
         return {"available": False}
@@ -15,6 +16,7 @@ def build_donation(state_mgr, now=None, destination=None):
     record = load_record(state_mgr)
     status = record["status"] if enabled else "off"
     rows = state_mgr.get_donation_history(now - now % 86400, now)
+    cycle_seconds = config.XVB_TIME_ALGO_MS / 1000
     return {
         "available": True,
         "enabled": enabled,
@@ -25,11 +27,19 @@ def build_donation(state_mgr, now=None, destination=None):
         "route": "tor"
         if destination["kind"] == "onion" or config.DONATION_TOR_ENABLED
         else "direct",
-        "minutes_today": minutes_today(rows, config.XVB_TIME_ALGO_MS / 1000, now),
+        "minutes_today": minutes_today(rows, cycle_seconds, now),
         "slice_ends_at": record["slice_ends_at"] if status == "donating" else None,
         "reduced_percent": record["reduced_percent"] if status == "reduced" else None,
         "endpoint_down_since": record["endpoint_down_since"] if status == "fallback" else None,
-        "estimate": None,
+        "estimate": build_estimate(
+            config.DONATION_PERCENT,
+            data or {},
+            getattr(metrics, "p2pool_1h", 0),
+            earnings or {},
+            state_mgr.get_donation_history(now - MONTH_SECONDS, now),
+            cycle_seconds,
+            now,
+        ),
     }
 
 

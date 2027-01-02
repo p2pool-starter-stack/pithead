@@ -43,6 +43,9 @@ from mining_dashboard.wizard.defaults import (
     explicit_wizard_config,
     fast_sync_warning,
     new_machine_answers,
+    page_config,
+    probe_refusal,
+    select_changed_profile,
     tari_disk_default,
 )
 from mining_dashboard.wizard.form import build_config
@@ -264,7 +267,7 @@ async def wizard_state(request: web.Request) -> web.Response:
             "stage": stage,
             "mode": "installer" if installer_mode() else "setup",
             "config": prefill_machine_name(
-                deep_merge(ref, attempt or new_machine_answers(budget, _disks(), platform)),
+                page_config(ref, attempt or new_machine_answers(budget, _disks(), platform)),
                 platform,
             ),
             "reference": ref,
@@ -361,14 +364,10 @@ async def submit(request: web.Request) -> web.Response:
 async def _submit_locked(request: web.Request) -> web.Response:
     form = await request.post()
     _spool_clear_host_verdict()
-    # Restated per SUBMISSION (#1835): a stale stick choice must not mute the install narration.
     _spool_write_text("stick", "1" if str(form.get("disk", "")).strip() == "usb" else "0")
     raw = str(form.get("config", "")).strip()
     ref = _reference()
     host_platform = (_spool_read("platform.txt") or "appliance").strip()
-    # Keep-everything reinstall: the preserved config wins, so the submission carries NO config
-    # and nothing here may write one — a config candidate would provision over the survivor,
-    # and a handoff card would show credentials the machine will never serve. Disk gates only.
     if (
         installer_mode()
         and str(form.get("wipe", "")).strip() == "keep"
@@ -420,6 +419,7 @@ async def _submit_locked(request: web.Request) -> web.Response:
             defaults, _ = prepare_config(new_install_defaults(host_platform), ref)
             cfg = deep_merge(defaults, cfg)
         validate_machine_name(cfg, _last_attempt())
+        cfg = select_changed_profile(cfg, was := _last_attempt().get("profile", "balance"))
     except ValueError as exc:
         return web.json_response({"error": f"Invalid configuration: {exc}"}, status=400)
     clear_submission_sidecars()
@@ -439,12 +439,11 @@ async def _submit_locked(request: web.Request) -> web.Response:
         remember_changes(spool_dir(), changes, _spool_json, _spool_write_text)
         _spool_write_text("last-attempt.json", json.dumps(cfg))
         spool_remove("install-request")
-        return web.json_response({"error": first_failure(report), "node_probe": report}, status=400)
-    previous_profile = _last_attempt().get("profile", "balance")
+        return web.json_response(probe_refusal(first_failure(report), report, ref, cfg), status=400)
     _spool_write_text("submission-staging", "1")
     remember_changes(spool_dir(), changes, _spool_json, _spool_write_text)
     _spool_write_text("last-attempt.json", json.dumps(cfg))
-    _spool_write_config(explicit_wizard_config(cfg, ref, previous_profile=previous_profile))
+    _spool_write_config(explicit_wizard_config(cfg, ref, previous_profile=was))
     if install:
         _publish_install_request(install)
     _spool_write_text("submission-active", "1")

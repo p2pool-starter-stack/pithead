@@ -231,11 +231,8 @@ class TestBlocksDiskGrowthXvbHistorySeries:
         assert st["payouts"]["tari"][0]["amount"] == 4552
         # Only x + amount ship — no txid in the payload the browser sees.
         assert set(st["payouts"]["tari"][0]) == {"x", "amount"}
-        # The earnings card's confirmed summaries gate on the SAME flags in the same request —
-        # the timeline (mine cart) and the card can never disagree about whether payout
-        # confirmation is on for a chain.
         assert st["earnings"]["tari_confirmed"]["enabled"] is True
-        assert st["earnings"]["confirmed"] == {"enabled": False}
+        assert st["earnings"]["confirmed"]["enabled"] is False
 
     def test_build_disk_growth_shape_and_ms_epoch(self):
         now = time.time()
