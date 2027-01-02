@@ -609,7 +609,8 @@ When the rig's [new-release badge](#workers-alive) shows and the rig is editable
 rig…** button appears beside it: arm it, confirm, and the rig upgrades its own RigForge to the
 latest release — the per-worker twin of the stack's one-click upgrade. The rig may rebuild its
 miner (about ten minutes when the XMRig pin changed) and rolls itself back if the miner doesn't
-come back live. The panel shows the outcome (applied / already up to date / rolled back / failed);
+come back live. The panel shows the outcome (applied / already up to date / rolled back / superseded
+by a newer change / failed);
 a repeat click inside the rig's own six-hour upgrade window reads as "throttled — retry later",
 not an error. Like a config apply, the outcome appends to the change history — with the version it
 moved to — so it isn't lost once the dialog closes, and both the hashrate chart above and the

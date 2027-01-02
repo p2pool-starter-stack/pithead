@@ -78,5 +78,11 @@ _pred_donation_revert_sample rig1 0 0123456789abcdef 2>"$log"
 assert_eq "documented history and in-flight rig statuses remain visible" \
     "$(jq -r '[.history,.rig_status] | join(",")' "$log")" 'rolled_back,pending'
 
+STUB_DETAIL='{"history":[{"change_id":"0123456789abcdef","status":"superseded"}]}'
+STUB_OUTCOME='{"change_id":"0123456789abcdef","status":"superseded"}'
+_pred_donation_revert_sample rig1 0 0123456789abcdef 2>"$log"
+assert_eq "a replaced change reads as superseded in history and rig status" \
+    "$(jq -r '[.history,.rig_status] | join(",")' "$log")" 'superseded,superseded'
+
 echo "selftest-donation-handoff-sample: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ]

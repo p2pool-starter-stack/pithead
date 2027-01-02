@@ -217,6 +217,19 @@ assert_eq "malicious reflected scalars are replaced" \
     "$(jq -c '[.history_handoff.dashboard.history,.history_handoff.dashboard.feed_at,.history_handoff.direct.history]' "$log")" \
     '["unrecognized","invalid_or_absent","unrecognized"]'
 if grep -q 'changeme' "$log"; then it_fail "no reflected credential" "unsafe output"; else it_pass "no reflected credential"; fi
+STUB_DETAIL='{"history":[{"change_id":"0123456789abcdef","status":"superseded"}]}'
+STUB_FEED='{"rigforge":{"control":{"change_id":"0123456789abcdef","status":"superseded"},"control_history":[{"change_id":"0123456789abcdef","status":"superseded"}]}}'
+rx() {
+    cat >/dev/null
+    case "$1" in
+    *'/1/summary'*) printf '%s' "$STUB_FEED" ;;
+    *status*change_id*) printf '%s' '{"change_id":"0123456789abcdef","status":"superseded"}' ;;
+    esac
+}
+_history_handoff_sample 0123456789abcdef "$STUB_DETAIL" 2>"$log"
+assert_eq "a replaced change reads as superseded in history, the ring, the current slot and rig status" \
+    "$(jq -r '.history_handoff | [.dashboard.history,.direct.history,.direct.current,.outcome.status] | join(",")' "$log")" \
+    'superseded,superseded,superseded,superseded'
 rx() {
     cat >/dev/null
     return 1
