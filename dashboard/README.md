@@ -109,7 +109,9 @@ The server is a data API; the browser renders the UI. There is no server-side te
   "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
   shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
   times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between
-  polls; the first poll and a counter that went backwards only set a new starting point. After a
+  polls; the first poll and a counter that went backwards only set a new starting point. Shares are
+  keyed by timestamp, so a batch is stored one whole millisecond apart, ending at the last share's
+  time (#5139). After a
   restart P2Pool first mines a private bootstrap chain from sidechain height 0 at a difficulty from
   100000 up, and counts those shares although they never reach the real sidechain. A batch is
   therefore not recorded, and leaves no row in the `shares` table, while the reported sidechain

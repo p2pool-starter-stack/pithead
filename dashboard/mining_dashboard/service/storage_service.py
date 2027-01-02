@@ -285,16 +285,11 @@ class StateManager(
             self._db_error("Share Insert Error", e)
 
     def add_shares(self, count: int, latest_ts: float, difficulty: float):
-        """Record `count` shares ending at `latest_ts`. P2Pool's stratum exposes a CUMULATIVE
-        shares_found counter; the dashboard polls every UPDATE_INTERVAL (30s), so a burst of shares
-        between polls advances last_share_found_time only once. Spread the count across distinct
-        timestamps (the shares table is keyed by ts) so a higher-hashrate / nano-sidechain node's
-        extra shares in one window aren't dropped (#129)."""
         if count <= 0:
             return
-        for i in range(count):
-            # Distinct timestamps ending at latest_ts (1 ms steps back) so the ts PRIMARY KEY keeps all.
-            self.add_share(round(latest_ts - 0.001 * (count - 1 - i), 3), difficulty)
+        latest_ms = round(latest_ts * 1000)
+        for ms in range(latest_ms - count + 1, latest_ms + 1):
+            self.add_share(ms / 1000, difficulty)
 
     def get_shares(self) -> list[dict[str, Any]]:
         with self._lock:
