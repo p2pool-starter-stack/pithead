@@ -552,6 +552,45 @@ the host's `/etc`.
   pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
   the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
   runs last and re-keys the throwaway rig, so it restores nothing.
+- **rigkeep** — M13 Keep everything over an installed rig's `/data`, #3995. Runs the install
+  phase's own rig-to-disk leg as setup (the same submit, card and boot-from-disk assertions),
+  then — when the bench carries a reserved remote node — boots the share leg's coordinator
+  guest, re-points the rig at its stratum through the set-up-again entry and adopts it through
+  the dashboard (#3069 path). Live mining is XMRig's own `/1/summary` hashrate above zero, read
+  with the rig's token before the reinstall, after the disk boot and after the commit reboot; a
+  process that is active at zero hashrate is not mining, and a pool that answers nothing hands
+  out no work. Without the reserved node there is no coordinator, so the adoption legs and these
+  live-hashrate rows are `missing` skips, not passes. It builds a newer image (marker v2 for the
+  stick, build label v2 for the installed system — the installer copies the running system but
+  strips the harness marker, so the label is what travels), attaches it as removable USB
+  beside the installed disk, chooses **Keep everything** on the wizard, and after the disk
+  boot asserts the newer system is on the disk (label v2, marker stripped),
+  the reinstalled rig commits its own slot on the commit reboot (this boot's `pithead-boot`
+  journal reads `booted slot committed`, and grubenv reads `A_OK=1 A_TRY=0`; grubenv alone also
+  reads that after the boot before it),
+  and an identity snapshot is unchanged: role, worker and pool (non-empty, equal before and
+  after), the `rig.json` access token and the
+  miner's `ACCESS_TOKEN` in RigForge's `/data/rigforge/config.json` (which must match the access
+  token, and equal its before value when one was set), and the container count, which must be
+  readable: a failed `podman ps -aq` reads `unreadable`, and that fails the identity row instead
+  of counting as zero. The access token
+  is kept, never re-minted; a rig whose token was absent (empty) is accepted only with one freshly
+  minted. The rig id is read from `rig.json` and from RigForge's
+  `.rig_id` in that config, and the two must agree after the reinstall (and before it, when
+  `rig.json` had one). It is kept when one existed and freshly minted (a non-empty string) when
+  none did; the render leg mints it once into `rig.json` (#4180), so the before snapshot normally
+  carries one and the bench exercises the kept branch.
+  With a coordinator present the leg finally requires the
+  dashboard to still read the same worker as adopted with a reachable API, nothing to redo.
+  A bench without the reserved node counts the adoption legs and the live-hashrate rows as
+  `missing`; the reinstall half runs regardless, and the XMRig unit is still checked as running
+  after the reinstall and after the commit reboot (a process check, which is not a hashrate).
+  Every fixture (the coordinator guest, its disk
+  and console capture, and the target disk) is checked gone at the end, success or failure, and
+  each survivor is a failed row, so the phase fails even after a passing run.
+  `selftest-rigkeep-verdict.sh` covers the identity verdict, including every way it must refuse
+  drift. `selftest-rigkeep-rows.sh` runs the phase with stubbed hardware through the hashrate,
+  unreadable-inventory and cleanup rows; each of those rows fails on the code it replaced.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
@@ -702,10 +741,10 @@ the host's `/etc`.
   dashboard to read XvB off again. Each wait is bounded (180 s state, 150 s proxy API and route), so
   the leg adds a few minutes.
 
-`--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|all`
+`--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|rig|rigmedia|rigkeep|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|all`
 scopes the run. A failed assertion is recorded and the run carries on, so one bench boot collects
 the whole battery; the run exits non-zero if anything failed. `all` means every phase except
-crossupdate and the realupgrade phases, including image-upgrade, fault, reset and stack, and the full run is required once for
+crossupdate and the realupgrade phases, including rigkeep, image-upgrade, fault, reset and stack, and the full run is required once for
 every RC candidate.
 
 Every phase is called through `_run_phase` (#2356), the one place `run.sh` invokes them from: if a

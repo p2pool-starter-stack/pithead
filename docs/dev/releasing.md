@@ -621,6 +621,7 @@ commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub c
     that skipped a required input fails instead of concluding success (the rig phase skips its card-render leg on a host without `node`;
     read that row before blaming the tree, [#1867](https://github.com/p2pool-starter-stack/pithead/issues/1867),
     [#3996](https://github.com/p2pool-starter-stack/pithead/issues/3996));
+  - rigkeep, M13's Keep-everything reinstall over an installed rig's `/data` (#3995), run with `--require-complete`: without the reserved Monero node it skips both adoption legs as `missing`, and the guard turns that into a gate failure instead of a quiet pass;
   - fault and reset;
   - image-upgrade;
   - stack;
