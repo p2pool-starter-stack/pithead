@@ -34,7 +34,12 @@ const FULL = {
 };
 const labels = (h) => rigCardFields(h).map((f) => f.label);
 
-// --- rigCardFields --------------------------------------------------------------------------
+test("rigCardNote: a name taken on the network is named beside the one the rig got", () => {
+  const note = rigCardNote({ ...FULL, worker: "shed-1", taken: "shed" });
+  assert.match(note, /“shed” is already in use on this network, so this rig is “shed-1”/);
+  assert.match(note, /copy it now/);
+  assert.doesNotMatch(rigCardNote(FULL), /already in use/);
+});
 
 test("rigCardFields: a complete handoff shows all four rows, worker and pool first", () => {
   assert.deepEqual(labels(FULL), [

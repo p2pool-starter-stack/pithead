@@ -17,7 +17,7 @@ apply_dry_run() {
         if onion_missing "$P2POOL_ONION" || ! is_deployed; then
             error "Stack is not fully provisioned. Run '$0 setup' first."
         fi
-        resolve_dashboard_host # non-interactive
+        plan_dashboard_host
         DEPLOYMENT_COMPLETED=true
         render_env "$newenv"
     } >&2
@@ -61,8 +61,9 @@ render_derived() {
     parse_and_validate_config
     load_preserved_state
     ensure_directories
-    resolve_dashboard_host # non-interactive
     reconcile_appliance_hostname
+    appliance_record_render_addresses
+    resolve_dashboard_host
     DEPLOYMENT_COMPLETED=true
     render_env "$ENV_FILE"
     provision_node_onions
@@ -183,7 +184,7 @@ apply() {
     fi
 
     ensure_directories
-    resolve_dashboard_host # non-interactive
+    plan_dashboard_host
     DEPLOYMENT_COMPLETED=true
 
     local newenv="$PITHEAD_ENV_STAGE"
@@ -294,7 +295,8 @@ apply() {
             provision_control_runner
             provision_firewall_check_units || error "Firewall check units could not be provisioned."
             reconcile_appliance_hostname
-            apply_refresh_appliance_tls # #1265: the mint doctor sends the operator here for
+            appliance_published_host_refresh
+            apply_refresh_appliance_tls
             render_local_miner_config
             provision_local_miner || true
             log "No configuration changes detected. Nothing to apply."
@@ -352,7 +354,7 @@ apply() {
         unset PITHEAD_DASHBOARD_CARRY_RECOVERY
     fi
     reconcile_appliance_hostname
-    # Caddy mounts the Caddyfile read-only, so a content change alone won't recreate it.
+    appliance_published_host_refresh
     if [ "$caddy_changed" -eq 1 ]; then
         docker compose restart caddy
     fi

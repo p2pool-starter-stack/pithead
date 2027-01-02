@@ -80,10 +80,10 @@ def test_a_missing_key_falls_back_rather_than_crashing(monkeypatch, tmp_path):
 
 
 async def test_plain_port_redirects_to_tls_keeping_the_host_used():
-    req = _plain_request("pithead.local")
+    req = _plain_request("pithead-wizard.local")
     with pytest.raises(web.HTTPMovedPermanently) as exc:
         await wizard.redirect_to_tls(req)
-    assert exc.value.location == "https://pithead.local/setup"
+    assert exc.value.location == "https://pithead-wizard.local/setup"
 
 
 async def test_plain_port_keeps_the_passed_host_address(monkeypatch):
@@ -107,7 +107,7 @@ async def test_plain_port_redirect_survives_a_transport_that_cannot_say():
     req = _plain_request("evil.example", sockname=None)
     with pytest.raises(web.HTTPMovedPermanently) as exc:
         await wizard.redirect_to_tls(req)
-    assert exc.value.location == "https://pithead.local/setup"
+    assert exc.value.location == "https://pithead-wizard.local/setup"
 
 
 async def test_plain_port_redirect_brackets_an_ipv6_address(monkeypatch):

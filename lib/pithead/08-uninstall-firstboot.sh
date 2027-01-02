@@ -307,7 +307,7 @@ publish_rig_defaults() { # <spool-dir>
     if timeout 3 bash -c "</dev/tcp/${probe%:*}/${probe##*:}" 2>/dev/null; then
         pool="$probe"
     fi
-    jq -n --arg pool "$pool" --arg worker "$(hostname)" \
+    jq -n --arg pool "$pool" --arg worker "$(rig_default_worker)" \
         '{worker: $worker} + (if $pool == "" then {} else {pool: $pool} end)' | wizard_spool_publish "$1" rig-defaults.json cat
 }
 
@@ -342,13 +342,24 @@ firstboot_consume_rig() ( # <spool-dir>
         wizard_clear_submission_transaction "$spool" || return 1
         return 1
     fi
-    local keep_tok="" keep_id=""
-    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
-    [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
+    local keep_tok="" keep_id="" saved=""
+    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null) || keep_id=""
+    saved=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null) || saved=""
+    worker="${worker:-$(rig_default_worker)}"
+    if [ "$worker" != "$saved" ]; then
+        if [ -z "$(appliance_mdns_label "$worker")" ]; then
+            printf 'the worker name must contain a letter or a number' | wizard_spool_publish "$spool" error.txt cat
+            rm -f "$spool/rig-request.json"
+            wizard_clear_submission_transaction "$spool" || return 1
+            return 1
+        fi
+        worker=$(rig_worker_label "$worker")
+    fi
+    [ -n "$saved" ] && [ "$(rig_worker_label "$saved")" = "$(rig_worker_label "$worker")" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (
         umask 077
-        JQ_T="$keep_tok" jq --arg w "${worker:-$(hostname)}" --arg i "$keep_id" '{pool: .pool, worker: $w}
+        JQ_T="$keep_tok" jq --arg w "$worker" --arg i "$keep_id" '{pool: .pool, worker: $w}
         + (if (.stratum_password // "") == "" then {} else {stratum_password: .stratum_password} end)
         + (if env.JQ_T == "" then {} else {access_token: env.JQ_T} end)
         + (if $i == "" then {} else {rig_id: $i} end)' \

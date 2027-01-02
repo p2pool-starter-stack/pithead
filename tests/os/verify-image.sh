@@ -109,12 +109,9 @@ chk "console is quieted so the token stays readable" 'grep -q "loglevel=4" "$ESP
 chk "display hotplug polling off (repeated EDID spam)" 'grep -q "drm_kms_helper.poll=0" "$ESP/grub/grub.cfg"'
 # shellcheck source=tests/os/verify-image-boot-menu.sh
 . "$SCRIPT_DIR/verify-image-boot-menu.sh"
-# mDNS advertises IPv4 only — AAAA records stalled clients that cannot route to the box's v6.
 chk "avahi is IPv4-only (no unreachable-AAAA stall)" 'grep -q "^use-ipv6=no" "$ROOT/etc/avahi/avahi-daemon.conf"'
-# The boot render rewrites this line to name the LAN NICs, so <name>.local stops resolving to a
-# container bridge (#2060). A shipped config without the line makes that rewrite a silent no-op.
+chk "the setup page can hold a .local name before it is shown (#4648)" 'test -x "$ROOT/usr/bin/avahi-publish"'
 chk "avahi ships a rewritable allow-interfaces line" 'grep -qE "^#?allow-interfaces=" "$ROOT/etc/avahi/avahi-daemon.conf"'
-# Boot recovery is compose-owned (#792): pithead-boot renders + ups + health-gates the slot commit.
 chk "pithead-boot unit enabled" 'test -L "$ROOT/etc/systemd/system/multi-user.target.wants/pithead-boot.service"'
 chk "pithead-boot script present and executable" 'test -x "$ROOT/usr/local/sbin/pithead-boot"'
 chk "serial getty port check shipped executable" 'test -x "$ROOT/usr/local/sbin/pithead-serial-port-present"'
@@ -165,7 +162,7 @@ chk "miner unit drop-in fences BOTH hugepage sysfs subtrees (#1724)" 'grep -qxF 
 echo "==> docker-export artefacts (all six members)"
 chk "no /.dockerenv" '[ ! -e "$ROOT/.dockerenv" ]'
 chk "pseudo-fs mount points exist" '[ -d "$ROOT/proc" ] && [ -d "$ROOT/sys" ] && [ -d "$ROOT/dev" ] && [ -d "$ROOT/run" ]'
-chk "/etc/hostname is pithead" '[ "$(cat "$ROOT/etc/hostname")" = "pithead" ]'
+chk "/etc/hostname is pithead-wizard" '[ "$(cat "$ROOT/etc/hostname")" = "pithead-wizard" ]'
 chk "/etc/hosts resolves localhost" 'grep -q "127.0.0.1 localhost" "$ROOT/etc/hosts"'
 chk "/etc/resolv.conf -> resolved stub" '[ -L "$ROOT/etc/resolv.conf" ]'
 

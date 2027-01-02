@@ -37,12 +37,8 @@ firstboot_wizard() {
             scrub_staged_rig unusable # refused is still readable: same password, same bare ESP
         fi
     fi
-    # A machine already carrying the rig role mines, and asks nothing — not even on a stick that
-    # could offer the installer: a run-from-USB rig's stick IS that rig's system, not a fleet tool.
-    # Reached only on the boot that ACCEPTS the role (a disk install's first boot, just above); a
-    # boot from the menu's "Set up again" entry (#1318) skips this and opens the page beside the role.
-    # The miner is best-effort, as in pithead-boot: a pool that moved must not brick the boot.
     if [ "$(machine_role)" = "rig" ] && ! setup_again_mode; then
+        appliance_name_new_rig
         _console "This machine is a RigForge rig ($(jq -r '.worker // "unnamed"' "$PWD/rig.json" 2>/dev/null) -> $(jq -r '.pool // "no pool recorded"' "$PWD/rig.json" 2>/dev/null))."
         provision_rig_miner || true
         return 0
@@ -119,10 +115,11 @@ firstboot_wizard() {
         warn "Running the stack from a USB stick is unsupported — it is too slow for the chain and the stick will wear out."
     fi
     load_baked_images "$image"
+    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || (reconcile_appliance_hostname wizard) || warn "The setup page keeps the machine's current local network name."
     local cert_fp=""
 
     # shellcheck disable=SC2064
-    trap "wizard_clear_announcement || true; '$engine' rm -f pithead-wizard >/dev/null 2>&1 || true; clear_restore_submission '$spool' '$restore_spool' || true; clear_setup_candidate '$restore_spool/config.json' '$restore_spool/handoff.json' || true; clear_restore_carry || true" EXIT
+    trap "appliance_release_label || true; wizard_clear_announcement || true; '$engine' rm -f pithead-wizard >/dev/null 2>&1 || true; clear_restore_submission '$spool' '$restore_spool' || true; clear_setup_candidate '$restore_spool/config.json' '$restore_spool/handoff.json' || true; clear_restore_carry || true" EXIT
     while :; do
         cert_fp=$(stage_wizard_spool "$spool") || error "Could not prepare the setup page files."
         [ -n "$cert_fp" ] || warn "Could not generate a setup certificate — the setup page will be plain HTTP."
@@ -176,19 +173,20 @@ firstboot_wizard() {
                 log "Rig settings accepted."
                 local rig_worker rig_pool rig_token
                 rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
+                appliance_reserve_rig_worker "$rig_worker" || warn "The rig is ${PITHEAD_RESERVED_LABEL}.local on the network, but its worker name could not be updated to match."
+                rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
                 rig_pool=$(jq -r '.pool // ""' "$PWD/rig.json" 2>/dev/null)
                 rig_token=$(rig_access_token) || rig_token=""
-                JQ_T="$rig_token" jq -n --arg w "$rig_worker" --arg s "stratum+tcp://$rig_pool" --arg a "$(hostname -I 2>/dev/null | awk '{print $1}')" --arg allow "$(rig_coordinator_ip)" \
-                    --arg reason "the pool host does not resolve to an IPv4 address to pin it to" '{role: "rig", worker: $w, stratum: $s, token: env.JQ_T, address: $a} + (if $allow == "" then {control: "off", reason: $reason} else {} end)' | write_handoff_card "$card_spool"
+                JQ_T="$rig_token" jq -n --arg w "$rig_worker" --arg s "stratum+tcp://$rig_pool" --arg a "$(hostname -I 2>/dev/null | awk '{print $1}')" --arg allow "$(rig_coordinator_ip)" --arg taken "$PITHEAD_TAKEN_LABEL" \
+                    --arg reason "the pool host does not resolve to an IPv4 address to pin it to" '{role: "rig", worker: $w, stratum: $s, token: env.JQ_T, address: $a} + (if $allow == "" then {control: "off", reason: $reason} else {} end) + (if $taken == "" then {} else {taken: $taken} end)' | write_handoff_card "$card_spool"
                 local hwait=0
                 while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
                     sleep 2
                     hwait=$((hwait + 2))
                 done
                 if [ "$installer" -eq 1 ] && wizard_spool_has "$spool" install-request; then
-                    # Rig onto a disk: identical erase discipline to the coordinator install —
-                    # the ack releases it, and a missing human hands the form back intact.
                     if ! wizard_spool_has "$spool" handoff-ack; then
+                        appliance_release_label
                         clear_setup_candidate "$card_spool/handoff.json" || true
                         rm -f "$spool/install-request" "$PWD/rig.json"
                         printf 'The rig card was never confirmed — nothing was installed. Submit again when you are ready.' | wizard_spool_publish "$spool" error.txt cat
@@ -215,17 +213,14 @@ firstboot_wizard() {
                     wizard_install_finish "$engine" "$spool" "Installation complete — switching off now." "It will come up as the rig you just confirmed."
                     return
                 fi
-                # Run from this medium — or an installed machine choosing the rig role: the
-                # answers stay on THIS machine's /data and the marker closes the wizard window.
                 record_machine_role rig
                 wizard_spool_publish "$spool" applied true
-                sleep 8 # long enough for the page's poll to show the saved state
+                sleep 8
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
-                _console "Rig settings saved: $rig_worker -> stratum+tcp://$rig_pool."
-                # Mine now, on this boot. Every later boot goes through pithead-boot, whose own
-                # condition now covers the marker just written — there is no second wizard and no
-                # reboot to wait for, the same way an accepted coordinator config runs setup here.
+                appliance_name_new_rig
+                rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
+                _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 provision_rig_miner || true
                 return 0
             fi
@@ -278,13 +273,14 @@ firstboot_wizard() {
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
                 miner_connection=$(PITHEAD_CONFIG_RESTORED=$restored wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(jq -r '.dashboard.host // empty' "$candidate" 2>/dev/null)" "")
-                reconcile_appliance_hostname
-                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$(hostname).local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
+                appliance_reserve_label "$(appliance_machine_name coordinator)" coordinator
+                local machine_host=$PITHEAD_RESERVED_HOST
+                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_host:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
                 dash_pass=$(jq -r '.dashboard.auth.password // ""' "$candidate")
                 _console "" "Point your miners at this machine:" "    $stratum_addr"
                 JQ_P="$dash_pass" JQ_MINER="$miner_connection" jq -n --arg u "$dash_user" \
-                    --arg d "https://$(hostname).local" --arg s "$stratum_addr" \
+                    --arg d "https://$machine_host" --arg s "$stratum_addr" \
                     '{username:$u,password:env.JQ_P,dashboard:$d,stratum:$s} + (env.JQ_MINER | fromjson)' | write_handoff_card "$card_spool"
                 local hwait=0
                 while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
@@ -292,10 +288,8 @@ firstboot_wizard() {
                     hwait=$((hwait + 2))
                 done
                 if [ "$installer" -eq 1 ]; then
-                    # Combined install+configure (one page on the USB). The ack releases the
-                    # ERASE, so a missing human means no install: hand the form back intact
-                    # rather than destroy a disk on a timeout.
                     if ! wizard_spool_has "$spool" handoff-ack; then
+                        appliance_release_label
                         rm -f "$spool/handoff.json" "$spool/install-request"
                         printf 'Credentials were never confirmed — nothing was installed. Submit again when you are ready.' | wizard_spool_publish "$spool" error.txt cat
                         wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
@@ -373,6 +367,7 @@ firstboot_wizard() {
                 setup_log=$(mktemp)
                 { (setup_confirmed) 2>&1 | tee "$setup_log"; } || setup_rc=$?
                 if [ "$setup_rc" -eq 0 ]; then
+                    wizard_announce_renumber "$machine_host" "$stratum_addr"
                     if control_audit_provisioned "$PWD/data/control"; then
                         rm -f "$setup_log"
                         return

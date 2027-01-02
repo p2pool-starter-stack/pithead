@@ -302,7 +302,12 @@ resolve_dashboard_host() {
         HOST_IP="$DASHBOARD_HOST"
         local machine_name
         machine_name=$(appliance_hostname_label)
-        [ -z "$machine_name" ] || HOST_IP="$machine_name.local"
+        if [ -n "$machine_name" ]; then
+            HOST_IP="$machine_name.local"
+            local published
+            published=$(appliance_published_name)
+            ! appliance_renumbered "$machine_name" "$published" || HOST_IP=$published
+        fi
         log "Using dashboard hostname '$HOST_IP' from $CONFIG_FILE."
     elif [ "$allow_prompt" == "interactive" ]; then
         local default_host eof=""
@@ -316,12 +321,8 @@ resolve_dashboard_host() {
             echo "  ✗ '$HOST_IP' is not a valid hostname or IP address (letters, digits, dots, hyphens, colons only; no https:// or spaces). Try again." >&2
         done
     else
-        # "auto"/unset on a non-interactive run (e.g. apply): always the machine hostname, so
-        # setting dashboard.host back to "auto" reverts HOST_IP instead of keeping a stale value.
-        # On the appliance the browsable name is what avahi publishes — <hostname>.local — not the
-        # bare hostname, which no client on the LAN can resolve.
         if is_appliance; then
-            HOST_IP="$(hostname).local"
+            HOST_IP=$(appliance_published_name)
         else
             HOST_IP=$(hostname)
         fi

@@ -62,7 +62,7 @@ appliance_base_name() {
     if [ -n "${HOST_IP:-}" ]; then
         printf '%s' "$HOST_IP"
     elif is_appliance; then
-        printf '%s.local' "$(hostname)"
+        appliance_published_name
     else
         hostname
     fi
@@ -287,7 +287,7 @@ EOF
     sudo systemctl daemon-reload
     sudo systemctl start ssh >/dev/null 2>&1 ||
         warn "Could not start sshd — ssh.enabled is set but SSH is not running."
-    log "SSH is ON (key-only): root@$(hostname).local"
+    log "SSH is ON (key-only): root@$(appliance_published_name)"
 }
 
 appliance_mint_cert() {

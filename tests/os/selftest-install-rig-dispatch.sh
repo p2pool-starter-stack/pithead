@@ -9,6 +9,8 @@ source "$ROOT/lib/pithead/11a-wizard-spool.sh"
 source "$ROOT/lib/pithead/12-firstboot-wizard.sh"
 # shellcheck source=lib/pithead/12a-wizard-page.sh
 source "$ROOT/lib/pithead/12a-wizard-page.sh"
+# shellcheck source=lib/pithead/31b-appliance-mdns-name.sh
+source "$ROOT/lib/pithead/31b-appliance-mdns-name.sh"
 TASK_DIR=$(mktemp -d)
 trap 'rm -rf "$TASK_DIR"' EXIT
 restore_submission_dir() { printf '%s/restore' "$PWD"; }
@@ -48,6 +50,8 @@ sleep() { exit 73; }
 firstboot_consume_restore() { return 2; }
 firstboot_consume_spool() { exit 72; }
 rig_coordinator_ip() { printf 192.0.2.1; }
+reconcile_appliance_hostname() { :; }
+appliance_published_name() { printf 'fixture.local'; }
 rig_access_token() {
     jq '.access_token = "0123456789abcdef0123456789abcdef"' rig.json >token.json
     mv token.json rig.json
