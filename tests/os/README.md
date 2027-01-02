@@ -395,8 +395,9 @@ the host's `/etc`.
   node configured). A pasted subaddress, a primary address with a trailing space and one
   with a trailing newline are each accepted by the wizard's `/submit` and refused by the host with its
   explanation, the pasted answer kept on the form, no `config.json` installed, and the
-  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
-  submit, #4735; `selftest-paste-address-refusal.sh`). Because a configuration preview lists only changed values, the later
+  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352;
+  `selftest-paste-address-refusal.sh`). The leg POSTs with curl, past the page, which stops a subaddress
+  and trims the whitespace before it submits (#4735). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
   the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable

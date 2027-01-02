@@ -469,13 +469,13 @@ holds a Pithead `data` partition. Expected: listed as "holds a previous install"
 re-syncing if it is wrong.*
 
 **M6 — configure by paste.** Complete the wizard using copy/paste for both addresses.
+Confirm a pasted **subaddress** (`8…`) is stopped on the page: Apply stays disabled, nothing is sent to the host, and the explanation shows beside the field (also when the address arrives through the JSON pane). A pasted address with leading or trailing whitespace is trimmed on paste.
 Expected: the stack provisions and the dashboard comes up.
 The refusals are automated (#4352). The `provision` KVM phase (`tests/os/paste-address-refusal-leg.sh`)
 submits a pasted subaddress (`8…`), a primary address with a trailing space and one with a trailing
 newline, and requires the host to refuse each with its explanation, keep the answer on the form and
-provision nothing. The tier-1 test `wizard-address-paste.test.mjs` requires the page to show the
-subaddress explanation as soon as it is pasted. The page does not stop that submit; the host refuses
-it after the request (#4735). What stays manual is the physical part: pasting both addresses from a
+provision nothing. The tier-1 test `wizard-address-paste.test.mjs` requires the page to stop a pasted
+subaddress before submitting and to submit a whitespace-padded address trimmed (#4735). What stays manual is the physical part: pasting both addresses from a
 real clipboard into a real browser on the hardware, and the provisioned stack that follows.
 
 **M7 — real update.** Build a `v+1` bundle, copy it to the machine, and install it with
