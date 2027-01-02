@@ -953,7 +953,7 @@ requested only when the probe, its libraries, the dashboard HTTP helper the
 self-test loads or the workflow change (or on a push),
 and an always-reporting check passes when it is skipped.
 
-## Focused two-slot config-reset recovery
+## Two-slot recovery
 
 Run `--phase recovery`; the phase is not part of `--phase all`. It downloads the latest
 published appliance image, verifies its `.sha256`, and gives a scratch copy the candidate's
@@ -967,6 +967,18 @@ an engine that stays unreadable fails.
 
 Monero and Tari chain sentinels, the machine identity and the Tor hidden-service keys must
 survive. The dashboard must own the web ports, B must remain committed, and A must still
-hold the previous release. Factory reset, archive restore and Set up again are not covered.
-`selftest-recovery.sh` and `selftest-recovery-flows.sh` are the tier-1 controls, run by
-`make test-os-selftest`.
+hold the previous release.
+
+The phase then runs `phases/recovery-matrix.sh` (#3404) on the same guest: config reset then
+wizard restore and CLI restore; **Set up again** then restore; factory reset then wizard setup, wizard restore
+and CLI restore. Each cell ends healthy, committed in B across two more reboots, with A intact.
+Restores must match the backup's configuration and secret fingerprints. Resets must remove the
+old containers; factory reset must also erase both chain sentinels. The first failed cell stops
+the matrix. **Set up again** with Keep it or resubmit runs in `coordinator-setup-again-leg.sh`.
+Three combinations are recorded as `by-design` skips: **Set up again** after either reset, which
+erases the saved settings ([Set up again](../../docs/appliance.md#set-up-again)), and `uninstall`
+on the appliance, which is the DIY removal path
+([What `uninstall` removes](../../docs/operations.md#what-uninstall-removes)).
+Submit the phase with `--timeout-minutes 240`.
+`selftest-recovery.sh`, `selftest-recovery-flows.sh` and `selftest-recovery-matrix.sh` are the
+tier-1 controls, run by `make test-os-selftest`.
