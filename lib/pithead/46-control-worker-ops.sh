@@ -197,29 +197,24 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
     control_audit "$auditf" "$id" "$actor" "worker-apply" "accepted"
 }
 
-control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
-    # One-click RigForge upgrade for a single rig (#597) — fuses the two existing templates:
-    # resolve_worker_target's rig resolution/guards (address + bearer from the HOST config, never
-    # the intent, shared with control_worker_apply) and control_upgrade's throttled host-side
-    # target re-derivation over Tor (the container proposes a version; GitHub decides the real
-    # target; a mismatch is refused).
-    # The rig bounds whatever tag we send with its own monotonic + ancestry guards and rolls back
-    # a build that doesn't come back live — rollback coverage is rig-side (rigforge#322).
+control_worker_upgrade() {
     local file="$1" id="$2" actor="$3" cdir="$4"
     local results="$cdir/results" auditf="$cdir/audit/control.log"
     control_audit "$auditf" "$id" "$actor" "worker-upgrade" "started"
-    _wu_reject() { # <reason> — refused before dialing the rig; nothing changed
+    _wu_reject() {
         control_write_result "$results" "$id" "$(jq -n --arg e "$1" '{status:"rejected",error:$e,ts:(now|floor)}')"
         control_audit "$auditf" "$id" "$actor" "worker-upgrade" "rejected"
     }
-    _wu_fail() { # <reason> — the dial started and did not complete
+    _wu_fail() {
         control_write_result "$results" "$id" "$(jq -n --arg e "$1" '{status:"failed",error:$e,ts:(now|floor)}')"
         control_audit "$auditf" "$id" "$actor" "worker-upgrade" "failed"
     }
+    _wu_absent() {
+        control_write_result "$results" "$id" "$(jq -n --arg w "$worker" --arg v "$tag" --arg c "$1" '{status:"updater-absent",worker:$w,version:$v,error:("worker \($w) does not answer the update route (HTTP \($c)) — its updater is absent; re-flash the rig, or keep the current image with Keep-everything, and retry after the updater is back."),ts:(now|floor)}')"
+        control_audit "$auditf" "$id" "$actor" "worker-upgrade" "updater-absent"
+    }
     local worker proposed
     worker=$(jq -r '.worker // ""' "$file")
-    # Resolve the rig's dial target FIRST (worker-name charset + host/port/token) — the same
-    # fail-closed gate worker-apply uses, so the two verbs can't drift out of sync on it.
     if ! resolve_worker_target "$worker" "upgrade"; then
         _wu_reject "$RESOLVE_WORKER_ERR"
         return 0
@@ -234,24 +229,24 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         _wu_reject "malformed or missing 'version' in the upgrade request."
         return 0
     fi
-    if [ "$(jq -r '.appliance // false' "$file")" = "true" ]; then
-        _wu_reject "worker '$worker' is an appliance rig — it updates with its Pithead OS image, not with a RigForge upgrade."
+    local ceiling="${PITHEAD_VERSION:-}"
+    if [ -z "$ceiling" ]; then
+        ceiling=$(tr -d ' \t\r\n' <VERSION 2>/dev/null || true)
+    fi
+    ceiling="${ceiling#v}"
+    if ! printf '%s' "$ceiling" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+        _wu_reject "cannot determine the coordinator version (PITHEAD_VERSION/VERSION missing) — upgrade from the host."
         return 0
     fi
-    # Per-drain budget: an upgrade blocks the single-threaded root runner on the rig's build
-    # (minutes, vs seconds for worker-apply), so exactly ONE dials per drain. v1 is per-worker
-    # only — no "upgrade all" — and a real fleet upgrade is one rig at a time by design.
+    if semver_newer "$proposed" "v$ceiling"; then
+        _wu_reject "requested version $proposed is above the coordinator's own version v$ceiling — refused before dialing; the coordinator cannot support a target newer than itself."
+        return 0
+    fi
     if [ "${CONTROL_WU_BUDGET:-0}" -le 0 ]; then
         _wu_reject "another worker upgrade is already in this cycle — retry in a moment."
         return 0
     fi
     CONTROL_WU_BUDGET=$((CONTROL_WU_BUDGET - 1))
-    # Host-side re-derivation of the target from the RigForge release API over Tor — load-bearing:
-    # the rig deliberately computes no "latest" itself (ADR 0002 D4), it bounds the tag we send.
-    # The derived tag is cached for 10 minutes and the dial itself is stamp-throttled to one per
-    # 10 minutes (claimed BEFORE the dial, control_upgrade's anti-beacon lesson): a compromised
-    # container flooding well-formed intents costs at most one GitHub/Tor egress per window,
-    # while a legitimate rig-after-rig fleet upgrade reuses the cached tag.
     local tagf="$cdir/staged/.rigforge-latest-tag" stampf="$cdir/staged/.rigforge-latest-stamp" tag=""
     if [ -n "$(find "$tagf" -mmin -10 2>/dev/null)" ]; then
         tag=$(cat "$tagf" 2>/dev/null)
@@ -262,13 +257,11 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
             return 0
         fi
         touch "$stampf"
-        local rel
         if ! gh_release_fetch p2pool-starter-stack/rigforge; then
             _wu_reject "$GH_RELEASE_HINT"
             return 0
         fi
-        rel=$GH_RELEASE_JSON
-        tag=$(printf '%s' "$rel" | jq -r '.tag_name // ""' 2>/dev/null)
+        tag=$(printf '%s' "$GH_RELEASE_JSON" | jq -r '.tag_name // ""' 2>/dev/null)
         if ! printf '%s' "$tag" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             _wu_reject "the GitHub release API returned no usable RigForge release tag — nothing was changed."
             return 0
@@ -279,11 +272,12 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         _wu_reject "requested version $proposed is not the latest published RigForge release ($tag) — reload the dashboard and retry."
         return 0
     fi
+    if semver_newer "$tag" "v$ceiling"; then
+        _wu_reject "derived target $tag is above the coordinator's own version v$ceiling — refused before dialing; the coordinator cannot support a target newer than itself."
+        return 0
+    fi
     control_write_result "$results" "$id" "$(jq -n --arg w "$worker" --arg v "$tag" '{status:"running",worker:$w,version:$v,ts:(now|floor)}')"
-    # POST the upgrade to the rig's control API — direct LAN dial like worker-apply, NOT Tor. The
-    # body carries the HOST-derived tag only; the token rides one stdin-fed header, never argv,
-    # the URL, or the result.
-    local url="http://$host:$cport/upgrade" bodyf="$cdir/staged/.$id.body" code curl_pin
+    local url="http://$host:$cport/update" bodyf="$cdir/staged/.$id.body" code curl_pin
     if ! curl_pin=$(_control_worker_curl_pin "$host" "$cport"); then
         _wu_reject "worker '$worker' no longer resolves to a distinct rig address — nothing was dialed."
         return 0
@@ -291,14 +285,20 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
     if ! code=$(printf 'header = %s\n' "$(printf 'Authorization: Bearer %s' "$token" | jq -Rs .)" |
         curl -sS -o "$bodyf" -w '%{http_code}' --max-time 15 --max-filesize "$CURL_CAP_SMALL" \
             --resolve "$curl_pin" --config - -H "Content-Type: application/json" \
-            --data "$(jq -n --arg v "$tag" '{version:$v}')" "$url" 2>/dev/null); then
+            --data "$(jq -cn --arg v "$tag" --arg c "$ceiling" '{tag:$v,coordinator_version:$c}')" "$url" 2>/dev/null); then
         rm -f "$bodyf"
         _wu_fail "could not reach worker '$worker' control API at $host:$cport — nothing was changed."
         return 0
     fi
+    case "$code" in
+    404 | 403)
+        rm -f "$bodyf"
+        _wu_absent "$code"
+        return 0
+        ;;
+    esac
     if [ "$code" != "202" ]; then
         local rig_err
-        # Rig-supplied text is attacker-influenceable (a compromised rig / LAN MITM); cap it.
         rig_err=$(jq -r '.error // ""' "$bodyf" 2>/dev/null | head -c 500)
         rm -f "$bodyf"
         _wu_reject "worker '$worker' refused the upgrade (HTTP $code): ${rig_err:-no detail}."
@@ -307,6 +307,10 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
     local change_id
     change_id=$(jq -r '.change_id // ""' "$bodyf" 2>/dev/null | head -c 64)
     rm -f "$bodyf"
+    if [ -z "$change_id" ]; then
+        _wu_fail "worker '$worker' accepted the update but returned no change ID; outcome unknown."
+        return 0
+    fi
     local sbody scode status reason deadline=$((SECONDS + ${CONTROL_WU_POLL_CAP:-90}))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 5
@@ -317,7 +321,7 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         fi
         if ! scode=$(printf 'header = %s\n' "$(printf 'Authorization: Bearer %s' "$token" | jq -Rs .)" |
             curl -sS -o "$sbody" -w '%{http_code}' --max-time 10 --max-filesize "$CURL_CAP_SMALL" \
-                --resolve "$curl_pin" --config - "http://$host:$cport/status" 2>/dev/null); then
+                --resolve "$curl_pin" --config - "http://$host:$cport/update/status" 2>/dev/null); then
             rm -f "$sbody"
             continue
         fi
@@ -325,27 +329,18 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
             rm -f "$sbody"
             continue
         }
-        # Only trust a status whose change_id matches ours — the rig may still be showing a
-        # PREVIOUS change's terminal state (no in-progress status, rigforge#320).
         if [ "$(jq -r '.change_id // ""' "$sbody" 2>/dev/null)" != "$change_id" ]; then
             rm -f "$sbody"
             continue
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | noop | throttled | rolled_back | failed | superseded)
+        applied | noop | throttled | rolled_back | failed | rejected | superseded)
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody"); then
                 rm -f "$sbody"
                 continue
             fi
             rm -f "$sbody"
-            # Legacy remap: a pre-rigforge#320 rig (≤ v1.11.2, the supported floor) collapses its
-            # 6h anti-beacon throttle into failed+"throttled — ..." free text, and retry-later
-            # must render calm, not red. Anchored to that leading word on purpose: a modern rig's
-            # genuine failed can mention the throttle too ("throttle state unavailable",
-            # rigforge#321's fail-closed refusal) and must STAY a fault. Drop the remap once the
-            # fleet floor reaches rigforge v1.12.0 (first-class throttled) — the v2 appliance
-            # bakes v1.15.0, so post-v2 fleets are already past it.
             if [ "$status" = "failed" ] && printf '%s' "$reason" | grep -qiE '^throttled'; then
                 status="throttled"
             fi
@@ -357,10 +352,6 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         esac
         rm -f "$sbody"
     done
-    # Accepted but no terminal status inside the cap — the upgrade is running on the rig. Record
-    # accepted, not failure: the badge (#596) clears on its own when the rig's next summary poll
-    # reports the new version ('applied' echoes no version, rigforge#320 — the summary is the
-    # confirmation of record either way).
     control_write_result "$results" "$id" "$(jq -n --arg c "$change_id" --arg w "$worker" --arg v "$tag" \
         '{status:"accepted",change_id:$c,worker:$w,version:$v,note:"upgrade still running on the rig — check the rig if the badge has not cleared in a while",ts:(now|floor)}')"
     control_audit "$auditf" "$id" "$actor" "worker-upgrade" "accepted"
