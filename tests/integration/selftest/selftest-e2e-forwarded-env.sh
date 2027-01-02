@@ -25,7 +25,6 @@ capture_launch() {
     : >"$STEP_FILE"
     rm -f "$PREPARE_FILE"
     (
-        # Without this the on_bench stub's cat blocks forever on an inherited terminal.
         exec </dev/null
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
         MODE="${CAPTURE_E2E_MODE:-matrix}" BORROW_MINER=0 WORKERS=1 BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e RESTORE_DIR=/srv/code/pithead SCENARIO="" RIG_LOCK_WAIT="${3:-}"

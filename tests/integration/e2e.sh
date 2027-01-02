@@ -347,7 +347,6 @@ wait_synced() { # <timeout_s>
     done
 }
 
-# --- Phase 0: preflight -----------------------------------------------------
 preflight() {
     log "Preflight"
     [ -n "$BENCH_HOST" ] || die "Set BENCH_HOST to your test-bench SSH host (env BENCH_HOST or --bench)."
@@ -550,7 +549,6 @@ borrow_miner() {
     wait_workers "$WORKERS" 180 "$MINER_WORKER_NAME" || die "The borrowed rig did not reach the test bench; worker-dependent phases are refused."
 }
 
-# --- Phase 4: deploy the branch ---------------------------------------------
 deploy_branch() {
     parent_lock_checkpoint deploy || die "Parent-held bench lock was lost before deploy."
     prepare_rotate_onion_fixture || die "Failed to prepare the isolated dashboard-onion fixture."
